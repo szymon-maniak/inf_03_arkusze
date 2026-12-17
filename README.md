@@ -29,6 +29,9 @@ Nazwa folderu i plików to zawsze `kwalifikacja-rok-miesiąc-numer`, np. `inf03-
 
 Niektóre rozwiązania mają kilka wersji – wtedy są w folderach `rozwiazanie-2`, `rozwiazanie-php`, `rozwiazanie-js` albo `rozwiazanie-petla-for` / `rozwiazanie-petla-while`.
 
+Po dodaniu nowego rozwiązania odśwież poniższe statystyki poleceniem `python3 aktualizuj_readme.py`.
+
+<!-- postep:start -->
 ## 📊 Postęp
 
 | Kwalifikacja | Arkusze praktyczne | Rozwiązane | Nierozwiązane | Testy pisemne |
@@ -71,5 +74,7 @@ Przy każdym arkuszu podany jest miesiąc i numer, np. `06-01` = czerwiec, arkus
 ### Arkusze bez zasad oceniania
 
 [e14-2018-01-01](2018/e14/e14-2018-01-01), [e14-2018-01-02](2018/e14/e14-2018-01-02), [e14-2018-01-03](2018/e14/e14-2018-01-03), [e14-2018-01-04](2018/e14/e14-2018-01-04), [e14-2024-01-01](2024/e14/e14-2024-01-01), [ee09-2024-01-01](2024/ee09/ee09-2024-01-01), [ee09-2024-01-02](2024/ee09/ee09-2024-01-02), [inf03-2024-01-03](2024/inf03/inf03-2024-01-03), [inf03-2024-01-07](2024/inf03/inf03-2024-01-07), [e14-2025-01-01](2025/e14/e14-2025-01-01), [ee09-2025-01-01](2025/ee09/ee09-2025-01-01)
+
+<!-- postep:koniec -->
 
 **Powodzenia!** 💪
