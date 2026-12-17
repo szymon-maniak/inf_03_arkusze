@@ -14,7 +14,8 @@ Arkusze są podzielone najpierw na **lata**, a w każdym roku na **kwalifikacje*
     inf03-2025-06-01/
       inf03-2025-06-01-arkusz.pdf    – treść zadania
       inf03-2025-06-01-zasady.pdf    – zasady oceniania
-      pliki1.7z / materialy/         – pliki do wykonania zadania
+      inf03-2025-06-01-pliki.7z      – oryginalne archiwum z egzaminu (hasło jest w arkuszu)
+      materialy/                     – rozpakowane pliki do wykonania zadania
       rozwiazanie/                   – rozwiązanie
 TEORIA/
   2024/
@@ -26,7 +27,7 @@ TEORIA/
 
 Nazwa folderu i plików to zawsze `kwalifikacja-rok-miesiąc-numer`, np. `inf03-2025-06-01` to INF.03, czerwiec 2025, arkusz nr 01. Miesiąc `01` to sesja zimowa (styczeń), `06` to sesja letnia (czerwiec).
 
-Niektóre rozwiązania mają kilka wersji – wtedy są w folderach `rozwiazanie-2`, `rozwiazanie-php` albo `rozwiazanie-js`.
+Niektóre rozwiązania mają kilka wersji – wtedy są w folderach `rozwiazanie-2`, `rozwiazanie-php`, `rozwiazanie-js` albo `rozwiazanie-petla-for` / `rozwiazanie-petla-while`.
 
 ## 📊 Postęp
 
