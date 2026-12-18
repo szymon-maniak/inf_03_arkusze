@@ -19,6 +19,7 @@ header{
 }
 
 .zdjecie{
+    float: left;
     width: 20%;
 }
 
