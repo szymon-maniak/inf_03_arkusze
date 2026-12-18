@@ -9,7 +9,7 @@
 <body>
     <header>
         <section id="miniatura">
-            <a href="borowik.jpg"><img src="borowik-miniaturka.jpg" alt="Grzybobranie"></a>
+            <a href="borowik.jpg"><img src="borowik-miniatura.jpg" alt="Grzybobranie"></a>
         </section>
         <section id="tytulowe">
             <h1>Idziemy na grzyby!</h1>
@@ -68,7 +68,7 @@
                     $nazwa_grzyba = $tablica[0];
                     $nazwa_potoczna = $tablica[1];
                     $nazwa_rodziny = $tablica[2];
-                    echo "<li>$nazwa_grzyba($nazwa_potoczna), rodzina: $nazwa_rodziny</li>";
+                    echo "<li>$nazwa_grzyba ($nazwa_potoczna), rodzina: $nazwa_rodziny</li>";
                 }
                 echo "</ol>";
             }
