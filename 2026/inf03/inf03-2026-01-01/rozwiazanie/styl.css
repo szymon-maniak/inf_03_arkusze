@@ -1,0 +1,53 @@
+* {
+    text-align: center;
+    font-family: Helvetica, sans-serif;
+}
+
+header, nav, footer {
+    color: white;
+    padding: 2px;
+}
+
+header, footer {
+    background-color: DarkGreen;
+}
+
+nav {
+    background-color: ForestGreen;
+}
+
+section {
+    background-color: LightGreen;
+    width: 33.3%;
+    height: 550px;
+    padding-top: 10px;
+    overflow: auto;
+    float: left;
+}
+
+footer {
+    clear: both;
+}
+
+h2 {
+    width: 33%;
+    display: inline-block;
+}
+
+table, td, th {
+    border: 1px solid DarkGreen;
+}
+
+table {
+    width: 90%;
+    border-collapse: collapse;
+}
+
+#srodkowa img {
+    width: 95%;
+    border-radius: 8px;
+}
+
+#lewa tr:hover {
+    background-color: ForestGreen;
+}
