@@ -9,7 +9,7 @@ function kolor_czcionki(){
 
 function rozmiar_czcionki(){
     let rozmiar = document.getElementById('czcionka_rozmiar').value;
-    document.getElementById('prawy').style.fontSize = rozmiar + '%';
+    document.getElementById('prawy').style.fontSize = rozmiar;
 }
 
 function obramowanie_obrazu(){
