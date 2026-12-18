@@ -1,0 +1,4 @@
+Zapytanie 1: SELECT nazwa, ilosc FROM leki WHERE jednostka = 'szt.';
+Zapytanie 2: SELECT imie, nazwisko, rokUr FROM pacjenci WHERE imie LIKE '%a' AND rokUr > 2000;
+Zapytanie 3: SELECT typ, COUNT(*) FROM leki JOIN typy ON leki.idTypy = typy.idTypy GROUP BY typ;
+Zapytanie 4: CREATE USER 'Lekarz'@'localhost' IDENTIFIED BY 'Lek@rz';
