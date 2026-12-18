@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="styl.css">
+    <script src="skrypt.js"></script>
+    <title>Salon rowerowy</title>
+</head>
+<body onload="pokazDate()">
+    <header>
+        <img src="1.jpg" alt="rower">
+        <img src="2.jpg" alt="rower">
+        <img src="3.jpg" alt="rower">
+        <img src="4.jpg" alt="rower">
+        <img src="5.jpg" alt="rower">
+    </header>
+    <main>
+        <h1>Dobierz rozmiar ramy roweru do wzrostu</h1>
+        <h2>Wybierz rodzaj roweru</h2>
+        <input type="radio" name="rodzaj" id="gorski" checked>
+        <label for="gorski" class="klasa_etykiety" title="górski z kołami 29">górski z kołami 29</label>
+        <input type="radio" name="rodzaj" id="szosa">
+        <label for="szosa" class="klasa_etykiety" title="szosa">szosa</label>
+        <input type="radio" name="rodzaj" id="trekking">
+        <label for="trekking" class="klasa_etykiety" title="trekking">trekking</label>
+        <h2>Podaj swój wzrost</h2>
+        <input type="range" id="suwak" value="150" min="100" max="220" oninput="ustawWzrost()">
+        <input type="number" id="wzrost" value="150"><br>
+        <button class="klasa_etykiety" onclick="obliczRame()">Sprawdź</button>
+        <p id="wynik"></p>
+    </main>
+    <aside>
+        <h1>Polecane firmy</h1>
+        <p class="logo1 prawa">cup</p>
+        <p class="logo2">glass</p>
+        <p class="logo1 srodek">spoon</p>
+        <p class="logo2 prawa">teaspoon</p>
+        <p class="logo1">fork</p>
+    </aside>
+    <footer id="stopka1">
+        <h4>Oferowane typy rowerów</h4>
+        <ul>
+            <li>górskie
+                <ul>
+                    <li>koła 29 cali</li>
+                    <li>koła 26 cali</li>
+                </ul>
+            </li>
+            <li>szosowe</li>
+            <li>miejskie</li>
+        </ul>
+    </footer>
+    <footer id="stopka2">
+        <h4>Informacje</h4>
+        <table>
+            <tr>
+                <td>Autor: </td>
+                <td>Szymon Maniak</td>
+            </tr>
+            <tr>
+                <td>Aktualna data: </td>
+                <td id="data"></td>
+            </tr>
+        </table>
+    </footer>
+</body>
+</html>

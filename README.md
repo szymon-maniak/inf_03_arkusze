@@ -36,16 +36,12 @@ Po dodaniu nowego rozwiązania odśwież poniższe statystyki poleceniem `python
 
 | Kwalifikacja | Arkusze praktyczne | Rozwiązane | Nierozwiązane | Testy pisemne |
 |---|---|---|---|---|
-| INF.03 | 82 | 81 | 1 | 0 |
+| INF.03 | 82 | 82 | 0 | 0 |
 | EE.09 | 44 | 31 | 13 | 11 |
 | E.14 | 38 | 16 | 22 | 24 |
-| **Razem** | **164** | **128** | **36** | **35** |
+| **Razem** | **164** | **129** | **35** | **35** |
 
 ## ❌ Arkusze bez rozwiązania
-
-### INF.03
-
-- **2026:** [06-12](2026/inf03/inf03-2026-06-12)
 
 ### EE.09
 
