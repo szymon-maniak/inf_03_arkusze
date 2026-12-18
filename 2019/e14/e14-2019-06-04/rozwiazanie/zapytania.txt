@@ -1,0 +1,4 @@
+Zapytanie 1: INSERT INTO czytelnicy (imie, nazwisko, kod) VALUES ('Anna', 'Michalak', 'an05mi');
+Zapytanie 2: SELECT imie, nazwisko FROM czytelnicy;
+Zapytanie 3: SELECT ksiazki.tytul FROM ksiazki JOIN autorzy ON ksiazki.id_autor = autorzy.id WHERE autorzy.nazwisko = 'Fredro';
+Zapytanie 4: SELECT autorzy.nazwisko, COUNT(ksiazki.tytul) AS ilosc FROM autorzy JOIN ksiazki ON autorzy.id = ksiazki.id_autor GROUP BY autorzy.nazwisko;
