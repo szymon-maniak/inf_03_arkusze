@@ -197,7 +197,7 @@ def _tabela_ok(w):
     wiersze = b_lewy.tag.select("table tr")[1:] if b_lewy.tag is not None else []
     if len(wiersze) != 5:
         return False, f"w tabeli {len(wiersze)} wierszy danych, oczekiwano 5"
-    baza = {(str(r[0]), str(r[1]), float(r[2])) for r in w}
+    baza = {(str(r[0]).strip(), str(r[1]).strip(), float(r[2])) for r in w}
     for nr, tr in enumerate(wiersze, 1):
         td = [t.get_text(strip=True) for t in tr.find_all("td")]
         if len(td) != 4 or td[0] != str(nr):
