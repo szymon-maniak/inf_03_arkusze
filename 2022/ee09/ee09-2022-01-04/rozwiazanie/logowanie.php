@@ -35,7 +35,7 @@
                     $blad = false;
 
                     if(empty($login) || empty($haslo) || empty($powtorz_haslo)){
-                        echo "<p>Wypełnij wszystkie dane</p>";
+                        echo "<p>wypełnij wszystkie pola</p>";
                         $blad = true;
                     }
 
@@ -44,7 +44,7 @@
                     while($tablica = mysqli_fetch_array($odpowiedz)){
                         $login_baza = $tablica['login'];
                         if($login == $login_baza){
-                            echo "<p>login wystepuje w bazie danych, konto nie zostało dodane</p>";
+                            echo "<p>login występuje w bazie danych, konto nie zostało dodane</p>";
                             $blad = true;
                         }
                     }
