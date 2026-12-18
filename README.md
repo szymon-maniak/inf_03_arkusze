@@ -37,15 +37,14 @@ Po dodaniu nowego rozwiązania odśwież poniższe statystyki poleceniem `python
 | Kwalifikacja | Arkusze praktyczne | Rozwiązane | Nierozwiązane | Testy pisemne |
 |---|---|---|---|---|
 | INF.03 | 82 | 82 | 0 | 0 |
-| EE.09 | 44 | 38 | 6 | 11 |
+| EE.09 | 44 | 39 | 5 | 11 |
 | E.14 | 38 | 16 | 22 | 24 |
-| **Razem** | **164** | **136** | **28** | **35** |
+| **Razem** | **164** | **137** | **27** | **35** |
 
 ## ❌ Arkusze bez rozwiązania
 
 ### EE.09
 
-- **2021:** [01-06](2021/ee09/ee09-2021-01-06)
 - **2022:** [01-02](2022/ee09/ee09-2022-01-02), [01-03](2022/ee09/ee09-2022-01-03), [06-02](2022/ee09/ee09-2022-06-02)
 - **2024:** [01-01](2024/ee09/ee09-2024-01-01)
 - **2025:** [01-01](2025/ee09/ee09-2025-01-01)
