@@ -1,0 +1,42 @@
+body {
+    font-family: Arial;
+}
+
+#baner-lewy, #baner-srodkowy, #baner-prawy, #stopka-lewa, #stopka-srodkowa, #stopka-prawa {
+    background-color: SaddleBrown;
+    color: white;
+    height: 100px;
+    float: left;
+}
+
+#baner-lewy, #stopka-lewa {
+    width: 55%;
+    font-size: 120%;
+}
+
+#baner-srodkowy, #stopka-srodkowa {
+    width: 25%;
+}
+
+#baner-prawy, #stopka-prawa {
+    width: 20%;
+    text-align: right;
+}
+
+main {
+    background-color: Snow;
+    padding: 70px;
+    clear: both;
+}
+
+a {
+    border: 2px dotted SaddleBrown;
+    background-color: Snow;
+    color: SaddleBrown;
+    padding: 20px;
+    line-height: 100px;
+}
+
+ol {
+    list-style-type: lower-alpha;
+}

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Zespoły ratownicze</title>
+    <link rel="stylesheet" href="styl3.css">
+</head>
+<body>
+    <section id="baner-lewy">
+        <h2>Dodanie zespołu ratowniczego</h2>
+    </section>
+    <section id="baner-srodkowy">
+        <p>Kontakt:<br>022 222 11 333</p>
+    </section>
+    <section id="baner-prawy">
+        <img src="obraz.jpg" alt="Ratownicy">
+    </section>
+    <main>
+        <h3>Dodaj nowy zespół</h3>
+        <form action="dodanie.php" method="post">
+            <label>Numer karetki:<br>
+                <input type="number" name="karetka">
+            </label><br>
+            <label>Imię i nazwisko pierwszego ratownika:<br>
+                <input type="text" name="ratownik1">
+            </label><br>
+            <label>Imię i nazwisko drugiego ratownika:<br>
+                <input type="text" name="ratownik2">
+            </label><br>
+            <label>Imię i nazwisko trzeciego ratownika:<br>
+                <input type="text" name="ratownik3">
+            </label><br>
+            <input type="reset" value="CZYŚĆ">
+            <input type="submit" value="DODAJ">
+        </form>
+    </main>
+    <section id="stopka-lewa">
+        <a href="kwerendy.txt">Zobacz kwerendy</a>
+    </section>
+    <section id="stopka-srodkowa">
+        <h5>Przypominamy numery alarmowe</h5>
+        <ol>
+            <li>112</li>
+            <li>999</li>
+        </ol>
+    </section>
+    <section id="stopka-prawa">
+        <p>Autor<br>Szymon Maniak</p>
+    </section>
+</body>
+</html>
