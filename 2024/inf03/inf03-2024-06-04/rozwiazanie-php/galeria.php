@@ -47,7 +47,7 @@
                         else{
                             $text .= "<p>Autor: $imie $nazwisko</p>";
                         }
-                    $text .= "<a href='$plik' download='$plik''>Pobierz</a>";
+                    $text .= "<a href='$plik' download='$plik'>Pobierz</a>";
                     $text .= "</div>";
                 }
                 echo $text;
@@ -74,7 +74,7 @@
             }
             mysqli_close($polaczenie);
         ?>
-        <b>Zobacz wszystkie nasze zdjęcia</b>
+        <strong>Zobacz wszystkie nasze zdjęcia</strong>
     </section>
     <footer>
         <h5>Stronę wykonał: Szymon Maniak</h5>
