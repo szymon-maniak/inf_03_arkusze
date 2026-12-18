@@ -1,3 +1,8 @@
+<?php
+    if (!isset($_COOKIE['ciastko'])) {
+        setcookie('ciastko', '1', time() + 3600);
+    }
+?>
 <!DOCTYPE html>
 <html lang="pl">
 <head>
@@ -14,7 +19,6 @@
         <!-- skrypt -->
         <?php
             if (!isset($_COOKIE['ciastko'])) {
-                setcookie('ciastko', '1', time() + 3600);
                 echo '<p>Witaj! Nasza strona używa ciasteczek</p>';
             } else {
                 echo '<p>Witaj ponownie na naszej stronie</p>';
@@ -34,7 +38,7 @@
         </table>
     </section>
     <section id="prawy">
-        <h3>Proponujemy wiecieczki</h3>
+        <h3>Proponujemy wycieczki</h3>
         <ul>
             <li>
                 autokarowe

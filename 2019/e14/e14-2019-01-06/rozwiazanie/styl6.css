@@ -6,8 +6,11 @@ footer{
     clear: both;
 }
 
-body{
+*{
     font-family: Tahoma, sans-serif;
+}
+
+body{
     margin: 0;
 }
 
