@@ -1,0 +1,4 @@
+Zapytanie 1: SELECT wzor, cena FROM tatuaze WHERE kolor = 'czarny' AND cena > 100 ORDER BY cena DESC;
+Zapytanie 2: SELECT kolor, COUNT(*) FROM tatuaze GROUP BY kolor;
+Zapytanie 3: SELECT wzor, nazwa FROM tatuaze JOIN style ON tatuaze.style_id = style.id WHERE kolor = 'zielony';
+Zapytanie 4: UPDATE tatuaze SET cena = cena * 1.1 WHERE kolor = 'czerwony';
