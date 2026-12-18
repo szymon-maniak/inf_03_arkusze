@@ -42,10 +42,12 @@ b_lewy = blok(R, selektor="body > section", indeks=0)
 b_prawy = blok(R, selektor="body > section", indeks=1)
 b_dolny = blok(R, selektor="body > section", indeks=2)
 b_stopka = blok(R, selektor="footer")
-s_post = wyslij_formularz(R, wartosci={"data": "2030-01-02", "osoby": "3", "telefon": "999888777"})
-_pola = [e.get("name") for e in blok(R, selektor="form").tag.select("input:not([type=checkbox]):not([type=submit]):not([type=reset])")] if blok(R, selektor="form").tag is not None else []
-if len(_pola) == 3 and all(_pola) and _pola != ["data", "osoby", "telefon"]:
-    s_post = wyslij_formularz(R, wartosci=dict(zip(_pola, ["2030-01-02", "3", "999888777"])))
+_form = blok(R, selektor="form")
+_pola = [e.get("name") for e in _form.tag.select("input:not([type=checkbox]):not([type=submit]):not([type=reset]):not([type=button])")] if _form.tag is not None else []
+_zgoda = [e.get("name") for e in _form.tag.select("input[type=checkbox]")] if _form.tag is not None else []
+_dane = dict(zip(_pola, ["2030-01-02", "3", "999888777"])) if len(_pola) == 3 and all(_pola) else {}
+_dane.update({n: "on" for n in _zgoda if n})  # zgoda na przetwarzanie danych zaznaczona
+s_post = wyslij_formularz(R, wartosci=_dane)
 
 # R.2 Zawartość witryny internetowej
 kryterium("R.2.1", "Witryna w pliku restauracja.html; prawidłowe kodowanie polskich znaków lub prolog HTML5", wszystkie(plik_istnieje(R), html5(R, wymagaj_lang=False, wymagaj_head_body=False)))
