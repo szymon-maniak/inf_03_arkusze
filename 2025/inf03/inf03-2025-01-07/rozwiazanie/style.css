@@ -1,0 +1,54 @@
+* {
+    font-family: Helvetica;
+}
+
+body {
+    background-color: LightSalmon;
+    text-align: center;
+}
+
+#lewy-gorny {
+    width: 30%;
+    height: 400px;
+    float: left;
+}
+
+#lewy-dolny {
+    background-color: DarkSalmon;
+    width: 30%;
+    height: 100px;
+    float: left;
+    clear: left;
+}
+
+#prawy {
+    background-color: DarkSalmon;
+    width: 70%;
+    height: 500px;
+    overflow: auto;
+    float: right;
+}
+
+img {
+    width: 100%;
+    display: block;
+}
+
+#filtr {
+    font-style: italic;
+    font-size: 200%;
+    padding: 10px;
+}
+
+#filtr:hover {
+    color: GhostWhite;
+}
+
+table, td {
+    border: 1px dotted Maroon;
+}
+
+table {
+    width: 70%;
+    margin: auto;
+}
