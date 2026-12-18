@@ -1,0 +1,43 @@
+* {
+    font-family: Cambria;
+}
+
+body {
+    background-color: MistyRose;
+}
+
+header, footer {
+    height: 200px;
+    text-align: center;
+    overflow: hidden;
+}
+
+section {
+    background-color: Plum;
+    height: 400px;
+    margin: 5px;
+    box-shadow: 4px 4px 10px DimGray;
+    overflow: hidden;
+    width: 22%;
+    float: left;
+}
+
+footer {
+    clear: both;
+}
+
+h2 {
+    text-align: center;
+}
+
+button:hover, input[type="submit"]:hover {
+    background-color: #505050;
+    color: white;
+}
+
+@media only screen and (max-width: 800px) {
+    section {
+        width: 100%;
+        float: none;
+    }
+}
