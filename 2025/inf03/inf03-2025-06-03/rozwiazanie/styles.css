@@ -1,0 +1,62 @@
+* {
+    font-family: Roboto, Arial, sans-serif;
+    text-align: center;
+}
+
+body {
+    background-color: LightCyan;
+}
+
+header, footer {
+    background-color: SteelBlue;
+    color: white;
+    padding: 10px;
+}
+
+article {
+    padding-top: 40px;
+    margin: 1%;
+    width: 98%;
+}
+
+#art1 {
+    background-color: DodgerBlue;
+}
+
+#art2 {
+    background-color: LimeGreen;
+}
+
+#art3 {
+    background-color: DarkOrchid;
+}
+
+img {
+    width: 70%;
+}
+
+p {
+    padding: 20px;
+}
+
+table {
+    margin: auto;
+    width: 70%;
+    border: 1px solid SteelBlue;
+}
+
+tr:hover {
+    background-color: SteelBlue;
+    color: white;
+}
+
+@media all and (min-width: 800px) {
+    main {
+        display: flex;
+        justify-content: center;
+    }
+
+    article {
+        width: 30%;
+    }
+}
