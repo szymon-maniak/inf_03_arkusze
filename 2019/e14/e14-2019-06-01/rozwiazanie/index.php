@@ -39,7 +39,7 @@
                 <option value="Pisaki 60 szt.">Pisaki 60 szt.</option>
                 <option value="Markery 4 szt.">Markery 4 szt.</option>
             </select>
-            <input type="submit" value="Wybierz">
+            <input type="submit" value="WYBIERZ">
         </form>
         <?php
             $polaczenie = mysqli_connect('localhost', 'root', '', 'sklep');
@@ -63,7 +63,7 @@
     </section>
     <section id="prawy">
         <h3>Kontakt</h3>
-        <p>telefon: 123123123<br><a href="mailto:bok@sklep.pl">email:bok@sklep.pl</a></p>
+        <p>telefon: 123123123<br>e-mail: <a href="mailto:bok@sklep.pl">bok@sklep.pl</a></p>
         <img src="promocja2.png" alt="promocja">
     </section>
     <footer>
