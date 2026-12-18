@@ -38,14 +38,14 @@ Po dodaniu nowego rozwiązania odśwież poniższe statystyki poleceniem `python
 |---|---|---|---|---|
 | INF.03 | 82 | 82 | 0 | 0 |
 | EE.09 | 44 | 44 | 0 | 11 |
-| E.14 | 38 | 36 | 2 | 24 |
-| **Razem** | **164** | **162** | **2** | **35** |
+| E.14 | 38 | 37 | 1 | 24 |
+| **Razem** | **164** | **163** | **1** | **35** |
 
 ## ❌ Arkusze bez rozwiązania
 
 ### E.14
 
-- **2020:** [06-03](2020/e14/e14-2020-06-03), [06-04](2020/e14/e14-2020-06-04)
+- **2020:** [06-04](2020/e14/e14-2020-06-04)
 
 Przy każdym arkuszu podany jest miesiąc i numer, np. `06-01` = czerwiec, arkusz 01.
 

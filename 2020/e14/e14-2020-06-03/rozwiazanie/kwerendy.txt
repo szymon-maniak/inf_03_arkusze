@@ -1,0 +1,3 @@
+Zapytanie 1: SELECT nazwa, ulica FROM kwiaciarnie WHERE miasto = 'Malbork';
+Zapytanie 2: SELECT id_zam FROM zamowienia WHERE data = '2017-01-07';
+Zapytanie 3: SELECT id_kwiaciarni, COUNT(id_kwiaciarni) FROM zamowienia GROUP BY id_kwiaciarni;
