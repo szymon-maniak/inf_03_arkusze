@@ -1921,10 +1921,8 @@ def _parsuj_css(plik_css):
             if m_kf:
                 keyframes[m_kf.group(1)] = cialo.strip()
             elif naglowek.startswith("@media"):
-                # Reguły z zapytań max-width (układ dla wąskich ekranów) nie nadpisują stylu podstawowego
+                # Reguły z @media zapisujemy osobno (css_media) - nie nadpisują stylu podstawowego
                 media_reguly.append((naglowek, _parsuj_reguly_blokowe(cialo)))
-                if not re.search(r"max-(device-)?width", naglowek, re.I):
-                    przetworz(cialo)
             elif naglowek.startswith("@supports"):
                 przetworz(cialo)
             elif not naglowek.startswith("@"):
