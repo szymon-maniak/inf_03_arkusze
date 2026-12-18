@@ -1,0 +1,3 @@
+Zapytanie 1: SELECT cena FROM farby WHERE kolor = 'niebieski';
+Zapytanie 2: SELECT kolor, cena/pojemnosc FROM farby;
+Zapytanie 3: SELECT kolor FROM malowanie JOIN farby ON malowanie.id_farby = farby.id_farby WHERE id_pomieszczenia = 3;
