@@ -64,7 +64,8 @@ button{
 }
 
 #srodkowy img:hover{
-    animation: skalowanie 5s ease-in-out;
+    transform: scale(1.2);
+    animation: skalowanie 5s ease-in-out forwards;
 }
 
 @keyframes skalowanie{
