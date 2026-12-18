@@ -1,0 +1,4 @@
+Zapytanie 1: INSERT INTO pracownicy (imie, nazwisko, stanowisko) VALUES ('Joanna', 'Dobrowolska', 2);
+Zapytanie 2: SELECT imie, nazwisko FROM pracownicy WHERE stanowisko = 3;
+Zapytanie 3: SELECT id, nazwa FROM dania WHERE typ = 1 AND cena < 25;
+Zapytanie 4: UPDATE dania SET cena = cena + 1 WHERE typ = 4;
