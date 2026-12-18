@@ -1,0 +1,4 @@
+Zapytanie 1: SELECT ROUND(AVG(temperatura), 2) FROM pomiary WHERE id_miesiac = 7;
+Zapytanie 2: INSERT INTO miejscowosc(nazwa, kraj) VALUES ('Kijów', 'Ukraina');
+Zapytanie 3: SELECT nazwa, kraj, temperatura FROM miejscowosc JOIN pomiary ON miejscowosc.id = pomiary.id_miejscowosc WHERE id_miesiac = 7;
+Zapytanie 4: SELECT nazwa, AVG(temperatura) FROM miesiace JOIN pomiary ON miesiace.id = pomiary.id_miesiac GROUP BY nazwa;
