@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pl">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -15,7 +15,7 @@
             <table>
                 <tr>
                     <td>Kryminał</td>
-                    <td>Horro</td>
+                    <td>Horror</td>
                     <td>Przygodowy</td>
                 </tr>
                 <tr>
