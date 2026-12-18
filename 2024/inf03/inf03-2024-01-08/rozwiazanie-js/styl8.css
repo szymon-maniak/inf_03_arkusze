@@ -38,7 +38,7 @@ table{
     border: 1px solid #795548;
 }
 
-td:hover{
+tr:hover{
     background-color: sienna;
     color: white;
 }
