@@ -4,7 +4,7 @@
         exit();
     }
     else{
-        if(!empty($_POST['imie'] && !empty($_POST['nazwisko'] && !empty($_POST['adres'])))){
+        if(!empty($_POST['imie']) && !empty($_POST['nazwisko']) && !empty($_POST['adres'])){
             $imie  = $_POST['imie'];
             $nazwisko = $_POST['nazwisko'];
             $adres = $_POST['adres'];

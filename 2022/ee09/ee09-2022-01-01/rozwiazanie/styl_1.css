@@ -33,7 +33,7 @@ header{
 }
 
 a{
-    border: 1px dotted dimgray;
+    border: 1px dashed dimgray;
     background-color: gold;
     color: darkred;
     padding: 10px;
