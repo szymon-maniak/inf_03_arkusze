@@ -1,0 +1,62 @@
+/*M!999999\- enable the sandbox mode */ 
+-- MariaDB dump 10.20-13.1.2-MariaDB, for osx10.23 (arm64)
+--
+-- Host: localhost    Database: sklep
+-- ------------------------------------------------------
+-- Server version	13.1.2-MariaDB
+
+SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT;
+SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS;
+SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION;
+SET NAMES utf8mb4;
+SET @OLD_TIME_ZONE=@@TIME_ZONE;
+SET TIME_ZONE='+00:00';
+SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0;
+SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0;
+SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO';
+/*M!100616 SET @OLD_NOTE_VERBOSITY=@@NOTE_VERBOSITY, NOTE_VERBOSITY=0 */;
+
+--
+-- Table structure for table `zamowienia`
+--
+
+DROP TABLE IF EXISTS `zamowienia`;
+SET @saved_cs_client     = @@character_set_client;
+SET character_set_client = utf8mb4;
+CREATE TABLE `zamowienia` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `imie` text DEFAULT NULL,
+  `nazwisko` text DEFAULT NULL,
+  `adres_email` text DEFAULT NULL,
+  `liczba_choinek` int(11) DEFAULT NULL,
+  `liczba_mikolajow` int(11) DEFAULT NULL,
+  `liczba_reniferow` int(11) DEFAULT NULL,
+  `info` tinyint(1) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_polish_ci;
+SET character_set_client = @saved_cs_client;
+
+--
+-- Dumping data for table `zamowienia`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `zamowienia` WRITE;
+ALTER TABLE `zamowienia` DISABLE KEYS;
+INSERT INTO `zamowienia` VALUES
+(1,'Jan','Kowalski','jKowalski@poczta.pl',NULL,NULL,NULL,NULL);
+ALTER TABLE `zamowienia` ENABLE KEYS;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+SET TIME_ZONE=@OLD_TIME_ZONE;
+
+SET SQL_MODE=@OLD_SQL_MODE;
+SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS;
+SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS;
+SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT;
+SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS;
+SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION;
+/*M!100616 SET NOTE_VERBOSITY=@OLD_NOTE_VERBOSITY */;
+
+-- Dump completed on 2026-12-18 19:09:10

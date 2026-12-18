@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Sklep</title>
+    <link rel="stylesheet" href="styl.css">
+</head>
+<body>
+    <header>
+        <h1>Ozdoby – sklep</h1>
+    </header>
+    <section id="lewy">
+        <h2>OZDOBY</h2>
+        <a href="galeria.html">Galeria</a><br>
+        <a href="zamowienie.php">Zamówienie</a>
+    </section>
+    <section id="srodkowy">
+        <img src="choinka.jpg" alt="ozdoby choinkowe" onmouseover="wybierz('choinka')">
+        <img src="mikolaj.jpg" alt="ozdoby choinkowe" onmouseover="wybierz('mikolaj')">
+        <img src="renifer.jpg" alt="ozdoby choinkowe" onmouseover="wybierz('renifer')">
+        <p>Wybierz ozdobę w kółku</p>
+        <p id="wynik"></p>
+    </section>
+    <section id="prawy">
+        <img src="animacja.gif" alt="animacja">
+    </section>
+    <footer>
+        <h3>Autor strony: Szymon Maniak</h3>
+    </footer>
+    <script>
+        function wybierz(ozdoba) {
+            var wynik = document.getElementById("wynik");
+            if (ozdoba == "choinka") {
+                wynik.innerHTML = "Wybrałeś choinkę. Cena 10 zł";
+            } else if (ozdoba == "mikolaj") {
+                wynik.innerHTML = "Wybrałeś mikołaja. Cena 12 zł";
+            } else if (ozdoba == "renifer") {
+                wynik.innerHTML = "Wybrałeś renifera. Cena 8 zł";
+            }
+        }
+    </script>
+</body>
+</html>
