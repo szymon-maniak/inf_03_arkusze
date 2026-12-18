@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Montaż paneli podłogowych</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="skrypt.js"></script>
+</head>
+<body>
+    <header>
+        <img src="montaz_paneli.png" alt="firma usługowa">
+    </header>
+    <nav>
+        <a href="index.html">Strona Główna</a>
+        <a href="oferta.html">Oferta</a>
+        <a href="koszty.html">Kalkulator kosztów</a>
+    </nav>
+    <main>
+        <h1>Kalkulator kosztów montażu</h1>
+        <label for="szerokosc">Szerokość pomieszczenia [m]: </label>
+        <input type="number" id="szerokosc">
+        <label for="dlugosc">Długość pomieszczenia [m]: </label>
+        <input type="number" id="dlugosc">
+        <p>Typ panelu</p>
+        <input type="radio" name="typPanelu" id="laminowane" value="12">
+        <label for="laminowane">Panele laminowane</label><br>
+        <input type="radio" name="typPanelu" id="winylowe" value="14">
+        <label for="winylowe">Panele winylowe</label><br>
+        <input type="radio" name="typPanelu" id="deska" value="18">
+        <label for="deska">Deska podłogowa</label><br>
+        <button type="button" onclick="obliczKoszt()">Oblicz</button>
+        <p id="wynik"></p>
+    </main>
+    <footer>
+        <h5>Autor strony: Szymon Maniak</h5>
+    </footer>
+</body>
+</html>

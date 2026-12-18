@@ -1,0 +1,4 @@
+Zapytanie 1: SELECT imie, nazwisko FROM osoby WHERE imie LIKE 'A%';
+Zapytanie 2: SELECT zadanie, data FROM zadania WHERE zadanie LIKE '%mebli%' ORDER BY data ASC;
+Zapytanie 3: SELECT nazwisko, COUNT(zadania.id_zadania) AS "Liczba zadań" FROM osoby JOIN zadania ON osoby.id_osoba = zadania.osoba_id GROUP BY nazwisko;
+Zapytanie 4: ALTER TABLE osoby DROP COLUMN telefon;
