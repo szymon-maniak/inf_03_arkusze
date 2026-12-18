@@ -13,5 +13,5 @@ function oblicz(){
         suma += 50;
     }
 
-    document.getElementById("wynik").innerHTML = "Cena zabiegów " + suma;
+    document.getElementById("wynik").innerHTML = "Cena zabiegów: " + suma;
 }
