@@ -33,7 +33,7 @@
             mysqli_close($polaczenie);
         ?>
         <ol>
-            <li><a href="http://wedkuje.pl/" target="_blank">Odwiedź takie;</a></li>
+            <li><a href="https://wedkuje.pl/" target="_blank">Odwiedź także</a></li>
             <li><a href="http://www.pzw.org.pl/" target="_blank">Polski Związek Wędkarski</a></li>
         </ol>
     </section>
