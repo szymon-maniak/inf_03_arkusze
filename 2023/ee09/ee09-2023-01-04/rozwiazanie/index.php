@@ -22,7 +22,10 @@
                 exit();
             }
             else{
-                @$id = $_POST['przycisk'];
+                $id = 1;
+                if(!empty($_POST['przycisk'])){
+                    $id = $_POST['przycisk'];
+                }
                 $zapytanie = "SELECT id, imie, nazwisko, adres, miasto FROM `pracownicy` WHERE id LIKE '$id';";
                 $odpowiedz = mysqli_query($polaczenie, $zapytanie);
                 while($tablica = mysqli_fetch_array($odpowiedz)){
