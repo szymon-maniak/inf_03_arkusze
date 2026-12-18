@@ -1,0 +1,59 @@
+* {
+    font-family: Garamond;
+    color: white;
+}
+
+header {
+    background-color: Indigo;
+    text-align: center;
+    padding: 2px;
+}
+
+#lewy, #prawy {
+    background-color: Indigo;
+    height: 600px;
+    width: 20%;
+    float: left;
+}
+
+#srodkowy {
+    background-color: black;
+    height: 600px;
+    width: 60%;
+    overflow: scroll;
+    float: left;
+}
+
+footer {
+    background-color: Indigo;
+    height: 150px;
+    clear: both;
+}
+
+.punkty {
+    background-color: Tomato;
+    border-radius: 50%;
+    padding: 5px;
+}
+
+li {
+    padding: 5px;
+}
+
+.gra {
+    float: left;
+    text-align: center;
+    padding: 3px;
+}
+
+input {
+    margin: 10px;
+    color: Indigo;
+}
+
+@media all and (max-width: 800px) {
+    #lewy, #srodkowy, #prawy {
+        width: 100%;
+        float: none;
+    }
+}
