@@ -28,6 +28,7 @@ body{
 }
 
 #glowny{
+    clear: both;
     background-color: mintcream;
     padding: 80px;
 }
