@@ -1,5 +1,5 @@
 import sys
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -65,7 +65,7 @@ kryterium(
 
 # Strona kalendarz.php
 S = "kalendarz.php"
-dzis = date.today()
+dzis = datetime.now(timezone.utc).date()  # PHP domyślnie używa strefy UTC
 DNI = ["poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela"]
 s_get = pobierz_php(S)
 s_post = wyslij_formularz(S, wartosci={"data": "2024-05-04"})
