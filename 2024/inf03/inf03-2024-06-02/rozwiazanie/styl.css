@@ -58,16 +58,19 @@ img{
 
 .jolka{
     background-color: #eee;
-    img{
-        float: left;
-    }
+}
+
+.jolka img{
+    float: left;
 }
 
 .krzysiek{
     background-color: #ccc;
-    img{
-        float: right;
-    }
+    text-align: right;
+}
+
+.krzysiek img{
+    float: right;
 }
 
 button{

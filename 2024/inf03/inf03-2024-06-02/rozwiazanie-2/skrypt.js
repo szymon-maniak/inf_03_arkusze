@@ -1,6 +1,6 @@
 function wyslij(){
     document.getElementById('chat').innerHTML += "<section class='jolka'><img src='Jolka.jpg' alt='Jolanta Nowak'><p>" + document.getElementById('wiadomosc').value + "</p></section>";
-    document.getElementById('chat').scrollTop = document.getElementById('chat').scrollWidth;
+    document.getElementById('chat').scrollTop = document.getElementById('chat').scrollHeight;
 }
 
 let odp_tab = [
