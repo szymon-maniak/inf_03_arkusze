@@ -55,7 +55,7 @@
                 exit();
             } 
             else{
-                if(isset($_POST['nazwa']) && isset($_POST['cena'])){
+                if(!empty($_POST['nazwa']) && !empty($_POST['cena'])){
                     $nazwa = $_POST['nazwa'];
                     $cena = $_POST['cena'];
                     $zapytanie = "INSERT INTO `produkty`(`Rodzaje_id`, `Producenci_id`, `nazwa`, `ilosc`, `opis`, `cena`, `zdjecie`) VALUES ('1','4','$nazwa','10', '','$cena','owoce.jpg');";
