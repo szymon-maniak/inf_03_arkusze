@@ -1,0 +1,4 @@
+Zapytanie 1: SELECT imie, nazwisko, miasto FROM klient WHERE miasto = 'Legionowo' OR miasto = 'Warszawa';
+Zapytanie 2: SELECT nazwa FROM produkty WHERE cena_brutto > 500;
+Zapytanie 3: SELECT nazwa_kategorii, AVG(cena_brutto) FROM produkty JOIN kategorie ON produkty.id_kat = kategorie.id_kat GROUP BY produkty.id_kat;
+Zapytanie 4: SELECT id_zam, ilosc, wartosc, nazwa FROM zamowienia JOIN produkty ON zamowienia.id_prod = produkty.id_prod WHERE id_klient = 2;

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Pomocnik CSS</title>
+    <link rel="stylesheet" href="styl2.css">
+</head>
+<body>
+    <section id="kontener">
+        <section id="baner1">
+            <h1>Pomocnik CSS</h1>
+        </section>
+        <section id="baner2">
+            <ul>
+                <li><a href="kolory.html">Kolory</a></li>
+                <li><a href="czcionki.html">Czcionki</a></li>
+                <li><a href="style.html">Style CSS</a></li>
+                <li><a href="https://www.w3schools.com/css/" target="_blank">Pomoc</a></li>
+            </ul>
+        </section>
+        <main>
+            <h2>Podaj składową H koloru w kodzie HSL</h2>
+            <p>0 do 30 czerwienie, do 60 żółcie, do 150 zielenie, do 250 niebieskie, do 360 fiolet i purpura</p>
+            <img src="kolory.jpg" alt="Przestrzeń barw HSL"><br>
+            <input type="number" id="kolor" max="360" placeholder="0 – 360">
+            <button onclick="generuj()">Generuj paletę</button>
+            <table>
+                <tr>
+                    <td colspan="4" id="k1">Kolor główny</td>
+                </tr>
+                <tr>
+                    <td id="k2">kolor 2</td>
+                    <td id="k3">kolor 3</td>
+                    <td id="k4">kolor 4</td>
+                    <td id="k5">kolor 5</td>
+                </tr>
+            </table>
+        </main>
+        <footer>
+            <p>Autor: Szymon Maniak</p>
+        </footer>
+    </section>
+    <script>
+        function generuj() {
+            let h = document.getElementById('kolor').value;
+            document.getElementById('k1').style.backgroundColor = 'hsl(' + h + ', 100%, 50%)';
+            document.getElementById('k2').style.backgroundColor = 'hsl(' + h + ', 80%, 50%)';
+            document.getElementById('k3').style.backgroundColor = 'hsl(' + h + ', 60%, 50%)';
+            document.getElementById('k4').style.backgroundColor = 'hsl(' + h + ', 40%, 50%)';
+            document.getElementById('k5').style.backgroundColor = 'hsl(' + h + ', 20%, 50%)';
+        }
+    </script>
+</body>
+</html>
