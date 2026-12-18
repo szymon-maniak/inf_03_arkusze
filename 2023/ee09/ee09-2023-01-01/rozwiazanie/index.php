@@ -99,10 +99,10 @@
     </section>
     <footer>
         Autorem aplikacji jest: Szymon Maniak 5TI
-        <ol>
+        <ul>
             <li>skontaktuj się</li>
             <li>poznaj naszą firmę</li>
-        </ol>
+        </ul>
     </footer>
 </body>
 </html>
