@@ -10,7 +10,7 @@
 		<h2>Restauracja Kulinaria.pl Zaprasza!</h2>
 	</div>
 	<div id="lewy">
-		<p>Dania mięsne zamówiesz już od 
+		<p>Dania mięsne zamówisz już od 
 		<?php
 		$con = mysqli_connect('localhost', 'root', '', 'baza');
 		$kw1 = "SELECT MIN(cena) FROM dania WHERE typ = 2";
@@ -44,7 +44,7 @@
 		?>
 	</div>
 	<div id="stopka">
-		Stronę internetową opracował: <i>PESEL</i>
+		Stronę internetową opracował: <i>Szymon Maniak 5TI</i>
 	</div>
 </body>
 </html>
