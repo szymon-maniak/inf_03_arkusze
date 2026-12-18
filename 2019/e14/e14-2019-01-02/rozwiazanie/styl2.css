@@ -1,5 +1,8 @@
-body{
+*{
     font-family: Georgia, serif;
+}
+
+body{
     margin: 0;
 }
 
@@ -41,7 +44,7 @@ footer{
 }
 
 table, td, th{
-    border: 2px solid #69283a;
+    border: 2px solid #69293a;
     padding: 7px;
     border-collapse: collapse;
 }
