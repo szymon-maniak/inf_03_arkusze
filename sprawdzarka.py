@@ -973,7 +973,13 @@ def _uruchom_serwer_php():
 
     try:
         proc = subprocess.Popen(
-            [php_bin, "-S", f"127.0.0.1:{port}", "-t", str(_stan.folder_rozwiazania)],
+            [
+                php_bin,
+                "-d", "display_errors=1",
+                "-d", "error_reporting=E_ALL",
+                "-S", f"127.0.0.1:{port}",
+                "-t", str(_stan.folder_rozwiazania),
+            ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
