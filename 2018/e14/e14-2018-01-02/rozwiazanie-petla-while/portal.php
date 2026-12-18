@@ -35,11 +35,11 @@
     </section>
     <section id="prawy">
         <h2>Nasze kategorie</h2>
-        <ol>
+        <ul>
             <li>Książki</li>
             <li>Muzyka</li>
             <li>Multimedia</li>
-        </ol>
+        </ul>
         <img src="ksiazki.jpg" alt="uwolnij swoją książkę">
         <table>
             <tr>
