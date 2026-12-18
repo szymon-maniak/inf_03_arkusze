@@ -131,6 +131,7 @@ class _Stan:
         self.cache_stron = {}
         self.cache_css = {}
         self.cookies = None
+        self.css_media = {}
         self.spelnione = 0
         self.niespelnione = 0
         self.reczne = 0
@@ -1853,6 +1854,18 @@ def _parsuj_deklaracje(blok_tresc):
     return _rozwin_wlasciwosci(dekl)
 
 
+def _parsuj_reguly_blokowe(kod):
+    """Prosty parser płaskich reguł CSS ('selektor { deklaracje }') -> {selektor: {właściwość: wartość}}."""
+    reguly = {}
+    for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", kod):
+        dekl = _parsuj_deklaracje(m.group(2))
+        for sel in m.group(1).split(","):
+            sel_norm = _normalizuj_selektor(sel)
+            if sel_norm:
+                reguly.setdefault(sel_norm, {}).update(dekl)
+    return reguly
+
+
 def _parsuj_css(plik_css):
     """Parsuje plik CSS na ({selektor: {prop: val}}, {nazwa_keyframes: tresc}, blad)."""
     if plik_css in _stan.cache_css:
@@ -1868,6 +1881,7 @@ def _parsuj_css(plik_css):
 
     reguly = {}
     keyframes = {}
+    media_reguly = []
 
     def dodaj_regule(sel_tekst, blok_tresc):
         dekl = _parsuj_deklaracje(blok_tresc)
@@ -1906,7 +1920,12 @@ def _parsuj_css(plik_css):
             m_kf = re.match(r"@(?:-\w+-)?keyframes\s+([\w-]+)", naglowek, re.I)
             if m_kf:
                 keyframes[m_kf.group(1)] = cialo.strip()
-            elif naglowek.startswith("@media") or naglowek.startswith("@supports"):
+            elif naglowek.startswith("@media"):
+                # Reguły z zapytań max-width (układ dla wąskich ekranów) nie nadpisują stylu podstawowego
+                media_reguly.append((naglowek, _parsuj_reguly_blokowe(cialo)))
+                if not re.search(r"max-(device-)?width", naglowek, re.I):
+                    przetworz(cialo)
+            elif naglowek.startswith("@supports"):
                 przetworz(cialo)
             elif not naglowek.startswith("@"):
                 dodaj_regule(naglowek, cialo)
@@ -1914,6 +1933,7 @@ def _parsuj_css(plik_css):
     przetworz(tresc)
     wynik_pars = (reguly, keyframes, None)
     _stan.cache_css[plik_css] = wynik_pars
+    _stan.css_media[plik_css] = media_reguly
     return wynik_pars
 
 
@@ -2046,6 +2066,21 @@ def css(plik_css, selektor, wlasciwosc, wartosc):
 
     sel_opis = selektor if isinstance(selektor, str) else " / ".join(selektory)
     return False, f"w {plik_css} w selektorze {sel_opis!r} brak {wlasciwosc}: {wartosc}"
+
+
+def css_media(plik_css, zapytanie, selektor, wlasciwosc, wartosc):
+    """Sprawdza właściwość CSS dla DOKŁADNEGO selektora wewnątrz reguły @media, której zapytanie pasuje do wyrażenia regularnego."""
+    _, _, blad = _parsuj_css(plik_css)
+    if blad:
+        return False, blad
+    s_norm = _normalizuj_selektor(selektor)
+    for naglowek, reguly in _stan.css_media.get(plik_css, []):
+        if not re.search(zapytanie, naglowek, re.I):
+            continue
+        dekl = reguly.get(s_norm)
+        if dekl and _sprawdz_dekl(dekl, wlasciwosc, wartosc):
+            return True, ""
+    return False, f"w {plik_css} w @media ({zapytanie}) dla selektora {selektor!r} brak {wlasciwosc}: {wartosc}"
 
 
 def css_keyframes(plik_css, nazwa=None):
