@@ -31,6 +31,22 @@ Niektóre rozwiązania mają kilka wersji – wtedy są w folderach `rozwiazanie
 
 Po dodaniu nowego rozwiązania odśwież poniższe statystyki poleceniem `python3 aktualizuj_readme.py`.
 
+## ✅ Sprawdzarka
+
+W folderach egzaminów znajdują się skrypty `sprawdz.py` (korzystające ze wspólnego modułu `sprawdzarka.py`), które sprawdzają rozwiązanie kryterium po kryterium z zasad oceniania.
+
+Wymagania:
+- Python 3 oraz pakiety: `pip install pymysql pillow beautifulsoup4`
+- uruchomiony serwer MySQL / MariaDB (`localhost`, użytkownik `root`, bez hasła – ustawienia na górze `sprawdzarka.py`)
+- `php` dostępny w `PATH` (dla arkuszy z PHP)
+
+Uruchamianie z folderu konkretnego egzaminu:
+
+```bash
+python3 sprawdz.py                  # sprawdza folder rozwiazanie/
+python3 sprawdz.py rozwiazanie-2    # sprawdza inną wersję rozwiązania
+```
+
 <!-- postep:start -->
 ## 📊 Postęp
 
