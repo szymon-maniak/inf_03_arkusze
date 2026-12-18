@@ -1,0 +1,4 @@
+Zapytanie 1: SELECT nazwa, miasto, ulica, numer FROM lokale;
+Zapytanie 2: SELECT nazwa, cena FROM dania WHERE typ = 2;
+Zapytanie 3: SELECT AVG(cena) FROM dania WHERE typ = 1;
+Zapytanie 4: UPDATE pracownicy SET stanowisko = 2 WHERE id = 6;

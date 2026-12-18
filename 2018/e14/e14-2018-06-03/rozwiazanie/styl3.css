@@ -1,0 +1,43 @@
+header {
+    background-color: rgb(0, 190, 113);
+    text-align: center;
+    color: white;
+    height: 100px;
+}
+
+#lewy {
+    background-color: rgb(79, 207, 155);
+    text-align: center;
+    width: 35%;
+    height: 600px;
+    float: left;
+}
+
+#srodkowy {
+    background-color: rgb(41, 195, 133);
+    text-align: center;
+    width: 35%;
+    height: 600px;
+    float: left;
+}
+
+#prawy {
+    background-image: url("menu.jpg");
+    width: 30%;
+    height: 600px;
+    float: left;
+}
+
+footer {
+    background-color: rgb(0, 117, 70);
+    color: white;
+    clear: both;
+}
+
+img {
+    width: 100px;
+}
+
+p {
+    font-size: 150%;
+}
