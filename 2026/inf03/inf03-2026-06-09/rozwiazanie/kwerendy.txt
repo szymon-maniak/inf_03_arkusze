@@ -1,0 +1,5 @@
+Zapytanie 1: SELECT imie, nazwisko FROM Kelnerzy ORDER BY nazwisko DESC;
+Zapytanie 2: SELECT COUNT(*) FROM Zamowienia JOIN Stoliki ON Zamowienia.idStolika = Stoliki.id WHERE numerStolika = 3 AND sala = 1;
+Zapytanie 3: SELECT nazwa FROM Potrawy JOIN ZamowieniaPotrawy ON ZamowieniaPotrawy.idPotrawy = Potrawy.id JOIN Zamowienia ON ZamowieniaPotrawy.idZamowienia = Zamowienia.id WHERE DATE(Zamowienia.dataZlozenia) = '2024-06-09';
+Zapytanie 4: CREATE USER 'administrator'@'localhost' IDENTIFIED BY 'boss123!';
+Zapytanie 5: ALTER TABLE Potrawy MODIFY cena DECIMAL(6,2) NOT NULL;

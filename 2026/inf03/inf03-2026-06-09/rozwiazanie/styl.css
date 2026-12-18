@@ -1,0 +1,77 @@
+* {
+    font-family: Verdana;
+    border-radius: 5px;
+}
+
+body {
+    background-color: #D1E2C4;
+}
+
+header {
+    display: flex;
+}
+
+#naglowekLewy {
+    width: 80%;
+    background-color: #778A35;
+    height: 200px;
+}
+
+#naglowekPrawy {
+    width: 20%;
+    background-color: #778A35;
+    height: 200px;
+}
+
+h1 {
+    font-size: 50px;
+    padding-left: 200px;
+}
+
+h3 {
+    font-size: 30px;
+    font-style: italic;
+    padding-left: 200px;
+}
+
+main {
+    display: flex;
+    align-items: flex-start;
+}
+
+#lewa {
+    background-color: #EBEBE8;
+    width: 25%;
+}
+
+#prawa {
+    width: 75%;
+}
+
+.potrawa {
+    background-color: #778A35;
+    text-align: center;
+    margin: 20px;
+    display: inline-block;
+}
+
+.potrawa img {
+    margin: 15px;
+    height: 150px;
+}
+
+.potrawa:hover {
+    outline: 2px solid white;
+}
+
+footer {
+    background-color: #778A35;
+    margin-top: 10px;
+    padding: 10px;
+    text-align: right;
+}
+
+button {
+    background-color: #778A35;
+    padding: 5px;
+}
