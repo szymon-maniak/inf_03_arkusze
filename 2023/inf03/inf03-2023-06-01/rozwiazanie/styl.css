@@ -39,7 +39,7 @@ li{
 }
 
 img{
-    border: 1px solid #8c7b75;
+    border: 1px dashed #8c7b75;
     padding: 5px;
     border-radius: 10%;
 }
