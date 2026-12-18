@@ -11,7 +11,7 @@
         <h1>Biblioteka w Książkowicach Wielkich</h1>
     </header>
     <section id="lewy">
-        <h3>Polecamy dzieła autorów</h3>
+        <h3>Polecamy dzieła autorów:</h3>
         <ol>
             <?php
                 $polaczenie = mysqli_connect('localhost', 'root', '', 'biblioteka');
@@ -36,7 +36,7 @@
         </ol>
     </section>
     <section id="srodkowy">
-        <h3>ul. Czytelnicza 25, Ksiąkowice&nbsp;Wielkie</h3>
+        <h3>ul. Czytelnicza 25, Książkowice&nbsp;Wielkie</h3>
         <a href="mailto:sekretariat@biblioteka.pl"><p>Napisz do nas</p></a>
         <img src="biblioteka.png" alt="książki">
     </section>

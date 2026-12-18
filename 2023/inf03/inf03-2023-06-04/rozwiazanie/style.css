@@ -31,6 +31,10 @@ header, footer{
     text-align: center;
 }
 
+footer{
+    clear: both;
+}
+
 #lewy{
     background-color: #80cbc4;
     color: white;
@@ -56,6 +60,6 @@ img{
     border-radius: 5px;
 }
 
-input[type="text"]{
+input{
     margin: 10px;
 }
