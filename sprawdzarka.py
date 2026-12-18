@@ -1,6 +1,7 @@
 """Wspólny moduł sprawdzający rozwiązania egzaminów INF.03 / EE.09 / E.14."""
 
 import atexit
+import http.cookiejar
 from decimal import Decimal
 import os
 from pathlib import Path
@@ -129,6 +130,7 @@ class _Stan:
         self.php_port = None
         self.cache_stron = {}
         self.cache_css = {}
+        self.cookies = None
         self.spelnione = 0
         self.niespelnione = 0
         self.reczne = 0
@@ -1039,8 +1041,12 @@ def pobierz_php(plik, get=None, post=None):
     if post is not None:
         req.add_header("Content-Type", "application/x-www-form-urlencoded")
 
+    otworz = urllib.request.urlopen
+    if _stan.cookies is not None:
+        otworz = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_stan.cookies)).open
+
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with otworz(req, timeout=10) as resp:
             kod = resp.status
             body = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as e:
@@ -1051,6 +1057,11 @@ def pobierz_php(plik, get=None, post=None):
 
     bledy = _wykryj_bledy_php(body)
     return Strona(plik, body, kod_http=kod, bledy_php=bledy, surowy_kod=surowy)
+
+
+def wlacz_sesje():
+    """Włącza obsługę ciasteczek (sesji PHP) w kolejnych pobraniach stron; wywołanie ponowne zaczyna nową, pustą sesję."""
+    _stan.cookies = http.cookiejar.CookieJar()
 
 
 def wyslij_formularz(plik, wartosci=None, selektor_form="form", indeks_form=0, przycisk_value=None):
