@@ -1,0 +1,4 @@
+Zapytanie 1: SELECT nazwa FROM choroby WHERE zakazna = 'T' ORDER BY nazwa ASC;
+Zapytanie 2: SELECT id, nazwa FROM choroby;
+Zapytanie 3: SELECT nazwa FROM objawy JOIN choroby_objawy ON objawy.id = choroby_objawy.id_objawy WHERE id_choroby = 5;
+Zapytanie 4: SELECT choroby.nazwa, COUNT(objawy.id) FROM choroby JOIN choroby_objawy ON choroby.id = choroby_objawy.id_choroby JOIN objawy ON objawy.id = choroby_objawy.id_objawy WHERE zakazna = 'T' GROUP BY choroby.nazwa;
