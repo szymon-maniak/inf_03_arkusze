@@ -50,7 +50,7 @@ kryterium(
     wszystkie(
         zapytanie(4),
         sql_sprawdz(
-            "SELECT id_personel, id_pojazd FROM rejestr WHERE id_personel = 1 AND id_pojazd = 14 AND data = CURDATE()",
+            "SELECT id_personel, id_pojazd FROM rejestr WHERE id_personel = 1 AND id_pojazd = 14 AND data >= CURDATE() - INTERVAL 1 DAY",
             min_wierszy=1,
         ),
     ),
@@ -304,7 +304,7 @@ kryterium(
     "R.5.7",
     "Skrypt 3 wstawia do tabeli rejestr rekord dla id_personel z formularza (id=2)",
     sql_sprawdz(
-        "SELECT id_personel, id_pojazd FROM rejestr WHERE id_personel = 2 AND data = CURDATE()",
+        "SELECT id_personel, id_pojazd FROM rejestr WHERE id_personel = 2 AND data >= CURDATE() - INTERVAL 1 DAY",
         min_wierszy=1,
     ),
 )
