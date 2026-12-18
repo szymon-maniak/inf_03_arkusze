@@ -58,7 +58,7 @@ table{
     color: white;
     text-align: center;
     width: 80%;
-    border: 1px double white;
+    border: 1px dotted white;
 }
 
 tr:hover{

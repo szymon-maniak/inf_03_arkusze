@@ -69,9 +69,9 @@
 
                     $przedzial = 0;
                     if($bmi >= 0 && $bmi <= 18) $przedzial = 1;
-                    else if($bmi >= 19 && $bmi <=25) $przedzial = 2;
-                    else if($bmi >= 16 && $bmi <= 30) $przedzial = 3;
-                    else if($bmi >= 31 && $bmi <=100) $przedzial = 4; 
+                    else if($bmi > 18 && $bmi <=25) $przedzial = 2;
+                    else if($bmi > 25 && $bmi <= 30) $przedzial = 3;
+                    else if($bmi > 30 && $bmi <=100) $przedzial = 4; 
 
                     $data_pomiaru = date('Y-m-d');
                     $zapytanie = "INSERT INTO `wynik`(`bmi_id`, `data_pomiaru`, `wynik`) VALUES ('$przedzial','$data_pomiaru','$bmi');";
