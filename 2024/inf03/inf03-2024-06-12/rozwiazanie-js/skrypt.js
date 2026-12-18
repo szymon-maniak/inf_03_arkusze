@@ -11,12 +11,12 @@ function obraz_1(){
     }
 }
 
-function obraz_2(zmienna){
+function obraz_2(wyborKoloru){
     let pomarancza = document.getElementById('pomarancza');
-    if(zmienna == 1){
+    if(wyborKoloru == 1){
         pomarancza.style.filter = "grayscale(0%)";
     }
-    else if(zmienna == 2){
+    else if(wyborKoloru == 2){
         pomarancza.style.filter = "grayscale(100%)";
     }
 }

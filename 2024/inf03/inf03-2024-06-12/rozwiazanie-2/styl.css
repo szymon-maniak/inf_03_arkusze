@@ -30,7 +30,7 @@ section{
 img{
     padding: 3px;
     margin: 10px;
-    border: 2px dotted slateblue;
+    border: 2px dashed slateblue;
 }
 
 a{
