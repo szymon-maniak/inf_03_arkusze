@@ -33,9 +33,12 @@ footer{
 
 table, td{
     border: 1px dashed brown;
-    width: 500px;
     margin: 10px;
     text-align: center;
+}
+
+table{
+    width: 500px;
 }
 
 img{

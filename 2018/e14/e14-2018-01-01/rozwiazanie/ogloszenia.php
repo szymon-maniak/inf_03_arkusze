@@ -48,15 +48,15 @@
             }
             else{
                 $zapytanie_1 = "SELECT id, tytul, tresc FROM `ogloszenie` WHERE kategoria = 1;";
-                $zapytanie_2 = "SELECT telefon FROM `ogloszenie` JOIN uzytkownik ON ogloszenie.uzytkownik_id = uzytkownik.id;";
                 $odpowiedz_1 = mysqli_query($polaczenie, $zapytanie_1);
-                $odpowiedz_2 = mysqli_query($polaczenie, $zapytanie_2);
                 $text = " ";
                 while($tablica_1 = mysqli_fetch_array($odpowiedz_1)){
                     $text .= "<h3>".$tablica_1['id']." ".$tablica_1['tytul']."</h3>";
                     $text .= "<p>".$tablica_1['tresc']."</p>";
+                    $zapytanie_2 = "SELECT telefon FROM `ogloszenie` JOIN uzytkownik ON ogloszenie.uzytkownik_id = uzytkownik.id WHERE ogloszenie.id = ".$tablica_1['id'].";";
+                    $odpowiedz_2 = mysqli_query($polaczenie, $zapytanie_2);
                     if($tablica_2 = mysqli_fetch_array($odpowiedz_2)){
-                        $text .= "<p>"."telefon kontaktowy ".$tablica_2['telefon']."</p>";
+                        $text .= "<p>"."telefon kontaktowy: ".$tablica_2['telefon']."</p>";
                     }
                 }
                 echo $text;
