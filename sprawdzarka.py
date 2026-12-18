@@ -135,6 +135,9 @@ class _Stan:
         self.spelnione = 0
         self.niespelnione = 0
         self.reczne = 0
+        self.strony_php = 0
+        self.bledy_php_stron = {}
+        self.php_ok_wywolane = False
 
 
 _stan = _Stan()
@@ -309,6 +312,12 @@ def recznie(kod, opis):
 
 def wynik():
     """Zamyka serwer PHP oraz połączenie z bazą, wypisuje podsumowanie i kończy program kodem 0 lub 1."""
+    if _stan.strony_php and not _stan.php_ok_wywolane:
+        if _stan.bledy_php_stron:
+            lista = "; ".join(f"{n}: {', '.join(b[:3])}" for n, b in _stan.bledy_php_stron.items())
+            kryterium("PHP", "PHP: brak błędów i ostrzeżeń na stronach", (False, lista))
+        else:
+            kryterium("PHP", "PHP: brak błędów i ostrzeżeń na stronach", True)
     _posprzataj()
     print("-" * 60)
     print(
@@ -1057,6 +1066,11 @@ def pobierz_php(plik, get=None, post=None):
         return Strona(plik, surowy, kod_http=0, bledy_php=[f"błąd połączenia z PHP: {e}"], surowy_kod=surowy)
 
     bledy = _wykryj_bledy_php(body)
+    _stan.strony_php += 1
+    if bledy:
+        opis = plik + ("?" + urllib.parse.urlencode(get) if get else "") + (" (POST)" if post is not None else "")
+        zapisane = _stan.bledy_php_stron.setdefault(opis, [])
+        zapisane.extend(b for b in bledy if b not in zapisane)
     return Strona(plik, body, kod_http=kod, bledy_php=bledy, surowy_kod=surowy)
 
 
@@ -1132,6 +1146,7 @@ def wyslij_formularz(plik, wartosci=None, selektor_form="form", indeks_form=0, p
 
 def php_ok(strona_lub_plik):
     """Sprawdza czy strona PHP zwróciła HTTP 200 oraz brak błędów/ostrzeżeń PHP."""
+    _stan.php_ok_wywolane = True
     s = pobierz_php(strona_lub_plik) if isinstance(strona_lub_plik, str) else strona_lub_plik
     if s.kod_http != 200:
         szcz = f" ({s.bledy_php[0]})" if s.bledy_php else ""

@@ -193,11 +193,12 @@ kryterium(
     "Skrypt 2 wykonywany tylko po wysłaniu formularza; dane z tablicy globalnej",
     wszystkie(kod_php(S, r"\$_(POST|GET|REQUEST)\s*\["), kod_php(S, r"(isset|empty)\s*\(\s*\$_(POST|GET|REQUEST)|\$_SERVER\s*\[\s*['\"]REQUEST_METHOD['\"]\s*\]"), (len(s_get.soup.select("table tr")) == 1, "bez wysłania formularza tabela zawiera wiersze danych")),
 )
-kryterium("R.5.4", "Skrypt 1 wyświetla w opcjach listy rozwijanej wszystkie zwrócone wiersze (5 krajów)", html_element(s_get, "form select option", dokladnie=5))
+kryterium("R.5.4", "Skrypt 1 wyświetla w opcjach listy rozwijanej wszystkie zwrócone wiersze (5 krajów)", wszystkie(php_ok(s_get), html_element(s_get, "form select option", dokladnie=5)))
 kryterium(
     "R.5.5",
     "Skrypt 2 wyświetla każdy zwrócony wiersz jako wiersz tabeli, komórki zgodnie z nagłówkami (Polska: 23 wiersze)",
     wszystkie(
+        php_ok(s_post),
         html_element(s_post, "table tr", dokladnie=24),
         sql_sprawdz(
             "SELECT nazwa, dlugosc, szerokosc FROM smok WHERE pochodzenie = 'Polska'",

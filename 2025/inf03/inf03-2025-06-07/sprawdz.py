@@ -216,13 +216,13 @@ kryterium(
 kryterium(
     "R.5.3",
     "Skrypt 1 wyświetla kolejne miejsca wycieczki jako elementy listy rozwijanej (21 opcji)",
-    html_element(b_aside, "form select option", dokladnie=21),
+    wszystkie(php_ok(s_get), html_element(b_aside, "form select option", dokladnie=21)),
 )
 kryterium("R.5.4", "Skrypt 2: zmodyfikowane zapytanie 2 z miejscem wycieczki wysłanym z formularza", kod_php(S, r"SELECT\s+`?cena`?\s+FROM\s+`?miejsca`?\s+WHERE\s+`?nazwa`?\s*=\s*['\"]?\s*[\$']"))
 kryterium(
     "R.5.5",
     "Skrypt 2 wylicza wartość wycieczki: dorośli * cena + dzieci * cena / 2 (2 dorosłych + 1 dziecko, Malbork 2000 zł = 5000)",
-    html_tekst(b_aside_sym, None, "5000 złotych"),
+    wszystkie(php_ok(s_sym), html_tekst(b_aside_sym, None, "5000 złotych")),
 )
 kryterium("R.5.6", "Skrypt 2 wyświetla tekst 'W dniu: <termin>'", html_tekst(b_aside_sym, None, "W dniu: 2024-07-01"))
 kryterium("R.5.7", "Skrypt 2 wyświetla tekst '<wartość> złotych'", html_tekst(b_aside_sym, None, "5000 złotych"))
