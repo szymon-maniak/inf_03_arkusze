@@ -13,10 +13,9 @@ function zatwierdz(){
     let haslo1 = document.getElementById('haslo1').value;
     let haslo2 = document.getElementById('haslo2').value;
     if(haslo1 !== haslo2){
-        alert("Podane hasła rożnią się");
-    } else{
-        let imie = document.getElementById('imie').value;
-        let nazwisko = document.getElementById('nazwisko').value;
-        console.log("Witaj " + imie + " " + nazwisko);
+        alert("Podane hasła różnią się");
     }
+    let imie = document.getElementById('imie').value;
+    let nazwisko = document.getElementById('nazwisko').value;
+    console.log("Witaj " + imie + " " + nazwisko);
 }
