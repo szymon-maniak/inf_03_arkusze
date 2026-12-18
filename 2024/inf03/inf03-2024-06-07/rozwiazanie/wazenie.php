@@ -30,7 +30,7 @@
                         $ile = mysqli_num_rows($odpowiedz);
                         for ($i=0; $i < $ile; $i++) { 
                             $tab = mysqli_fetch_array($odpowiedz);
-                            echo "<li>$tab[0]</li>";
+                            echo "<li>ulica $tab[0]</li>";
                         }
                     }
                     mysqli_close($polaczenie);
