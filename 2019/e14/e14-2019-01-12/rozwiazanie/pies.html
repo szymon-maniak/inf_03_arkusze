@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Nasze zdjęcia</title>
+    <link rel="stylesheet" href="styl6.css">
+</head>
+<body>
+    <header>
+        <h2>Nasze psy</h2>
+    </header>
+    <section id="lewy">
+        <h1>Wybierz</h1>
+        <ul>
+            <li><a href="pies.html">Psy</a></li>
+            <li><a href="kot.html">Koty</a></li>
+            <li>Konie</li>
+            <li>Rybki</li>
+            <li>Inne zdjęcia</li>
+        </ul>
+        <h5><a href="index.html">Do strony głównej</a></h5>
+    </section>
+    <section id="prawyGora">
+        <h2>Kliknij na zdjęcie</h2>
+        <img src="pies1.jpg" alt="psy" class="miniatura" onmouseover="najechanie(this, 'pies1-odbicie.jpg')" onmouseout="opuszczenie(this, 'pies1.jpg')" onclick="klikniecie(this, 'pies1.jpg')">
+        <img src="pies2.jpg" alt="psy" class="miniatura" onmouseover="najechanie(this, 'pies2-odbicie.jpg')" onmouseout="opuszczenie(this, 'pies2.jpg')" onclick="klikniecie(this, 'pies2.jpg')">
+        <img src="pies3.jpg" alt="psy" class="miniatura" onmouseover="najechanie(this, 'pies3-odbicie.jpg')" onmouseout="opuszczenie(this, 'pies3.jpg')" onclick="klikniecie(this, 'pies3.jpg')">
+    </section>
+    <section id="prawyDol">
+        <p><img src="pies2.jpg" alt="Wybrany pies" id="glownyObraz"></p>
+    </section>
+    <footer>
+        Galerię zdjęć opracował: <strong>Szymon Maniak</strong>
+    </footer>
+    <script>
+        function najechanie(img, plik) {
+            img.src = plik;
+        }
+
+        function opuszczenie(img, plik) {
+            img.src = plik;
+        }
+
+        function klikniecie(img, plik) {
+            img.src = plik;
+            document.getElementById("glownyObraz").src = plik;
+        }
+    </script>
+</body>
+</html>
