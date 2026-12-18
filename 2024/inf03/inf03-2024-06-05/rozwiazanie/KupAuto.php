@@ -87,15 +87,17 @@
                     exit();
                 }
                 else{
-                    @$nazwa = $_POST['nazwa'];
-                    $zapytanie = "SELECT model, cena, zdjecie FROM `samochody` JOIN marki ON samochody.marki_id = marki.id WHERE marki.nazwa LIKE '$nazwa';";
-                    $odpowiedz = mysqli_query($polaczenie, $zapytanie);
-                    while($tab = mysqli_fetch_array($odpowiedz)){
-                        echo "<section class='oferta'>";
-                        echo "<img src='$tab[2]' alt='$tab[0]'>";
-                        echo "<h4>$nazwa $tab[0]</h4>";
-                        echo "<h4>Cena: $tab[1]</h4>";
-                        echo "</section>";
+                    if(isset($_POST['nazwa'])){
+                        $nazwa = $_POST['nazwa'];
+                        $zapytanie = "SELECT model, cena, zdjecie FROM `samochody` JOIN marki ON samochody.marki_id = marki.id WHERE marki.nazwa LIKE '$nazwa';";
+                        $odpowiedz = mysqli_query($polaczenie, $zapytanie);
+                        while($tab = mysqli_fetch_array($odpowiedz)){
+                            echo "<section class='oferta'>";
+                            echo "<img src='$tab[2]' alt='$tab[0]'>";
+                            echo "<h4>$nazwa $tab[0]</h4>";
+                            echo "<h4>Cena: $tab[1]</h4>";
+                            echo "</section>";
+                        }
                     }
                 }
                 mysqli_close($polaczenie);

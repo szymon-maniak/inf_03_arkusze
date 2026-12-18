@@ -8,7 +8,7 @@
 </head>
 <body>
     <header>
-        <h1><i>KupAuto!</i> Internetowy Komis Samochodowy</h1>
+        <h1><em>KupAuto!</em> Internetowy Komis Samochodowy</h1>
     </header>
     <section id="glowny-1">
         <!-- skrypt 1 -->
@@ -28,7 +28,7 @@
                     $cena = $tablica['cena'];
                     $zdjecie = $tablica['zdjecie'];
                     echo "<img src='$zdjecie' alt='oferta dnia'>";
-                    echo "<h4>Oferta Dnia: Toyota</h4>";
+                    echo "<h4>Oferta Dnia: Toyota $model</h4>";
                     echo "<p>Rocznik: $rocznik, przebieg: $przebieg, rodzaj paliwa: $paliwo</p>";
                     echo "<h4>Cena: $cena</h4>";
                 }
