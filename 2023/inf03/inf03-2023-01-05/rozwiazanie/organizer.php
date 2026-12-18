@@ -14,7 +14,7 @@
         <section id="baner_2">
             <form action="organizer.php" method="post">
                 Zapisz wydarzenie:<input type="text" name="wydarzenie">
-                <button type="submit">OK</button>
+                <button type="submit" name="submit">OK</button>
             </form>
             <?php
                 $polaczenie = mysqli_connect('localhost', 'root', '', 'kalendarz');
