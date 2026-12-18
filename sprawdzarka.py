@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -225,7 +226,8 @@ def _istnieje_dokladnie(baza_dir, wzgledna):
             wpisy = os.listdir(aktualny)
         except OSError:
             return False
-        if czesc not in wpisy:
+        wpisy_nfc = {unicodedata.normalize("NFC", w) for w in wpisy}
+        if unicodedata.normalize("NFC", czesc) not in wpisy_nfc:
             return False
         aktualny = aktualny / czesc
     return aktualny.exists()
@@ -1487,10 +1489,16 @@ def html_tekst(cel, selektor, tekst, dokladnie=False):
         ocz_norm = normalizuj_tekst(ocz)
         pasuje = False
         for el in elementy:
-            akt_norm = normalizuj_tekst(el.get_text(" ", strip=True))
-            if (akt_norm == ocz_norm) if dokladnie else (ocz_norm in akt_norm):
-                pasuje = True
-                break
+            akt_sp = normalizuj_tekst(el.get_text(" ", strip=True))
+            akt_bez = normalizuj_tekst(el.get_text("", strip=True))
+            if dokladnie:
+                if akt_sp == ocz_norm or akt_bez == ocz_norm:
+                    pasuje = True
+                    break
+            else:
+                if ocz_norm in akt_sp or ocz_norm in akt_bez:
+                    pasuje = True
+                    break
         if not pasuje:
             return False, f"{s.nazwa}: w {selektor or 'bloku'} brak tekstu {ocz!r}"
     return True, ""
@@ -1772,6 +1780,9 @@ def _parsuj_kolor(wartosc):
     m_rgb = re.fullmatch(r"rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)", v)
     if m_rgb:
         return (int(m_rgb.group(1)), int(m_rgb.group(2)), int(m_rgb.group(3)))
+    m_rgba = re.fullmatch(r"rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d*\.?\d+)\s*\)", v)
+    if m_rgba:
+        return (int(m_rgba.group(1)), int(m_rgba.group(2)), int(m_rgba.group(3)), round(float(m_rgba.group(4)), 3))
     return None
 
 
@@ -1925,11 +1936,15 @@ def _wartosc_css_pasuje(wlasciwosc, aktualna, oczekiwana, wszystkie_dekl=None):
             return k_akt == k_ocz
         return akt.lower() == ocz.lower()
 
-    # Czcionka: pierwsza wymieniona czcionka (lub jedna z nich, jeśli podano)
+    # Czcionka: pojedyncza czcionka -> sprawdza pierwszą; lista z przecinkami -> sprawdza kolejność wszystkich wymienionych
     if prop == "font-family":
-        pierwsza = akt.split(",")[0].strip().strip("\"'").lower()
-        ocz_cz = ocz.strip().strip("\"'").lower()
-        return pierwsza == ocz_cz
+        lista_akt = [c.strip().strip("\"'").lower() for c in akt.split(",") if c.strip()]
+        lista_ocz = [c.strip().strip("\"'").lower() for c in ocz.split(",") if c.strip()]
+        if not lista_akt or not lista_ocz:
+            return False
+        if len(lista_ocz) > 1:
+            return lista_akt[:len(lista_ocz)] == lista_ocz
+        return lista_akt[0] == lista_ocz[0]
 
     # Grubość czcionki (bold == 700/800/900)
     if prop == "font-weight":
@@ -1970,13 +1985,22 @@ def _wartosc_css_pasuje(wlasciwosc, aktualna, oczekiwana, wszystkie_dekl=None):
                 return True
         return False
 
+    # Cienie (box-shadow, text-shadow) z normalizacją kolorów i zer
+    if prop in ("box-shadow", "text-shadow"):
+        def _norm_cien(s):
+            out = []
+            for tok in re.findall(r"rgb\([^)]+\)|[^\s]+", s.strip()):
+                k = _parsuj_kolor(tok)
+                out.append(f"rgb{k}" if k is not None else _norm_dlugosc(tok))
+            return out
+        return _norm_cien(akt) == _norm_cien(ocz)
+
     # Zwykłe długości i słowa kluczowe
     return _norm_dlugosc(akt) == _norm_dlugosc(ocz)
 
 
 def _sprawdz_dekl(dekl, wlasciwosc, wartosc):
     prop = wlasciwosc.lower().strip()
-    wartosci = wartosc if isinstance(wartosc, (list, tuple, set)) else [wartosc]
     akt = dekl.get(prop)
     if akt is None and prop.startswith("border"):
         # Może być rozbite na border-width/style/color
@@ -1984,6 +2008,9 @@ def _sprawdz_dekl(dekl, wlasciwosc, wartosc):
             akt = ""
     if akt is None:
         return False
+    if wartosc is None:
+        return True
+    wartosci = wartosc if isinstance(wartosc, (list, tuple, set)) else [wartosc]
     return any(_wartosc_css_pasuje(prop, akt, w, dekl) for w in wartosci)
 
 
