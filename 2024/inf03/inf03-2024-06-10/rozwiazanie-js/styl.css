@@ -1,4 +1,4 @@
-main{
+#glowny{
     clear: both;
 }
 
@@ -6,7 +6,7 @@ main{
     font-family: "Bookman Old Style", serif;
 }
 
-header{
+#lewy, #prawy{
     float: left;
     background-color: darkcyan;
     color: white;

@@ -45,7 +45,7 @@ h5{
     background-color: teal;
     width: 100%;
     text-align: center;
-    margin: 10px 0 10px 0;
+    padding: 10px 0 10px 0;
 }
 
 h5:hover{
