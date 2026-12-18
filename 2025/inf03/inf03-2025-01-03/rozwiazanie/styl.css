@@ -1,0 +1,65 @@
+body {
+    font-family: Bookman, Serif;
+}
+
+header, footer {
+    background-color: Indigo;
+    color: white;
+    padding: 10px;
+    text-align: center;
+}
+
+#napis {
+    background-color: BlueViolet;
+    padding: 10px;
+    text-align: right;
+}
+
+main {
+    display: flex;
+}
+
+#lewy, #prawy {
+    background-color: Lavender;
+    height: 500px;
+}
+
+#lewy {
+    width: 25%;
+}
+
+#srodkowy {
+    background-color: GhostWhite;
+    text-align: center;
+    height: 500px;
+    width: 40%;
+}
+
+#prawy {
+    width: 35%;
+}
+
+img {
+    float: right;
+    width: 50%;
+    padding: 10px;
+}
+
+p {
+    color: white;
+    font-size: 150%;
+    font-style: italic;
+}
+
+table, form {
+    margin: 30px;
+}
+
+table, td {
+    border-collapse: collapse;
+    border: 1px solid Indigo;
+}
+
+td, th {
+    padding: 3px;
+}
