@@ -14,7 +14,7 @@
         <h2>Menu</h2>
         <ol>
             <li><a href="index.html">Strona główna</a></li>
-            <li><a href="http://www.kwiaty.pl/" target="_blank">Rozpoznaj kwiaty</a></li>
+            <li><a href="https://www.kwiaty.pl/" target="_blank">Rozpoznaj kwiaty</a></li>
             <li>
                 <a href="znajdz.php">Znajdź kwiaciarnię</a>
                 <ul>
