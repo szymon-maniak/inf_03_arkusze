@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Wędkowanie - moje hobby</title>
+    <link rel="stylesheet" href="styl5.css">
+</head>
+<body>
+    <section id="lewy">
+        <img src="zawody.jpg" alt="zawody wędkarskie">
+    </section>
+    <section id="srodkowy">
+        <h1>Zawody Wędkarskie</h1>
+    </section>
+    <section id="prawy">
+        <a href="kwerendy.txt">Pobierz plik</a>
+    </section>
+    <main>
+        <h2>Dodaj nowe zawody wędkarskie</h2>
+        <form action="zgloszenie.php" method="post">
+            <label>Łowisko:<br>
+                <input type="number" name="lowisko">
+            </label><br>
+            <label>Data (rrrr-mm-dd):<br>
+                <input type="text" name="data">
+            </label><br>
+            <label>Sędzia:<br>
+                <input type="text" name="sedzia">
+            </label><br>
+            <input type="reset" value="WYCZYŚĆ">
+            <input type="submit" value="DODAJ">
+        </form>
+        <h2>Łowiska</h2>
+        <ol>
+            <li>Zalew Węgrowski</li>
+            <li>Zbiornik Bukówka</li>
+            <li>Jeziorko Bartbetowskie</li>
+            <li>Warta-Obrzycko</li>
+        </ol>
+    </main>
+    <footer>
+        <p>Stronę przygotował: Szymon Maniak</p>
+    </footer>
+</body>
+</html>
