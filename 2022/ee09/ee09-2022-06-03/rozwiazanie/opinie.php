@@ -50,7 +50,7 @@
                         $zapytanie = "SELECT imie , nazwisko, punkty FROM `klienci` ORDER BY punkty DESC LIMIT 3;";
                         $odpowiedz = mysqli_query($polaczenie, $zapytanie);
                         while($tab = mysqli_fetch_array($odpowiedz)){
-                            echo "<li>$tab[0] $tab[1], $tab[2]</li>";
+                            echo "<li>$tab[0] $tab[1], $tab[2] pkt.</li>";
                         }
                     }
                     mysqli_close($polaczenie);
