@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Pogotowie Ratunkowe</title>
+    <link rel="stylesheet" href="styl5.css">
+</head>
+<body>
+    <section id="baner1">
+        <img src="obraz.jpg" alt="pogotowie">
+    </section>
+    <section id="baner2">
+        <h1>Pogotowie<br>Ratunkowe</h1>
+    </section>
+    <section id="baner3">
+        <p>Kontakt:<br>022 222 11 333</p>
+    </section>
+    <main>
+        <h2>Dodaj nowe zgłoszenie</h2>
+        <form action="zgloszenie.php" method="post">
+            <label>Numer zespołu ratowniczego:<br>
+                <input type="number" name="zespol">
+            </label><br>
+            <label>Numer dyspozytora:<br>
+                <input type="number" name="dyspozytor">
+            </label><br>
+            <label>Adres:<br>
+                <input type="text" name="adres" size="100">
+            </label><br>
+            <input type="reset" value="WYCZYŚĆ">
+            <input type="submit" value="ZGŁOŚ">
+        </form>
+    </main>
+    <section id="stopka1">
+        <h4>Numery alarmowe</h4>
+        <ul>
+            <li>999</li>
+            <li>112</li>
+        </ul>
+    </section>
+    <section id="stopka2">
+        <a href="kwerendy.txt">Pobierz kwerendy</a>
+    </section>
+    <section id="stopka3">
+        <p>Autor<br>Szymon Maniak</p>
+    </section>
+</body>
+</html>

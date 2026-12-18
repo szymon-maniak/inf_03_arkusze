@@ -1,0 +1,4 @@
+Zapytanie 1: INSERT INTO zgloszenia VALUES (NULL, 1, 4, 'Warszawa, Staszica 34/5', 1, '10:24:00');
+Zapytanie 2: SELECT adres, dyspozytorzy_id FROM zgloszenia WHERE ratownicy_id = 3;
+Zapytanie 3: CREATE USER 'anna'@'localhost' IDENTIFIED BY 'Anna4!';
+Zapytanie 4: GRANT SELECT, INSERT, UPDATE ON ratownictwo.zgloszenia TO 'anna'@'localhost';

@@ -1,0 +1,42 @@
+body {
+    font-family: Georgia;
+}
+
+#baner1, #baner2, #baner3, #stopka1, #stopka2, #stopka3 {
+    background-color: Sienna;
+    color: white;
+    height: 150px;
+    float: left;
+}
+
+#baner1, #stopka1 {
+    width: 40%;
+}
+
+#baner2, #stopka2 {
+    width: 50%;
+    font-size: 150%;
+}
+
+#baner3, #stopka3 {
+    width: 10%;
+    text-align: center;
+}
+
+main {
+    background-color: Tan;
+    padding: 100px;
+    clear: both;
+}
+
+a {
+    border: 1px dashed Sienna;
+    background-color: Tan;
+    color: Sienna;
+    padding: 40px;
+    line-height: 150px;
+}
+
+li {
+    list-style-type: circle;
+}
