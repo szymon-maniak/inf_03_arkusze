@@ -1,0 +1,44 @@
+* {
+    font-family: Helvetica;
+}
+
+#lista, #logo {
+    background-color: #6FACE3;
+    color: blue;
+    height: 300px;
+    width: 30%;
+    float: left;
+}
+
+#formularz {
+    background-color: #6FACE3;
+    color: blue;
+    height: 300px;
+    width: 40%;
+    float: left;
+}
+
+#glowny {
+    background-color: #4C93D2;
+    height: 350px;
+    padding: 20px;
+    text-align: center;
+    clear: both;
+}
+
+footer {
+    background-color: #2D77BA;
+    color: white;
+    height: 170px;
+    padding: 15px;
+}
+
+a {
+    background-color: LightSkyBlue;
+    margin: 5px;
+    padding: 10px;
+}
+
+a:visited {
+    background-color: LightSteelBlue;
+}
