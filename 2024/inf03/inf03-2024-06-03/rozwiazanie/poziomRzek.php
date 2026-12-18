@@ -54,7 +54,7 @@
                         }
                     }
                     else if(@$_POST['buzik'] == 2){
-                        $zapytanie = "SELECT nazwa, rzeka, stanOstrzegawczy, stanAlarmowy, pomiary.stanWody FROM `wodowskazy` JOIN pomiary ON wodowskazy.id = pomiary.wodowskazy_id WHERE pomiary.dataPomiaru LIKE '2022-05-05' AND stanOstrzegawczy > pomiary.stanWody;";
+                        $zapytanie = "SELECT nazwa, rzeka, stanOstrzegawczy, stanAlarmowy, pomiary.stanWody FROM `wodowskazy` JOIN pomiary ON wodowskazy.id = pomiary.wodowskazy_id WHERE pomiary.dataPomiaru LIKE '2022-05-05' AND pomiary.stanWody > stanOstrzegawczy;";
                         $odpowiedz = mysqli_query($polaczenie, $zapytanie);
                         while($tab = mysqli_fetch_array($odpowiedz)){
                             echo "<tr>";
@@ -67,7 +67,7 @@
                         }
                     }
                     else if(@$_POST['buzik'] == 3){
-                        $zapytanie = "SELECT nazwa, rzeka, stanOstrzegawczy, stanAlarmowy, pomiary.stanWody FROM `wodowskazy` JOIN pomiary ON wodowskazy.id = pomiary.wodowskazy_id WHERE pomiary.dataPomiaru LIKE '2022-05-05' AND stanAlarmowy > pomiary.stanWody;";
+                        $zapytanie = "SELECT nazwa, rzeka, stanOstrzegawczy, stanAlarmowy, pomiary.stanWody FROM `wodowskazy` JOIN pomiary ON wodowskazy.id = pomiary.wodowskazy_id WHERE pomiary.dataPomiaru LIKE '2022-05-05' AND pomiary.stanWody > stanAlarmowy;";
                         $odpowiedz = mysqli_query($polaczenie, $zapytanie);
                         while($tab = mysqli_fetch_array($odpowiedz)){
                             echo "<tr>";
@@ -107,7 +107,7 @@
             }
             mysqli_close($polaczenie);
         ?>
-        <a href="http://komunikaty.pl">Dowiedz się więcej</a>
+        <a href="https://komunikaty.pl">Dowiedz się więcej</a>
         <img src="obraz2.jpg" alt="rzeka">
     </aside>
     <footer>

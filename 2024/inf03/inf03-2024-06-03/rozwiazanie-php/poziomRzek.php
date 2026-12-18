@@ -112,7 +112,7 @@
             }
             mysqli_close($polaczenie);
         ?>
-        <a href="http://komunikaty.pl">Dowiedz się więcej</a>
+        <a href="https://komunikaty.pl">Dowiedz się więcej</a>
         <img src="obraz2.jpg" alt="rzeka">
     </section>
     <footer>
