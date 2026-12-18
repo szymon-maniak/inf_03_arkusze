@@ -6,8 +6,8 @@
     <link rel="stylesheet" href="styl.css">
     <title>Motocykle</title>
 </head>
-<img src="motor.png" alt="motocykl">
 <body>
+    <img src="motor.png" alt="motocykl">
     <header>
         <h1>Motocykle - moja pasja</h1>
     </header>
@@ -24,7 +24,7 @@
                     $zapytanie = "SELECT wycieczki.nazwa, wycieczki.opis, wycieczki.poczatek, zdjecia.zrodlo FROM `wycieczki` JOIN zdjecia ON wycieczki.zdjecia_id = zdjecia.id;";
                     $odpowiedz = mysqli_query($polaczenie, $zapytanie);
                     while($tab = mysqli_fetch_array($odpowiedz)){
-                        echo "<dt>$tab[0], rozpoczyna się w $tab[2], <a href='$tab[3]'>zobacz zdjęcie</a></dt>";
+                        echo "<dt>$tab[0], rozpoczyna się w $tab[2], <a href='$tab[3].jpg'>zobacz zdjęcie</a></dt>";
                         echo "<dd>$tab[1]</dd>";
                     }
                 }
@@ -56,7 +56,7 @@
                     $zapytanie = "SELECT COUNT(id) FROM `wycieczki` WHERE 1;";
                     $odpowiedz = mysqli_query($polaczenie, $zapytanie);
                     while($tab = mysqli_fetch_array($odpowiedz)){
-                        echo "Wpisanych wycieczek: $tab[0]";
+                        echo "$tab[0]";
                     }
                 }
                 mysqli_close($polaczenie);
