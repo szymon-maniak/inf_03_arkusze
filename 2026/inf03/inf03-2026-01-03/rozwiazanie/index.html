@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="styl.css">
+    <script src="skrypt.js"></script>
+    <title>Pola figur</title>
+</head>
+<body>
+    <header>
+        <h2>Pola figur płaskich</h2>
+    </header>
+    <main>
+        <nav>
+            <h3>MENU</h3>
+            <ul>
+                <li><a href="index.html">Prostokąt i trójkąt</a></li>
+                <li><a href="kolo.html">Okrąg i koło</a></li>
+            </ul>
+        </nav>
+        <section>
+            <img src="1d.bmp" alt="Figura" id="figura"><br>
+            <img src="1m.bmp" alt="Wybierz trójkąt" class="miniatura" onclick="wybierzFigure('1d.bmp')">
+            <img src="2m.bmp" alt="Wybierz prostokąt" class="miniatura" onclick="wybierzFigure('2d.bmp')">
+        </section>
+        <aside>
+            <h3>Pole prostokąta / pole trójkąta</h3>
+            <label for="bok1">Bok prostokąta / podstawa trójkąta:</label><br>
+            <input type="number" id="bok1"><br>
+            <label for="bok2">Drugi bok prostokąta / wysokość trójkąta:</label><br>
+            <input type="number" id="bok2"><br>
+            <button onclick="obliczPole()">Oblicz</button>
+            <p id="wynik"></p>
+        </aside>
+    </main>
+    <footer>
+        <p>Autor: Szymon Maniak</p>
+    </footer>
+</body>
+</html>
