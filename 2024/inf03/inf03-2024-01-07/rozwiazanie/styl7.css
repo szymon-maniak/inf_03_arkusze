@@ -1,0 +1,65 @@
+* {
+    font-family: Cambria;
+}
+
+#lewy1, #lewy2 {
+    background-color: #E1BEE7;
+    width: 25%;
+    float: left;
+}
+
+#lewy1 {
+    height: 400px;
+}
+
+#lewy2 {
+    height: 330px;
+}
+
+#prawy1, #prawy2 {
+    width: 75%;
+    font-size: 170%;
+    text-align: center;
+    float: right;
+}
+
+#prawy1 {
+    background-color: #9C64A6;
+    color: white;
+    height: 150px;
+    letter-spacing: 5px;
+}
+
+#prawy2 {
+    color: Indigo;
+    height: 580px;
+}
+
+footer {
+    background-color: #9C64A6;
+    color: white;
+    padding: 10px;
+    clear: both;
+}
+
+h2 {
+    text-align: center;
+}
+
+ul {
+    list-style-type: circle;
+}
+
+img {
+    padding: 4px;
+    margin: 15px;
+}
+
+img:hover {
+    padding: 3px;
+    border: 1px dashed Indigo;
+}
+
+#glowna {
+    padding: 25px;
+}
