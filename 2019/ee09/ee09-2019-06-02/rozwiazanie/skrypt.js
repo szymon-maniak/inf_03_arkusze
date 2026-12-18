@@ -7,5 +7,5 @@ function oblicz(){
     else litr = 0; 
 
     let cena = ilosc*litr;
-    document.getElementById('wynik').innerHTML = "koszt paliwa: " + cena + "zł";
+    document.getElementById('wynik').innerHTML = "koszt paliwa: " + cena + " zł";
 }
