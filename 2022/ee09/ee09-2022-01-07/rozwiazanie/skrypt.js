@@ -17,9 +17,9 @@ function zdjecia(miniatura){
 }
 
 function ikonka(){
-    document.getElementById('polub').innerHTML = "<img src='icon-on.png' onclick='ikonka1()''>";
+    document.getElementById('polub').innerHTML = "<img src='icon-on.png' onclick='ikonka1()'>";
 }
 
 function ikonka1(){
-    document.getElementById('polub').innerHTML = "<img src='icon-off.png' onclick='ikonka()''>";
+    document.getElementById('polub').innerHTML = "<img src='icon-off.png' onclick='ikonka()'>";
 }

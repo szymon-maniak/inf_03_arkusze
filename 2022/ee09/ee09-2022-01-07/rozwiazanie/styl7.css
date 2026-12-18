@@ -39,7 +39,7 @@ body{
 
 #glowny img{
     padding: 3px;
-    border: 1px dotted blue;
+    border: 1px dashed blue;
     border-radius: 10px;
 }
 
