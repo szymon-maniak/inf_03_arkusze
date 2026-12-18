@@ -58,7 +58,7 @@ td, th{
     padding: 4px;
 }
 
-td:hover{
+tr:hover{
     background-color: #4fb3bf;
 }
 
