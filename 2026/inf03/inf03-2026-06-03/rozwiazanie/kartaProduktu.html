@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="styl.css">
+    <script src="skrypt.js"></script>
+    <title>Fotel</title>
+</head>
+<body>
+    <header>
+        <h1>Sklep meblowy</h1>
+        <hr>
+    </header>
+    <main>
+        <section>
+            <img src="fotel1.png" alt="fotel" class="obraz" id="obrazGlowny" onclick="otworzOkno()"><br>
+            <img src="fotel1.png" alt="miniatura" class="miniatury" onclick="zmienObraz('fotel1.png')">
+            <img src="fotel2.png" alt="miniatura" class="miniatury" onclick="zmienObraz('fotel2.png')">
+            <img src="fotel3.png" alt="miniatura" class="miniatury" onclick="zmienObraz('fotel3.png')">
+            <div class="okno" id="okno">
+                <span class="zamknij" onclick="zamknijOkno()">&times;</span>
+                <img class="obrazOkno" id="obrazOkno">
+            </div>
+        </section>
+        <article>
+            <h2>Żółty Fotel</h2>
+            <p>Nasz żółty fotel może być przygotowany w trzech wariantach, które można przeglądać na grafikach. Jest wygodny i elegancki. Wariant 1 polecamy do wnętrz klasycznych. Wariant 3 jest utrzymany w stylu glamour, a guzik na środku oparcia jest wykonany z kryształka. Wygodne podłokietniki sprawiają, że w tym fotelu naprawdę się odpoczywa. Wykonany z elastycznej pianki - materiału, który wyróżnia się plastycznością oraz sprężystością, zapewniając komfort siedzenia.</p>
+            <p>Zorganizujemy dla Ciebie bezpłatną dostawę oraz wniesiemy towar.</p>
+            <strong>Wybierz wariant fotela</strong>
+            <select>
+                <option>wariant 1</option>
+                <option>wariant 2</option>
+                <option>wariant 3</option>
+            </select>
+            <p><button>KUP TERAZ</button></p>
+            <p><a href="sklep.html">Do strony głównej</a></p>
+        </article>
+    </main>
+    <footer>
+        <hr>
+        <p>Autor strony: <em>Szymon Maniak</em></p>
+    </footer>
+</body>
+</html>
