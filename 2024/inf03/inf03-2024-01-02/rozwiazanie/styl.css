@@ -48,6 +48,6 @@ input[type="reset"], input[type="button"]{
     color: white;
 }
 
-input[type="reset"]:hover, input[type="submit"]:hover{
+input[type="reset"]:hover, input[type="button"]:hover{
     color: #80DEEA;
 }
