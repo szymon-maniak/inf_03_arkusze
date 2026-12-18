@@ -1,0 +1,5 @@
+Zapytanie 1: SELECT AVG(liczba_pracownikow) AS "średnia", MIN(liczba_pracownikow) AS "najmniej", MAX(liczba_pracownikow) AS "najwięcej" FROM wykonawcy;
+Zapytanie 2: SELECT nazwa_firmy, liczba_pracownikow FROM wykonawcy WHERE liczba_pracownikow >= 40;
+Zapytanie 3: SELECT DISTINCT miasto FROM klienci ORDER BY miasto ASC;
+Zapytanie 4: SELECT imie, cena FROM klienci JOIN zlecenia USING (id_klienta) WHERE miasto = "Poznań" AND rodzaj = "malowanie";
+Zapytanie 5: SELECT imie, nazwa_firmy FROM klienci JOIN zlecenia USING (id_klienta) JOIN wykonanie USING (id_zlecenia) JOIN wykonawcy USING (id_wykonawcy);
