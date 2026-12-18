@@ -1,0 +1,4 @@
+Zapytanie 1: SELECT nazwa, nazwaNaukowa, sredniaDlugoscZycia FROM gatunki WHERE rodzaj = 2 ORDER BY sredniaDlugoscZycia DESC;
+Zapytanie 2: SELECT drzewa.id, stanZdrowia, nazwa FROM drzewa JOIN gatunki ON drzewa.gatunek_id = gatunki.id WHERE dataPosadzenia = '2008-06-06';
+Zapytanie 3: SELECT rodzaj, COUNT(*) AS "ilość" FROM gatunki GROUP BY rodzaj;
+Zapytanie 4: SELECT nazwa, dataPosadzenia, stanZdrowia FROM drzewa JOIN gatunki ON drzewa.gatunek_id = gatunki.id JOIN lokalizacje ON drzewa.lokalizacja_id = lokalizacje.id WHERE opis = 'Gdańsk, Polska' AND nazwa LIKE '%a';
