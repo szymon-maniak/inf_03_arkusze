@@ -30,7 +30,7 @@
     <section id="srodkowy">
         <h2>W tym roku jedziemy do...</h2>
         <?php
-            $polaczenie = mysqli_connect('localhost', 'root', '', 'pozdroze');
+            $polaczenie = mysqli_connect('localhost', 'root', '', 'podroze');
             if(!$polaczenie){
                 exit();
             }
@@ -55,7 +55,7 @@
         <h3>W poprzednich latach byliśmy...</h3>
         <ol>
             <?php
-                $polaczenie = mysqli_connect('localhost', 'root', '', 'pozdroze');
+                $polaczenie = mysqli_connect('localhost', 'root', '', 'podroze');
                 if(!$polaczenie){
                     exit();
                 }
