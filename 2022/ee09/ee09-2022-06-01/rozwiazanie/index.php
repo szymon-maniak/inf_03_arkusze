@@ -26,7 +26,7 @@
                     $postow = $tablica['postow'];
                     $pytanie = $tablica['pytanie'];
 
-                    echo "<h4>$nick</h4>";
+                    echo "<h4>Użytkownik: $nick</h4>";
                     echo "<p>$postow postów na forum</p>";
                     echo "<p>$pytanie</p>";
                 }
@@ -51,7 +51,7 @@
             else{
                 if(!empty($_POST['text'])){
                     $text = $_POST['text'];
-                    $zapytanie = "INSERT INTO `odpowiedzi`(`id`, `Pytania_id`, `konta_id`, `odpowiedz`) VALUES ('NULL','1','5','$text');";
+                    $zapytanie = "INSERT INTO `odpowiedzi`(`id`, `Pytania_id`, `konta_id`, `odpowiedz`) VALUES (NULL,'1','5','$text');";
                     mysqli_query($polaczenie, $zapytanie);
                 }
             }
@@ -73,8 +73,7 @@
                         $odpowiedz = $tablica['odpowiedz'];
                         $nick = $tablica['nick'];
 
-                        echo "<li>$odpowiedz $nick</li>";
-                        echo "<hr>";
+                        echo "<li>$odpowiedz <em>$nick</em><hr></li>";
                     }
                 }
                 mysqli_close($polaczenie);

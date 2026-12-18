@@ -47,12 +47,12 @@ form{
     padding-right: 50px;
 }
 
-input[type="button"]{
+input[type="submit"]{
     background-color: #97b498;
     color: white;
 }
 
-input[type="buton"]:hover{
+input[type="submit"]:hover{
     background-color: white;
     color: #97b498;
 }
