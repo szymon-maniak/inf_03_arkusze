@@ -539,7 +539,7 @@ def _przygotuj_baze(baza, import_sql, uzytkownicy, czysc_tabele):
 def _parsuj_plik_kwerend(tresc):
     """Parsuje plik kwerendy.txt / baza.txt / zapytania.txt na słownik {nr: sql}."""
     naglowek_re = re.compile(
-        r"^\s*(?:--\s*)?(?:zapytanie|kwerenda|kw\.?)\s*(\d+)\s*[:.)-]\s*(.*)$",
+        r"^\s*(?:--\s*)?(?:zapytanie|kwerenda|zadanie|kw\.?)\s*(\d+)\s*[:.)-]\s*(.*)$",
         re.IGNORECASE,
     )
     numer_re = re.compile(r"^\s*(\d+)\s*[.):-]\s*(.+)$")
