@@ -45,7 +45,7 @@
                 @$haslo = $_POST['haslo'];
                 @$haslo_2 = $_POST['haslo_2'];
                 if($haslo != $haslo_2){
-                    echo "<p>hasła nie są takie same, konto nie zostało dodane<p>";
+                    echo "<p>hasła nie są takie same, konto nie zostało dodane</p>";
                     $ok = false;
                 }
 
@@ -64,7 +64,7 @@
     <section id="prawy_2">
         <h2>Zapraszamy wszystkich</h2>
         <ol>
-            <li>właściciele psów</li>
+            <li>właścicieli psów</li>
             <li>weterynarzy</li>
             <li>tych, co chcą kupić psa</li>
             <li>tych, co lubią psy</li>

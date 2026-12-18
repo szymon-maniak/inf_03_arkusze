@@ -54,7 +54,7 @@ input[type="text"], input[type="password"]{
 }
 
 p::before{
-    content: "STATUS:";
+    content: "STATUS: ";
 }
 
 h1{
