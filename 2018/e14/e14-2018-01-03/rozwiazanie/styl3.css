@@ -1,0 +1,48 @@
+header {
+    background-color: #00839C;
+    color: white;
+    font-family: Tahoma;
+    text-align: center;
+    height: 80px;
+}
+
+#lewy {
+    background-color: #20D9FB;
+    width: 30%;
+    height: 750px;
+    float: left;
+}
+
+#prawy {
+    background-color: #00BDE2;
+    width: 70%;
+    height: 750px;
+    float: left;
+}
+
+footer {
+    background-color: #00839C;
+    color: white;
+    text-align: right;
+    clear: both;
+}
+
+img {
+    padding: 30px;
+    border: 2px solid blue;
+}
+
+a:link {
+    color: black;
+}
+
+a:visited {
+    color: white;
+}
+
+input[type="submit"], input[type="reset"] {
+    background-color: blue;
+    color: white;
+    border: none;
+    margin: 20px;
+}

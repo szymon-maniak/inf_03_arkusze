@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Dodaj ogłoszenie</title>
+    <link rel="stylesheet" href="styl3.css">
+</head>
+<body>
+    <header>
+        <h1>Portal Ogłoszeniowy</h1>
+    </header>
+    <section id="lewy">
+        <h2>Kategorie</h2>
+        <ol>
+            <li>Książki</li>
+            <li>Muzyka</li>
+            <li>Filmy</li>
+        </ol>
+        <h2>Podkategorie</h2>
+        <ol>
+            <li>Romans</li>
+            <li>Biografia</li>
+            <li>Kryminał</li>
+            <li>Komiks</li>
+        </ol>
+        <img src="ksiazki.jpg" alt="Dodaj ogłoszenie"><br>
+        <a href="kwerendy.txt">Pobierz kwerendy</a>
+    </section>
+    <section id="prawy">
+        <h2>Anna Kowalska – dodanie ogłoszenia</h2>
+        <form action="dodajRekord.php" method="post">
+            <label>Kategoria:<br>
+                <input type="number" name="kategoria">
+            </label><br>
+            <label>Podkategoria:<br>
+                <input type="number" name="podkategoria">
+            </label><br>
+            <label>Tytuł:<br>
+                <input type="text" name="tytul">
+            </label><br>
+            <label>Treść:<br>
+                <textarea name="tresc" rows="10" cols="40"></textarea>
+            </label><br>
+            <input type="reset" value="WYCZYŚĆ">
+            <input type="submit" value="ZAPISZ">
+        </form>
+    </section>
+    <footer>
+        Portal ogłoszeniowy opracował: Szymon Maniak
+    </footer>
+</body>
+</html>
