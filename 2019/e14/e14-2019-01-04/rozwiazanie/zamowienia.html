@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Hurtownia</title>
+    <link rel="stylesheet" href="styl4.css">
+</head>
+<body>
+    <section id="logo">
+        <img src="logo.png" alt="hurtownia">
+    </section>
+    <section id="menu">
+        <a href="index.html">Strona główna</a>
+        <a href="zamowienia.html">Zamówienia</a>
+        <a href="blog.html">Blog o kawie</a>
+        <a href="http://gatunki-kawy.pl/" target="_blank">Odwiedź także</a>
+    </section>
+    <header>
+        <h1>Hurtownia kawy</h1>
+    </header>
+    <section id="lewy">
+        <h2>Oferta</h2>
+        <ol>
+            <li>Kawa palona Arabica</li>
+            <li>Kawa palona Robusta</li>
+            <li>Kawa bezkofeinowa</li>
+            <li id="przekreslony">Kawa zielona</li>
+        </ol>
+    </section>
+    <section id="prawy">
+        Podaj numer kawy:<br>
+        <input type="number" id="numer"><br>
+        Podaj wagę w dekagramach:<br>
+        <input type="number" id="waga"><br>
+        <button type="button" onclick="zamow()">Zamów</button>
+        <p id="wynik"></p>
+    </section>
+    <footer>
+        Stronę przygotował: <strong>Szymon Maniak</strong>
+    </footer>
+    <script>
+        function zamow() {
+            var numer = Number(document.getElementById("numer").value);
+            var waga = Number(document.getElementById("waga").value);
+            var cena = 0;
+            if (numer == 1) {
+                cena = 5;
+            } else if (numer == 2) {
+                cena = 7;
+            } else if (numer == 3) {
+                cena = 6;
+            }
+            var koszt = cena * waga;
+            document.getElementById("wynik").innerHTML = "Koszt zamówienia wynosi: " + koszt + " zł";
+        }
+    </script>
+</body>
+</html>
