@@ -1,3 +1,8 @@
+<?php
+    if(!isset($_COOKIE['ciasteczko'])){
+        setcookie('ciasteczko', 1, time() + 7200);
+    }
+?>
 <!DOCTYPE html>
 <html lang="pl">
 <head>
@@ -16,7 +21,7 @@
         </section>
         <section id="trzeci">
             <h3>przydatne linki</h3>
-            <a href="kwerendy.txt">Pobierz...</a>
+            <a href="kwerendy.txt" target="_blank">Pobierz...</a>
         </section>
     </header>
     <article id="glowny">
@@ -52,11 +57,10 @@
         <section id="stopka1">
             <?php
                 if(!isset($_COOKIE['ciasteczko'])){
-                    setcookie('ciasteczko', 1, time() + 7200);
                     echo "<p><b>Dzień dobry! Strona lotniska używa ciasteczek</b></p>";
                 }
                 else{
-                    echo "<p><i>Witaj ponownie na stronie lotnisko<i></p>";
+                    echo "<p><i>Witaj ponownie na stronie lotniska</i></p>";
                 }
             ?>
         </section>
