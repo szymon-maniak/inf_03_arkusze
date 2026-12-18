@@ -11,7 +11,7 @@
         <h1>WITAMY W BIURZE PODRÓŻY</h1>
     </header>
     <section id="dane">
-        <h3>ARCHIWUM WYCIECZKI</h3>
+        <h3>ARCHIWUM WYCIECZEK</h3>
         <!-- skrypt 1 -->
         <?php
             $polaczenie = mysqli_connect('localhost', 'root', '', 'egzamin4');
