@@ -1,0 +1,4 @@
+Zapytanie 1: SELECT idObiekt, plik, nazwa FROM obiekty WHERE panstwo = 'Islandia';
+Zapytanie 2: SELECT plik, nazwa, nazwaCechy, wartoscCechy, opis, rodzaj FROM obiekty JOIN rodzaje ON obiekty.idRodzaj = rodzaje.idRodzaj WHERE idObiekt = 46;
+Zapytanie 3: SELECT nazwa FROM obiekty WHERE idRodzaj = 10 AND panstwo = 'Islandia';
+Zapytanie 4: SELECT rodzaj, COUNT(obiekty.idObiekt) AS 'Liczba obiektów' FROM rodzaje JOIN obiekty ON rodzaje.idRodzaj = obiekty.idRodzaj GROUP BY rodzaj;
