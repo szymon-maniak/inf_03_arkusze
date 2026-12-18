@@ -59,7 +59,7 @@
                         $odpowiedz = mysqli_query($polaczenie, $zapytanie);
                         while($tablica = mysqli_fetch_array($odpowiedz)){
                             $szyfr = sha1($haslo);
-                            if($szyfr = $tablica['haslo']){
+                            if($szyfr == $tablica['haslo']){
                                 $zapytanie_3 = "SELECT uzytkownicy.login, dane.rok_urodz, dane.przyjaciol, dane.hobby, dane.zdjecie FROM `uzytkownicy` JOIN dane ON uzytkownicy.id = dane.id WHERE uzytkownicy.login = '$login';";
                                 $odpowiedz_3 = mysqli_query($polaczenie, $zapytanie_3);
                                 while($tablica_3 = mysqli_fetch_array($odpowiedz_3)){
