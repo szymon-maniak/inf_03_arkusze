@@ -27,6 +27,7 @@ body{
 }
 
 .baner{
+    clear: both;
     background-color: #DDDDDD;
     height: 200px;
 }

@@ -7,7 +7,7 @@ function przeslij(){
     
     if(zgadzam_sie){
         document.getElementById("wynik").style.color = "navy";
-        document.getElementById("wynik").innerHTML = imie+" "+nazwisko+"<br>"+"Treść Twojej sprawy: "+zgloszenie;
+        document.getElementById("wynik").innerHTML = imie.toUpperCase()+" "+nazwisko.toUpperCase()+"<br>"+"Treść Twojej sprawy: "+zgloszenie;
     }
     else{
         document.getElementById("wynik").style.color = "red";
