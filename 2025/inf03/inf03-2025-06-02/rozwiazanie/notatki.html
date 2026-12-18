@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Planer zadań</title>
+    <link rel="stylesheet" href="styl.css">
+    <script src="skrypt.js"></script>
+</head>
+<body>
+    <aside>
+        <img src="obraz.jpg" alt="notatki">
+    </aside>
+    <header>
+        <h2>Moje zadania</h2>
+    </header>
+    <nav>
+        <input type="text" id="poleZadania" placeholder="Dodaj zadanie...">
+        <button type="button" onclick="dodajZadanie()">Dodaj</button>
+    </nav>
+    <main>
+        <ul id="listaZadan">
+            <li>Wyprowadzić psa <button type="button" onclick="oznaczWykonane(this)">Wykonane</button></li>
+            <li>Gimnastyka <button type="button" onclick="oznaczWykonane(this)">Wykonane</button></li>
+            <li>Zakupy <button type="button" onclick="oznaczWykonane(this)">Wykonane</button></li>
+            <li>Spacer z kumplem <button type="button" onclick="oznaczWykonane(this)">Wykonane</button></li>
+            <li>Odrabianie lekcji z młodszą siostrą <button type="button" onclick="oznaczWykonane(this)">Wykonane</button></li>
+            <li>Projekt na geografię <button type="button" onclick="oznaczWykonane(this)">Wykonane</button></li>
+        </ul>
+    </main>
+    <footer>
+        <h3>Notatki: Szymon Maniak</h3>
+    </footer>
+</body>
+</html>

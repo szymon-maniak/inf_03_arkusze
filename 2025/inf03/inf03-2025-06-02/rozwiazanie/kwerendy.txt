@@ -1,0 +1,4 @@
+Zapytanie 1: SELECT MIN(priorytet) FROM notatki WHERE Osoby_id = 3;
+Zapytanie 2: SELECT nazwa, priorytet FROM notatki WHERE nazwa LIKE '%na%';
+Zapytanie 3: SELECT imie, nazwa FROM notatki JOIN osoby ON osoby.id = Osoby_id WHERE priorytet = 5;
+Zapytanie 4: SELECT imie, COUNT(Osoby_id) FROM notatki JOIN osoby ON Osoby_id = osoby.id GROUP BY imie;
