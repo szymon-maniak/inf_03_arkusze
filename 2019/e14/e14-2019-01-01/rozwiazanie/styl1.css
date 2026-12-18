@@ -10,8 +10,11 @@ footer{
     clear: both;
 }
 
-body{
+*{
     font-family: Helvetica, sans-serif;
+}
+
+body{
     margin: 0;
 }
 
@@ -31,7 +34,6 @@ body{
 
 #prawy_2{
     background-color: steelblue;
-    text-align: center;
     height: 300px;
     width: 75%;
 }
