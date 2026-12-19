@@ -2156,6 +2156,17 @@ def _ma_szerokosc_flex_lub_grid(reguly, soup, tag, wartosc):
     return False
 
 
+def _specyficznosc_selektora(sel):
+    """Oblicza specyficzność selektora CSS jako krotkę (id, klasy/atrybuty/pseudoklasy, znaczniki)."""
+    bez_pseudoel = re.sub(r"::[a-zA-Z-]+", "", sel)
+    n_id = len(re.findall(r"#[a-zA-Z_-][\w-]*", bez_pseudoel))
+    bez_id = re.sub(r"#[a-zA-Z_-][\w-]*", "", bez_pseudoel)
+    n_klasy = len(re.findall(r"\.[a-zA-Z_-][\w-]*|\[[^\]]+\]|:[a-zA-Z-]+(?:\([^)]*\))?", bez_id))
+    bez_klas = re.sub(r"\.[a-zA-Z_-][\w-]*|\[[^\]]+\]|:[a-zA-Z-]+(?:\([^)]*\))?", "", bez_id)
+    n_tagi = len(re.findall(r"\b[a-zA-Z][\w-]*\b", bez_klas))
+    return (n_id, n_klasy, n_tagi)
+
+
 def css_dla(
     plik_css,
     cel,
@@ -2196,14 +2207,18 @@ def css_dla(
         opis_el = selektor_html
 
     for tag in tagi:
-        pasujace_dekl = {}
+        pasujace = []
         uzyto_id = False
         for sel, dekl in reguly.items():
             if _selektor_pasuje_do_tagu(soup, tag, sel, wymagana_pseudoklasa=pseudoklasa):
                 if zakaz_id and "#" in sel and _sprawdz_dekl(dekl, wlasciwosc, wartosc):
                     uzyto_id = True
                     continue
-                pasujace_dekl.update(dekl)
+                pasujace.append((_specyficznosc_selektora(sel), dekl))
+        pasujace.sort(key=lambda x: x[0])
+        pasujace_dekl = {}
+        for _, dekl in pasujace:
+            pasujace_dekl.update(dekl)
         if _sprawdz_dekl(pasujace_dekl, wlasciwosc, wartosc):
             return True, ""
         if akceptuj_flex_grid and wlasciwosc.lower() == "width" and _ma_szerokosc_flex_lub_grid(reguly, soup, tag, wartosc):
