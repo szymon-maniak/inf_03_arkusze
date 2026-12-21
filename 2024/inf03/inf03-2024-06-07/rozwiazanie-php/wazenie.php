@@ -50,7 +50,7 @@
                     <th>rejestracja</th>
                     <th>ulica</th>
                     <th>waga</th>
-                    <th>dzien</th>
+                    <th>dzień</th>
                     <th>czas</th>
                 </tr>
             </thead>
