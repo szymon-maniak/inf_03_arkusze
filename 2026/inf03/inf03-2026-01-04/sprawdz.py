@@ -392,13 +392,17 @@ def _wyniki_ucznia(podstrona, id_ucznia):
     for rok, sesja, przedmiot, punkty in rekordy:
         if not re.search(rf"\b{rok}\W+{sesja}\W+{normalizuj_tekst(przedmiot)}\D{{0,20}}\b{punkty}\b", tekst):
             return False, f"wynik.php: dla ucznia o id {id_ucznia} brak wyniku {rok} {sesja} {przedmiot}: {punkty}"
-    ile = len(re.findall(r"\b(lato|zima)\b", tekst))
-    return ile == len(rekordy), f"wynik.php: dla ucznia o id {id_ucznia} wyświetlono {ile} wyników, oczekiwano {len(rekordy)}"
+    imie_nazwisko = [w for w in _parametry_ucznia(id_ucznia).values() if w != str(id_ucznia)]
+    return wszystkie(
+        html_tekst(sekcja, "h2", imie_nazwisko),
+        html_wartosci(sekcja, "h3", [f"{rok} {sesja}" for rok, sesja, _, _ in rekordy], kolejnosc=False),
+        html_wartosci(sekcja, "p", [f"{przedmiot}: {punkty}" for _, _, przedmiot, punkty in rekordy], kolejnosc=False),
+    )
 
 
 kryterium(
     "R.5.9",
-    "Skrypt 3 wyświetla wszystkie wyniki wybranego maturzysty (rok, sesja, przedmiot, punkty; dla id=31 są 3)",
+    "Skrypt 3 wyświetla imię i nazwisko (h2) oraz wszystkie wyniki maturzysty: '<rok> <sesja>' (h3), '<przedmiot>: <punkty>' (p)",
     wszystkie(_wyniki_ucznia(strona_wynik, 31), _wyniki_ucznia(strona_wynik2, 29)),
 )
 recznie("R.5.10", "Zastosowana zmienna oraz nazwy wszystkich zmiennych znaczące (PL lub EN)")
