@@ -6,7 +6,7 @@ import sprawdzarka
 from sprawdzarka import *
 from PIL import ImageOps, ImageStat
 
-start("inf03-2026-06-12", baza="rowery")
+start("inf03-2026-06-12", baza="rowery", bez_komentarzy=True)
 
 
 def _obrocony_1jpg():
@@ -37,41 +37,65 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: model, rozmiar_ramy, rozmiar_kol, kolor, cena rowerów górskich o cenie <= 4500 (9 rekordów)",
-    zapytanie(1, wierszy=9, kolumn=5, warunek_wierszy=lambda w: (
-        {"Fuse Comp 22", "Rockhopper Comp 22", "Marlin 5", "Roscoe 6"} <= {r[0] for r in w},
-        "w wyniku brak modeli Fuse Comp 22, Rockhopper Comp 22, Marlin 5, Roscoe 6")),
+    wszystkie(
+        zapytanie(1, wierszy=9, kolumn=5, warunek_wierszy=lambda w: (
+            {"Fuse Comp 22", "Rockhopper Comp 22", "Marlin 5", "Roscoe 6"} <= {r[0] for r in w},
+            "w wyniku brak modeli Fuse Comp 22, Rockhopper Comp 22, Marlin 5, Roscoe 6")),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT model, rozmiar_ramy, rozmiar_kol, kolor, cena FROM rowery WHERE typ = 'górski' AND cena <= 4500",
+            przed="UPDATE rowery SET cena = 4500 WHERE id = 3",  # cena graniczna
+        ),
+    ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: producent i min/średnia/max cena (aliasy najtańszy, średnia cena, najdroższy), 6 wierszy",
-    zapytanie(
-        2,
-        wierszy=6,
-        kolumn=4,
-        nazwy_kolumn={1: "najtańszy", 2: "średnia cena", 3: "najdroższy"},
-        sql_zawiera=r"GROUP\s+BY",
-        warunek_wierszy=lambda w: (
-            {r[0] for r in w} == {"Cup", "Knife", "Glass", "Teaspoon", "Spoon", "Fork"},
-            f"producenci: {[r[0] for r in w]}",
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=6,
+            kolumn=4,
+            nazwy_kolumn={1: "najtańszy", 2: "średnia cena", 3: "najdroższy"},
+            sql_zawiera=r"GROUP\s+BY",
+        ),
+        zapytanie_jak_wzor(
+            2,
+            [
+                f"SELECT producenci.nazwa, MIN(cena), {srednia}, MAX(cena) FROM rowery "
+                "JOIN producenci ON producenci.id = rowery.producent_id GROUP BY producenci.nazwa"
+                # średnia może być podana z dowolną dokładnością
+                for srednia in (
+                    "AVG(cena)", "ROUND(AVG(cena), 2)", "ROUND(AVG(cena), 1)", "ROUND(AVG(cena))", "FLOOR(AVG(cena))", "CEIL(AVG(cena))"
+                )
+            ],
         ),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: id, model, typ, rozmiar_kol rowerów carbon w rozmiarze ramy L (7 wierszy: id 5, 7, 13, 16, 18, 29, 52)",
-    zapytanie(
-        3,
-        wierszy=7,
-        kolumn=4,
-        warunek_wierszy=lambda w: (sorted(int(r[0]) for r in w) == [5, 7, 13, 16, 18, 29, 52], f"id: {sorted(r[0] for r in w)}"),
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=7,
+            kolumn=4,
+            warunek_wierszy=lambda w: (
+                sorted(int(r[0]) for r in w) == [5, 7, 13, 16, 18, 29, 52], f"id: {sorted(r[0] for r in w)}"
+            ),
+        ),
+        zapytanie_jak_wzor(
+            3, "SELECT id, model, typ, rozmiar_kol FROM rowery WHERE model LIKE '%Carbon%' AND rozmiar_ramy = 'L'"
+        ),
     ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: obniżka ceny rowerów gravel o 25% (zmienionych 5 wierszy)",
     wszystkie(
-        zapytanie(4, sql_zawiera=[r"UPDATE\s+`?rowery`?", r"gravel"]),
+        zapytanie(4, sql_zawiera=r"UPDATE\s+`?rowery`?"),
         (sprawdzarka._stan.wyniki_zapytan.get(4, {}).get("zmieniono") == 5, "zapytanie 4 nie zmieniło 5 wierszy"),
+        zapytanie_jak_wzor(4, "UPDATE rowery SET cena = cena * 0.75 WHERE typ = 'gravel'"),
     ),
 )
 
@@ -168,9 +192,14 @@ kryterium(
     "R.3.3",
     "Dla przycisku zdarzenie wciśnięcia lub dla pola zakresu zdarzenie zmiany wartości uruchamia funkcję skryptu",
     ktorykolwiek(
-        html_zdarzenie(S, selektor="button, input[type=button], input[type=submit]", zdarzenie="onclick", plik_js="skrypt.js"),
-        html_zdarzenie(S, selektor="input[type=range]", zdarzenie="oninput", plik_js="skrypt.js"),
-        html_zdarzenie(S, selektor="input[type=range]", zdarzenie="onchange", plik_js="skrypt.js"),
+        *(
+            html_zdarzenie(S, selektor=selektor, zdarzenie=zdarzenie, plik_js="skrypt.js", istnieje_funkcja=True)
+            for selektor, zdarzenie in (
+                ("button, input[type=button], input[type=submit]", "onclick"),
+                ("input[type=range]", "oninput"),
+                ("input[type=range]", "onchange"),
+            )
+        ),
     ),
 )
 kryterium(
@@ -272,15 +301,14 @@ kryterium(
 )
 kryterium(
     "R.4.4",
-    "Padding: główny lewy i prawy 2%, obrazy 3px; margin: body auto, obrazy 8px, główny i boczny górny 200px",
+    "Padding: główny jedynie lewy i prawy 2%, obrazy 3px; margin: body auto, obrazy 8px, główny i boczny jedynie górny 200px",
     wszystkie(
-        css_dla("styl.css", b_main, "padding-left", "2%"),
-        css_dla("styl.css", b_main, "padding-right", "2%"),
+        css_jedynie("styl.css", b_main, "padding", {"left": "2%", "right": "2%"}),
         css("styl.css", "img", "padding", "3px"),
         css("styl.css", "body", "margin", "auto"),
         css("styl.css", "img", "margin", "8px"),
-        css_dla("styl.css", b_main, "margin-top", "200px"),
-        css_dla("styl.css", b_aside, "margin-top", "200px"),
+        css_jedynie("styl.css", b_main, "margin", {"top": "200px"}),
+        css_jedynie("styl.css", b_aside, "margin", {"top": "200px"}),
     ),
 )
 kryterium(
@@ -333,48 +361,79 @@ kryterium("R.4.10", ".klasa_etykiety:hover: tło ForestGreen", css("styl.css", "
 kryterium("R.5.1", "Skrypt JavaScript istnieje, jest podpięty i zawiera instrukcje", wszystkie(js_istnieje("skrypt.js"), html_skrypt(S, "skrypt.js")))
 kryterium("R.5.2", "Zastosowana zmienna lub funkcja o znaczącej nazwie", js_funkcja("skrypt.js"))
 kryterium("R.5.3", "Skrypt pobiera dane z przynajmniej jednej kontrolki", js_zawiera("skrypt.js", r"\.value\b|\.checked\b", regex=True))
+s_suwak = uruchom_js(S, [("wpisz", "main input[type=range]", 187)])
 kryterium(
     "R.5.4",
-    "Skrypt 1 wyświetla w polu edycyjnym wartość pobraną z suwaka",
-    js_zawiera("skrypt.js", r"\.value\s*=\s*[^;=]*\.value|\.value\s*=\s*\w+\s*;", regex=True),
+    "Skrypt 1 wyświetla w polu edycyjnym wartość pobraną z suwaka (sprawdzone dla 187)",
+    wszystkie(js_bez_bledow(s_suwak), html_atrybut(s_suwak, "main input[type=number]", "value", "187")),
 )
-kryterium("R.5.5", "Sprawdzone dla przynajmniej jednego pola radio czy jest wybrane (checked)", js_zawiera("skrypt.js", r"\.checked\b", regex=True))
+kryterium("R.5.5", "Sprawdzone dla przynajmniej jednego pola radio czy jest wybrane (checked)", js_zawiera("skrypt.js", r"\.checked\b|:checked", regex=True))
+_WZROST = 220
+_PRZYCISK = "main button, main input[type=button], main input[type=submit]"
+_WYNIK = r"Zalecany rozmiar ramy to:\s*(\d+(?:[.,]\d+)?)\s*cali"
+s_rama = uruchom_js(
+    S,
+    [
+        ("wpisz", "main input[type=range]", _WZROST),
+        ("wpisz", "main input[type=number]", _WZROST),
+        *(
+            krok
+            for nr in range(3)
+            for krok in (
+                ("zaznacz", ("main input[type=radio]", nr)),
+                ("klik", _PRZYCISK, "Sprawdź"),
+                ("js", f"document.body.dataset.rama{nr} = document.querySelector('main').textContent"),
+            )
+        ),
+    ],
+)
+
+
+def _rozmiary(warunek, powod):
+    """Sprawdza rozmiar ramy (tekst) wyświetlony dla kolejnych pól radio: warunek(rozmiar, dokładna wartość)."""
+    if s_rama.blad:
+        return False, s_rama.blad
+    for nr, wspolczynnik in enumerate((0.26, 0.3, 0.28)):
+        znalezione = re.findall(_WYNIK, s_rama.soup.body[f"data-rama{nr}"], re.I)
+        dokladny = _WZROST * wspolczynnik / 2.54
+        if not znalezione:
+            return False, f"dla pola radio nr {nr + 1} nie wyświetlono rozmiaru ramy"
+        if not warunek(znalezione[-1], dokladny):
+            return False, f"dla pola radio nr {nr + 1} i wzrostu {_WZROST} wyświetlono {znalezione[-1]} ({powod} {dokladny:.2f})"
+    return True, ""
+
+
 kryterium(
     "R.5.6",
     "Skrypt 2: wzrost * 0.26 / 0.3 / 0.28 dla pierwszego, drugiego i trzeciego radio, następnie / 2.54",
     wszystkie(
-        js_zawiera("skrypt.js", r"0?\.26\b", regex=True),
-        js_zawiera("skrypt.js", r"0?\.3\b", regex=True),
-        js_zawiera("skrypt.js", r"0?\.28\b", regex=True),
-        js_zawiera("skrypt.js", "2.54"),
+        js_bez_bledow(s_rama),
+        _rozmiary(lambda r, dokladny: abs(float(r.replace(",", ".")) - dokladny) < 1, "z wzoru wychodzi"),
     ),
 )
 kryterium(
     "R.5.7",
     "Skrypt 2 zaokrągla obliczony rozmiar do liczby całkowitej",
-    js_zawiera("skrypt.js", r"Math\.(round|floor|ceil|trunc)\s*\(|parseInt\s*\(|toFixed\s*\(\s*0\s*\)", regex=True),
+    _rozmiary(lambda r, dokladny: r.isdigit(), "bez zaokrąglenia:"),
 )
 kryterium(
     "R.5.8",
     "Skrypt 2 wyświetla pod przyciskiem 'Zalecany rozmiar ramy to: <rozmiar> cali'",
-    wszystkie(
-        js_zawiera("skrypt.js", r"Zalecany rozmiar ramy to:\s*['\"]?", regex=True, bez_wielkosci=True),
-        js_zawiera("skrypt.js", r"cali", bez_wielkosci=True),
-        js_zawiera("skrypt.js", r"(innerHTML|innerText|textContent|value)\s*=", regex=True),
-    ),
+    html_tekst_po(s_rama, _PRZYCISK, re.compile(_WYNIK, re.I)),
 )
 kryterium("R.5.9", "Skrypt 3 tworzy obiekt typu Date", js_zawiera("skrypt.js", r"new\s+Date\s*\(", regex=True))
+_dzien, _miesiac, _rok = time.localtime()[2], time.localtime()[1], time.localtime()[0]
+_dzisiaj = re.compile(
+    rf"(?<!\d)(0?{_dzien}[.\-/] ?0?{_miesiac}[.\-/] ?{_rok}|{_rok}[.\-/]0?{_miesiac}[.\-/]0?{_dzien})(?!\d)"
+)
+s_start = uruchom_js(S)
 kryterium(
     "R.5.10",
-    "Skrypt 3 wyświetla w stopce aktualną datę",
+    "Skrypt 3 po załadowaniu strony wyświetla w stopce aktualną datę",
     wszystkie(
-        js_zawiera("skrypt.js", r"getDate\(|getFullYear\(|toLocaleDateString\(|toDateString\(|toLocaleString\(|getMonth\(", regex=True),
-        js_zawiera("skrypt.js", r"(innerHTML|innerText|textContent)\s*=", regex=True),
-        ktorykolwiek(
-            html_zdarzenie(S, selektor="body", zdarzenie="onload", plik_js="skrypt.js"),
-            js_zawiera("skrypt.js", r"addEventListener\(\s*['\"](load|DOMContentLoaded)", regex=True),
-            js_zawiera("skrypt.js", r"^\s*\w+\(\s*\)\s*;", regex=True),
-        ),
+        js_bez_bledow(s_start),
+        nie_(html_tekst(S, "footer", _dzisiaj), "data jest wpisana na stałe w HTML"),
+        html_tekst(s_start, "footer", _dzisiaj),
     ),
 )
 
