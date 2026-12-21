@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-01-04", baza="matura")
+start("inf03-2026-01-04", baza="matura", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy matura udokumentowany w pliku import.jpg (cały ekran z paskiem zadań)")
@@ -72,7 +72,19 @@ kryterium(
 )
 
 strona = pobierz_php("index.php")
-strona_wynik = pobierz_php("wynik.php", get={"id": "31", "imie": "Jan", "nazwisko": "Kowalski"})
+
+
+def _parametry_ucznia(id_ucznia):
+    """Parametry GET z odnośnika do ucznia na index.php (ich nazwy nie są narzucone)."""
+    for a in strona.soup.select("a[href*='wynik.php?']"):
+        parametry = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(a["href"]).query))
+        if str(id_ucznia) in parametry.values():
+            return parametry
+    return {"id": id_ucznia, "imie": "Jan", "nazwisko": "Kowalski"}
+
+
+strona_wynik = pobierz_php("wynik.php", get=_parametry_ucznia(31))
+strona_wynik2 = pobierz_php("wynik.php", get=_parametry_ucznia(29))
 
 b_header = blok(strona, selektor="header")
 b_aside = blok(strona, selektor="aside")
@@ -119,20 +131,43 @@ kryterium(
 )
 kryterium(
     "R.2.5",
-    "h1 'System informacji dla maturzystów', h4 w sekcji 2 i <p> w stopce",
+    "h1 'System informacji dla maturzystów', h4 w sekcji 2 i <p> z numerem zdającego w stopce",
     wszystkie(
         html_tekst(b_header, "h1", "System informacji dla maturzystów"),
         html_tekst(b_sekcja2, "h4", ["Przedmioty", "Lata", "Najlepszy wynik", "Najgorszy wynik"]),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Stronę wykonał:"),
     ),
 )
+
+# Położenie grafik zmierzone w przeglądarce, w oknie o szerokości 1920 px (tam bez <br> lub CSS mieszczą się obok siebie)
+strona_uklad = uruchom_js(
+    strona,
+    [
+        ("js", "document.documentElement.style.width = '1920px'"),
+        ("js", "document.querySelectorAll('aside img').forEach(i => { const r = i.getBoundingClientRect();"
+               " i.dataset.gora = Math.round(r.top); i.dataset.dol = Math.round(r.bottom); })"),
+    ],
+)
+
+
+def _grafiki_jedna_pod_druga():
+    if strona_uklad.blad:
+        return False, strona_uklad.blad
+    grafiki = [strona_uklad.soup.select_one(f"aside img[src$='{p}.jpg']") for p in ("ma", "tu", "ra")]
+    if any(g is None for g in grafiki):
+        return False, "w bloku bocznym brakuje jednej z grafik"
+    ok = all(int(a["data-dol"]) <= int(b["data-gora"]) for a, b in zip(grafiki, grafiki[1:]))
+    return ok, "grafiki w bloku bocznym nie są ułożone jedna pod drugą"
+
+
 kryterium(
     "R.2.6",
-    "W bloku bocznym 3 grafiki ma.jpg, tu.jpg, ra.jpg z alt='Matura'",
+    "W bloku bocznym 3 grafiki ma.jpg, tu.jpg, ra.jpg z alt='Matura', jedna pod drugą",
     wszystkie(
         html_atrybut(b_aside, "img[src='ma.jpg']", "alt", "Matura", tolerancyjnie=True),
         html_atrybut(b_aside, "img[src='tu.jpg']", "alt", "Matura", tolerancyjnie=True),
         html_atrybut(b_aside, "img[src='ra.jpg']", "alt", "Matura", tolerancyjnie=True),
+        _grafiki_jedna_pod_druga(),
     ),
 )
 
@@ -329,18 +364,12 @@ kryterium(
 kryterium(
     "R.5.5",
     "Skrypt 1 wyświetla w 3. bloku najlepszy wynik z symbolem % (99%)",
-    wszystkie(html_tekst(b_karta3, None, "99"), html_tekst(b_karta3, None, "%")),
+    html_tekst(b_karta3, None, re.compile(r"(?<![\d.,])99([.,]0+)? ?%")),
 )
 kryterium(
     "R.5.6",
-    "Skrypt 1 wyświetla w 4. bloku najgorszy wynik z symbolem %",
-    wszystkie(
-        html_tekst(b_karta4, None, "%"),
-        (
-            bool(re.search(r"\d+(?:\.\d+)?\s*%", b_karta4.tag.get_text() if b_karta4.tag else "")),
-            "brak wartości procentowej najgorszego wyniku",
-        ),
-    ),
+    "Skrypt 1 wyświetla w 4. bloku najgorszy wynik z symbolem % (9.2857%)",
+    html_tekst(b_karta4, None, re.compile(r"(?<![\d.,])9([.,](3|29|28[56]\d*))? ?%")),
 )
 kryterium(
     "R.5.7",
@@ -348,14 +377,29 @@ kryterium(
     html_element(b_sekcja1, "a[href^='wynik.php']", dokladnie=13),
 )
 kryterium("R.5.8", "Skrypt 3 w wynik.php używa $_GET", kod_php("wynik.php", r"\$_GET"))
+
+
+def _wyniki_ucznia(podstrona, id_ucznia):
+    """Sprawdza, czy podstrona pokazuje wszystkie wyniki ucznia z bazy i żadnych innych."""
+    sekcja = blok(podstrona, selektor="section", indeks=0)
+    if sekcja.tag is None:
+        return False, "wynik.php: brak pierwszego bloku sekcji"
+    tekst = normalizuj_tekst(sekcja.tag.get_text(" ", strip=True))
+    rekordy = sql_wiersze(
+        "SELECT rok, sesja, przedmiot, punkty FROM arkusz JOIN wynik ON arkusz.symbol = wynik.symbol "
+        f"WHERE maturzysta_id = {id_ucznia}"
+    )
+    for rok, sesja, przedmiot, punkty in rekordy:
+        if not re.search(rf"\b{rok}\W+{sesja}\W+{normalizuj_tekst(przedmiot)}\D{{0,20}}\b{punkty}\b", tekst):
+            return False, f"wynik.php: dla ucznia o id {id_ucznia} brak wyniku {rok} {sesja} {przedmiot}: {punkty}"
+    ile = len(re.findall(r"\b(lato|zima)\b", tekst))
+    return ile == len(rekordy), f"wynik.php: dla ucznia o id {id_ucznia} wyświetlono {ile} wyników, oczekiwano {len(rekordy)}"
+
+
 kryterium(
     "R.5.9",
-    "Skrypt 3 wyświetla wszystkie 3 wyniki maturzysty id=31 (rok, sesja, przedmiot, punkty)",
-    html_tekst(
-        blok(strona_wynik, selektor="section", indeks=0),
-        None,
-        ["2000", "2001", "lato", "biologia", "matematyka", "25", "29"],
-    ),
+    "Skrypt 3 wyświetla wszystkie wyniki wybranego maturzysty (rok, sesja, przedmiot, punkty; dla id=31 są 3)",
+    wszystkie(_wyniki_ucznia(strona_wynik, 31), _wyniki_ucznia(strona_wynik2, 29)),
 )
 recznie("R.5.10", "Zastosowana zmienna oraz nazwy wszystkich zmiennych znaczące (PL lub EN)")
 
