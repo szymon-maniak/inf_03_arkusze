@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2026-06-03", baza="sklep")
+start("inf03-2026-06-03", baza="sklep", bez_komentarzy=True)
 
 
 def _przyciety_do_krawedzi(nazwa, tol=3):
@@ -30,18 +30,38 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa, styl, cena nowych mebli o cenie <= 1000, rosnąco po cenie (3 wiersze: 700, 800, 1000)",
-    zapytanie(1, wierszy=3, kolumn=3, warunek_wierszy=lambda w: (
-        [float(r[2]) for r in w] == [700, 800, 1000], f"ceny: {[r[2] for r in w]}, oczekiwano 700, 800, 1000")),
+    wszystkie(
+        zapytanie(1, wierszy=3, kolumn=3, warunek_wierszy=lambda w: (
+            [float(r[2]) for r in w] == [700, 800, 1000], f"ceny: {[r[2] for r in w]}, oczekiwano 700, 800, 1000")),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT nazwa, styl, cena FROM meble WHERE czyNowy = 1 AND cena <= 1000 ORDER BY cena",
+            # używany mebel za 800 zł - w danych z arkusza wszystkie tanie meble są nowe
+            przed="UPDATE meble SET czyNowy = 0 WHERE idMeble = 9",
+        ),
+    ),
 )
 kryterium(
     "R.1.4",
-    "Zapytanie 2: widok komody (idMeble, nazwa, kategoria, cena) dla kategorii 3 (5 rekordów o id 4-8)",
+    "Zapytanie 2: widok komody (jedynie idMeble, nazwa, kategoria, cena) dla kategorii 3 (5 rekordów o id 4-8)",
     wszystkie(
         zapytanie(2, sql_zawiera=r"CREATE\s+(OR\s+REPLACE\s+)?VIEW\s+`?komody`?"),
+        sql_sprawdz(
+            "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'komody'",
+            wszystkie_wiersze=[("idMeble",), ("nazwa",), ("kategoria",), ("cena",)],
+            kolejnosc=False,
+        ),
         sql_sprawdz(
             "SELECT idMeble, nazwa, kategoria, cena FROM komody ORDER BY idMeble",
             wierszy=5,
             warunek_wierszy=lambda w: ([int(r[0]) for r in w] == [4, 5, 6, 7, 8], f"id w widoku: {[r[0] for r in w]}"),
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "CREATE VIEW komody AS SELECT idMeble, nazwa, kategoria, cena FROM meble WHERE kategoria = 3",
+            # fotel przeniesiony do kategorii 3 - sprawdza warunek na kategorii, a nie na nazwie lub id
+            przed="UPDATE meble SET kategoria = 3 WHERE idMeble = 9",
+            kontrola="SELECT idMeble, nazwa, kategoria, cena FROM komody",
         ),
     ),
 )
@@ -64,11 +84,14 @@ kryterium(
         zapytanie(4, sql_zawiera=r"DELETE\s+FROM\s+`?klienci`?"),
         sql_sprawdz(
             "SELECT imie, nazwisko FROM klienci",
-            wierszy=2,
-            warunek_wierszy=lambda w: (
-                not any((r[0], r[1]) == ("Tomasz", "Nowak") for r in w),
-                "w tabeli klienci nadal jest Tomasz Nowak",
-            ),
+            wszystkie_wiersze=[("Anna", "Kowalska"), ("Julita", "Nowakowska")],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            4,
+            "DELETE FROM klienci WHERE imie = 'Tomasz' AND nazwisko = 'Nowak'",
+            # klienci z tym samym imieniem albo nazwiskiem - sprawdza oba warunki
+            przed="INSERT INTO klienci (imie, nazwisko) VALUES ('Tomasz', 'Kowal'), ('Ewa', 'Nowak'), ('Tomasz', 'Nowak')",
         ),
     ),
 )
@@ -80,6 +103,7 @@ b_main = blok(s_kp, selektor="main")
 b_section = blok(s_kp, selektor="main section")
 b_article = blok(s_kp, selektor="main article")
 b_footer = blok(s_kp, selektor="footer")
+b_okno = blok(s_kp, zawiera_selektor="span", zawiera_tekst="×")
 
 # R.2 Zawartość witryny internetowej
 kryterium(
@@ -115,29 +139,24 @@ kryterium(
     wszystkie(
         html_tekst(b_header, "h1", "Sklep meblowy"),
         html_tekst(b_article, "h2", "Żółty Fotel"),
-        html_element(b_article, "p", min_ile=2),
-        html_element(b_footer, "p"),
+        # treść z pliku opisFotel.txt (paragrafy z przyciskiem i odnośnikiem to nie opis)
+        html_wartosci(b_article, "p", ["w trzech wariantach", "bezpłatną dostawę"], dokladnie=False, tylko_te=False),
+        html_podpis(b_footer, "p", "Autor strony:"),
     ),
 )
 kryterium(
     "R.2.6",
-    "W sekcji cztery obrazy: fotel1.png (alt 'fotel') i trzy miniatury (alt 'miniatura')",
+    "W sekcji cztery obrazy: fotel1.png (alt 'fotel') i trzy miniatury fotel1.png, fotel2.png, fotel3.png (alt 'miniatura')",
     wszystkie(
-        html_element(b_section, "img", min_ile=4),
-        html_atrybut(b_section, "img", "alt", "fotel"),
-        (
-            b_section.tag is not None
-            and sum(1 for i in b_section.tag.select("img") if normalizuj_tekst(i.get("alt")) == "miniatura") >= 3,
-            "w sekcji brak trzech obrazów z alt='miniatura'",
-        ),
+        html_znacznik(b_section, "img", {"src": "fotel1.png", "alt": "fotel"}),
+        *(html_znacznik(b_section, "img", {"src": f"fotel{i}.png", "alt": "miniatura"}) for i in (1, 2, 3)),
     ),
 )
 kryterium(
     "R.2.7",
     "W artykule lista rozwijana (wariant 1-3) i przycisk 'KUP TERAZ'",
     wszystkie(
-        html_element(b_article, "select"),
-        html_tekst(b_article, "select option", ["wariant 1", "wariant 2", "wariant 3"]),
+        html_wartosci(b_article, "select option", ["wariant 1", "wariant 2", "wariant 3"]),
         html_tekst(b_article, "button, input[type=button], input[type=submit]", "KUP TERAZ")
         if b_article.tag is not None and b_article.tag.select("button")
         else html_przycisk_submit(b_article, selektor_rodzica=None, tekst="KUP TERAZ"),
@@ -146,16 +165,12 @@ kryterium(
 kryterium(
     "R.2.8",
     "Tekst 'Wybierz wariant fotela' w <strong>, numer zdającego w <em>",
-    wszystkie(html_tekst(s_kp, "strong", "Wybierz wariant fotela"), html_element(b_footer, "em")),
+    wszystkie(html_tekst(s_kp, "strong", "Wybierz wariant fotela"), html_podpis(b_footer, None, "Autor strony:", "em")),
 )
 kryterium(
     "R.2.9",
     "Blok z elementem liniowym &times; (span) i obrazem",
-    wszystkie(
-        html_element(s_kp, "div span"),
-        html_tekst(s_kp, "div span", "×"),
-        html_element(s_kp, "div img"),
-    ),
+    wszystkie(html_tekst(b_okno, "span", "×", dokladnie=True), html_element(b_okno, "img")),
 )
 kryterium(
     "R.2.10",
@@ -176,19 +191,16 @@ kryterium(
 kryterium(
     "R.3.3",
     "Zdarzenie kliknięcia dla obrazu lub elementu &times; uruchamia funkcję skryptu",
-    ktorykolwiek(
-        html_zdarzenie(s_kp, selektor="img, span", zdarzenie="onclick", plik_js="skrypt.js"),
-    ),
+    html_zdarzenie(s_kp, selektor="img, span", zdarzenie="onclick", plik_js="skrypt.js", istnieje_funkcja=True),
 )
 kryterium(
     "R.3.4",
     "Klasy: obraz, miniatury (3 obrazy), okno, zamknij, obrazOkno",
     wszystkie(
-        html_element(s_kp, "img.obraz"),
+        html_element(b_section, "img.obraz"),
         html_element(s_kp, "img.miniatury", dokladnie=3),
-        html_element(s_kp, ".okno"),
-        html_element(s_kp, ".zamknij"),
-        html_element(s_kp, "img.obrazOkno"),
+        html_tekst(s_kp, ".okno .zamknij", "×"),
+        html_element(s_kp, ".okno img.obrazOkno"),
     ),
 )
 kryterium(
@@ -296,13 +308,26 @@ kryterium(
     "Zastosowana zmienna lub funkcja o znaczącej nazwie",
     js_funkcja("skrypt.js"),
 )
+
+
+def _plik(nazwa):
+    """Wzorzec adresu grafiki - po działaniu skryptu src może być pełnym adresem."""
+    return re.compile(rf"(^|/){re.escape(nazwa)}$")
+
+
+def _po_kliknieciu_miniatury(*kolejne):
+    """Klika po kolei miniatury o podanych numerach i sprawdza obraz główny."""
+    s = uruchom_js(s_kp, [("klik", f".miniatury[src$='fotel{nr}.png']") for nr in kolejne])
+    return wszystkie(js_bez_bledow(s), html_znacznik(s, "img.obraz", {"src": _plik(f"fotel{kolejne[-1]}.png")}))
+
+
+s_otwarte = uruchom_js(s_kp, [("klik", ".miniatury[src$='fotel2.png']"), ("klik", "img.obraz")])
+s_zamkniete = uruchom_js(s_kp, [("klik", "img.obraz"), ("klik", ".zamknij")])
+
 kryterium(
     "R.5.3",
-    "Kliknięcie miniatury zamienia obraz główny na grafikę z miniatury (zmiana src)",
-    wszystkie(
-        js_zawiera("skrypt.js", r"\.src\s*=|setAttribute\(\s*['\"]src['\"]", regex=True),
-        html_zdarzenie(s_kp, selektor=".miniatury", zdarzenie="onclick", plik_js="skrypt.js"),
-    ),
+    "Kliknięcie każdej miniatury zamienia obraz główny na grafikę z miniatury",
+    wszystkie(_po_kliknieciu_miniatury(2), _po_kliknieciu_miniatury(3), _po_kliknieciu_miniatury(3, 1)),
 )
 kryterium(
     "R.5.4",
@@ -312,23 +337,24 @@ kryterium(
 kryterium(
     "R.5.5",
     "Skrypt zmienia atrybut src obrazu głównego lub obrazu w oknie",
-    js_zawiera("skrypt.js", r"\.src\s*=|setAttribute\(\s*['\"]src['\"]", regex=True),
+    js_zawiera("skrypt.js", r"\.src\s*=(?!=)|setAttribute\(\s*['\"]src['\"]", regex=True),
 )
 kryterium(
     "R.5.6",
-    "Kliknięcie obrazu głównego pokazuje okno z tą samą grafiką (display block + src obrazu okna)",
+    "Kliknięcie obrazu głównego pokazuje okno z tą samą grafiką (sprawdzone po wybraniu miniatury fotel2.png)",
     wszystkie(
-        html_zdarzenie(s_kp, selektor="img.obraz", zdarzenie="onclick", plik_js="skrypt.js"),
-        js_zawiera("skrypt.js", r"display\s*=\s*['\"](block|flex)['\"]", regex=True),
-        js_zawiera("skrypt.js", r"obrazOkno[^;]*\.src\s*=[^;]*(src|obraz)", regex=True, bez_wielkosci=True),
+        js_bez_bledow(s_otwarte),
+        js_styl(s_otwarte, ".okno", "widoczny", "tak"),
+        html_znacznik(s_otwarte, "img.obrazOkno", {"src": _plik("fotel2.png")}),
     ),
 )
 kryterium(
     "R.5.7",
-    "Kliknięcie &times; usuwa blok okna (display none)",
+    "Kliknięcie &times; usuwa otwarty blok okna (display none)",
     wszystkie(
-        html_zdarzenie(s_kp, selektor=".zamknij", zdarzenie="onclick", plik_js="skrypt.js"),
-        js_zawiera("skrypt.js", r"display\s*=\s*['\"]none['\"]", regex=True),
+        js_styl(s_otwarte, ".okno", "widoczny", "tak"),
+        js_bez_bledow(s_zamkniete),
+        js_styl(s_zamkniete, ".okno", "display", "none"),
     ),
 )
 
