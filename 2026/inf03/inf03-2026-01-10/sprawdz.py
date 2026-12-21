@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-01-10", baza="przepisy")
+start("inf03-2026-01-10", baza="przepisy", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy przepisy udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -70,9 +70,9 @@ kryterium(
 )
 kryterium(
     "R.2.5",
-    "<p> w aside, <h1>, <p> i <h2> 'Składniki' w main, <h1> 'Blog Kulinarny' w section",
+    "<p> z numerem zdającego w aside, <h1>, <p> i <h2> 'Składniki' w main, <h1> 'Blog Kulinarny' w section",
     wszystkie(
-        html_element(b_aside, "p"),
+        html_podpis(b_aside, "p", "Autor:"),
         html_element(b_main, "h1"),
         html_element(b_main, "p"),
         html_tekst(b_main, "h2", "Składniki"),
@@ -82,16 +82,13 @@ kryterium(
 kryterium(
     "R.2.6",
     "W aside 10 odnośników do potraw (Sernik..Churros)",
-    wszystkie(
-        html_element(b_aside, "a", dokladnie=10),
-        html_tekst(
-            b_aside,
-            "a",
-            [
-                "Sernik", "Sałatka", "Pankejki", "Nugetsy", "Łosoś",
-                "Kociołek", "Jagnięcina", "Hamburgery", "Eklerki", "Churros",
-            ],
-        ),
+    html_wartosci(
+        b_aside,
+        "a",
+        [
+            "Sernik", "Sałatka", "Pankejki", "Nugetsy", "Łosoś",
+            "Kociołek", "Jagnięcina", "Hamburgery", "Eklerki", "Churros",
+        ],
     ),
 )
 kryterium(
@@ -104,8 +101,11 @@ kryterium(
 )
 kryterium(
     "R.2.8",
-    "W main jedna lista punktowana <ul> z 4 elementami <li>",
-    wszystkie(html_element(b_main, "ul", dokladnie=1), html_element(b_main, "ul li", dokladnie=4)),
+    "W main jedna lista punktowana <ul> z 4 elementami <li> z pliku lista.txt",
+    wszystkie(
+        html_element(b_main, "ul", dokladnie=1),
+        html_wartosci(b_main, "ul li", ["Lorem 1 kg", "Ipsum 2 szt.", "Dolor 200 g", "Sit amet (szczypta)"]),
+    ),
 )
 
 # R.3 Działanie witryny internetowej
@@ -226,6 +226,33 @@ kryterium("R.4.9", "Selektor li: text-align left", css("styl.css", "li", "text-a
 kryterium("R.4.10", "a:hover: color white", css("styl.css", "a:hover", "color", "white"))
 
 # R.5 Skrypt połączenia z bazą
+# Strony potraw o różnych rodzajach, trudnościach i alergenach razem z ich danymi z bazy
+POTRAWY = [
+    (podstrona, *sql_wiersze(
+        "SELECT nazwa, rodzaj, trudnosc, kalorie, przepis, plik FROM potrawy "
+        f"JOIN rodzaje ON potrawy.idRodzaje = rodzaje.idRodzaje WHERE idPotrawy = {id_potrawy}"
+    ), [r[0] for r in sql_wiersze(
+        "SELECT alergen FROM alergeny JOIN lista_alergenow ON alergeny.idAlergeny = lista_alergenow.idAlergeny "
+        f"WHERE idPotrawy = {id_potrawy}"
+    )])
+    for id_potrawy, podstrona in ((7, strona_domyslna), (1, strona_1), (2, strona_2), (5, strona_5))
+]
+TRUDNOSCI = {1: "łatwe", 2: "średnie", 3: "trudne"}
+
+
+def _alergeny(podstrona, oczekiwane):
+    """W paragrafie po napisie 'Alergeny:' mają być wszystkie alergeny potrawy (i żadne inne)."""
+    for p in podstrona.soup.select("main p"):
+        tekst = normalizuj_tekst(p.get_text(" ", strip=True))
+        if tekst.startswith("alergeny"):
+            nazwy = re.findall(r"\w+", tekst)[1:]
+            return (
+                sorted(nazwy) == sorted(normalizuj_tekst(a) for a in oczekiwane),
+                f"alergeny na stronie: {', '.join(nazwy) or 'brak'}, oczekiwano: {', '.join(oczekiwane)}",
+            )
+    return False, "w bloku głównym brak paragrafu 'Alergeny: ...'"
+
+
 kryterium(
     "R.5.1",
     "Połączenie z bazą przepisy, zamknięcie połączenia oraz brak błędów PHP",
@@ -254,43 +281,45 @@ kryterium(
 kryterium(
     "R.5.3",
     "Skrypt wysyła zapytanie używając zmiennej z identyfikatorem potrawy",
-    wszystkie(kod_php("przepisy.php", r"\$_GET"), kod_php("przepisy.php", r"idPotrawy")),
+    wszystkie(
+        kod_php("przepisy.php", r"\$_GET"),
+        kod_php("przepisy.php", r"WHERE\b[^;]*\bidPotrawy`?\s*=[\s'\".{(]*[$?:]"),
+    ),
 )
 kryterium(
     "R.5.4",
-    "Na stronie wyświetlany rodzaj potrawy z bazy ('dania mięsne' dla Jagnięciny)",
-    html_tekst(b_main, None, "dania mięsne"),
+    "W <h1> bloku głównego wyświetlany rodzaj potrawy z bazy ('dania mięsne' dla Jagnięciny)",
+    wszystkie(*(html_tekst(podstrona, "main h1", dane[1], dokladnie=True) for podstrona, dane, _ in POTRAWY)),
 )
 kryterium(
     "R.5.5",
-    "Wyświetlana trudność słownie ('trudne' dla Jagnięciny, 'łatwe'/'średnie' dla innych)",
+    "W paragrafie wyświetlana trudność słownie (Jagnięcina: trudne, Sernik: średnie, Sałatka: łatwe)",
     wszystkie(
-        html_tekst(b_main, None, "trudne"),
-        ktorykolwiek(
-            html_tekst(strona_1, "main", "łatwe"),
-            html_tekst(strona_1, "main", "średnie"),
-            html_tekst(strona_2, "main", "łatwe"),
-            html_tekst(strona_2, "main", "średnie"),
-        ),
+        *(html_tekst(podstrona, "main p", f"Trudność: {TRUDNOSCI[dane[2]]}") for podstrona, dane, _ in POTRAWY)
     ),
 )
 kryterium(
     "R.5.6",
-    "Wyświetlana nazwa potrawy i kalorie ('Jagnięcina', '225')",
-    html_tekst(b_main, None, ["Jagnięcina", "225"]),
+    "Wyświetlana nazwa potrawy w <h2> i kalorie w paragrafie ('Jagnięcina', 'Kalorie: 225')",
+    wszystkie(
+        *(
+            wszystkie(html_tekst(podstrona, "main h2", dane[0]), html_tekst(podstrona, "main p", f"Kalorie: {dane[3]}"))
+            for podstrona, dane, _ in POTRAWY
+        )
+    ),
 )
 kryterium(
     "R.5.7",
-    "Wyświetlane alergeny w pętli ('seler' dla Jagnięciny)",
+    "Wyświetlane w pętli wszystkie alergeny (Jagnięcina: seler, Sernik: gluten i laktoza)",
     wszystkie(
-        kod_php("przepisy.php", r"\b(while|foreach)\s*\("),
-        html_tekst(b_main, None, "seler"),
+        kod_php("przepisy.php", r"\b(while|foreach|for)\s*\("),
+        *(_alergeny(podstrona, alergeny) for podstrona, _, alergeny in POTRAWY),
     ),
 )
 kryterium(
     "R.5.8",
-    "Na stronie wyświetlana treść przepisu ('Mięso oczyść')",
-    html_tekst(b_main, None, "Mięso oczyść"),
+    "W paragrafie wyświetlana cała treść przepisu ('Mięso oczyść...' dla Jagnięciny)",
+    wszystkie(*(html_tekst(podstrona, "main p", dane[4]) for podstrona, dane, _ in POTRAWY)),
 )
 kryterium(
     "R.5.9",
