@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-01-01", baza="samochody")
+start("inf03-2026-01-01", baza="samochody", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy samochody udokumentowany w pliku import.jpg (cały ekran z paskiem zadań)")
@@ -46,13 +46,15 @@ kryterium(
     "Zapytanie 3: marka, model, cena, nazwa koloru i dopłata dla modelu 'alfa' (6 wierszy)",
     zapytanie(
         3,
-        wierszy=6,
-        kolumn=5,
-        warunek_wierszy=lambda w: (
-            sorted(str(r[3]).lower() for r in w)
-            == sorted(["zielony", "czarny", "czarny", "zielony metalik", "czerwony metalik", "czarny metalik"]),
-            f"niezgodne nazwy kolorów: {[r[3] for r in w]}",
-        ),
+        kolejnosc=False,
+        wszystkie_wiersze=[
+            ("BM", "alfa", 70000, "zielony", 0),
+            ("BM", "alfa", 73000, "czarny", 0),
+            ("BM", "alfa", 70000, "czarny", 0),
+            ("BM", "alfa", 72000, "zielony metalik", 1000),
+            ("BM", "alfa", 71000, "czerwony metalik", 1000),
+            ("BM", "alfa", 70000, "czarny metalik", 1000),
+        ],
     ),
 )
 kryterium(
@@ -93,12 +95,12 @@ kryterium(
 )
 kryterium(
     "R.2.4",
-    "Nagłówki h1/h2/h3 ('111 222 444') oraz paragraf w stopce",
+    "Nagłówki h1/h2/h3 ('111 222 444') oraz paragraf 'Stronę wykonał:' z numerem zdającego w stopce",
     wszystkie(
         html_tekst(b_header, "h1", "Serwis konfiguracji samochodów"),
         html_tekst(b_nav, "h2", ["Samochody", "Konfigurator", "Kontakt"]),
         html_tekst(b_prawa, "h3", "111 222 444"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Stronę wykonał:"),
     ),
 )
 kryterium(
@@ -110,21 +112,41 @@ kryterium(
         html_atrybut(strona, "img[src='a3.png']", "alt", "Samochód", tolerancyjnie=True),
     ),
 )
+
+
+def _kolumny_srodkowej(oczekiwane):
+    """Liczy kolumny tabeli z uwzględnieniem scalonych komórek (colspan i rowspan)."""
+    tabela = b_srodkowa.tag.select_one("table") if b_srodkowa.tag else None
+    if tabela is None:
+        return False, "brak tabeli w sekcji środkowej"
+    zajete = set()
+    for y, tr in enumerate(tabela.find_all("tr")):
+        x = 0
+        for komorka in tr.find_all(["td", "th"], recursive=False):
+            while (y, x) in zajete:
+                x += 1
+            szer, wys = (int(w) if (w := komorka.get(a, "1")).isdigit() else 1 for a in ("colspan", "rowspan"))
+            zajete |= {(y + dy, x + dx) for dy in range(wys) for dx in range(szer)}
+    ile = max((x + 1 for _, x in zajete), default=0)
+    return ile == oczekiwane, f"tabela w sekcji środkowej ma {ile} kolumn, oczekiwano {oczekiwane}"
+
+
 kryterium(
     "R.2.6",
-    "W sekcji lewej tabela 4-kolumnowa, w środkowej tabela 3-kolumnowa (table, tr, td)",
+    "W sekcji lewej tabela 4-kolumnowa, w środkowej 3-kolumnowa z 7 wierszami (table, tr, td)",
     wszystkie(
         html_tabela(b_lewa, kolumn=4, wymagaj_td=True),
-        html_tabela(b_srodkowa, min_wierszy=6, wymagaj_td=True),
+        html_tabela(b_srodkowa, wierszy=7, wymagaj_td=True),
+        _kolumny_srodkowej(3),
     ),
 )
 kryterium(
     "R.2.7",
     "Tabela środkowa: colspan='2' w 1. wierszu, colspan='3' przy obrazie, rowspan='2' przy cenie",
     wszystkie(
-        html_atrybut(b_srodkowa, "table tr:first-child th, table tr:first-child td", "colspan", "2"),
-        html_atrybut(b_srodkowa, "table td", "colspan", "3"),
-        html_atrybut(b_srodkowa, "table td", "rowspan", "2"),
+        html_atrybut(b_srodkowa, "table tr:first-child > :first-child", "colspan", "2"),
+        html_element(b_srodkowa, "table [colspan='3'] img"),
+        html_tekst(b_srodkowa, "table [rowspan='2']", re.compile(r"^\d{4,}")),
     ),
 )
 kryterium(
@@ -199,14 +221,14 @@ kryterium(
 )
 kryterium(
     "R.4.6",
-    "padding 2px dla header/nav/footer, padding-top 10px dla wszystkich sekcji",
+    "padding 2px dla header/nav/footer, jedynie górny padding 10px dla wszystkich sekcji",
     wszystkie(
         css_dla("styl.css", b_header, "padding", "2px"),
         css_dla("styl.css", b_nav, "padding", "2px"),
         css_dla("styl.css", b_footer, "padding", "2px"),
-        css_dla("styl.css", b_lewa, "padding-top", "10px"),
-        css_dla("styl.css", b_srodkowa, "padding-top", "10px"),
-        css_dla("styl.css", b_prawa, "padding-top", "10px"),
+        css_jedynie("styl.css", b_lewa, "padding", {"top": "10px"}),
+        css_jedynie("styl.css", b_srodkowa, "padding", {"top": "10px"}),
+        css_jedynie("styl.css", b_prawa, "padding", {"top": "10px"}),
     ),
 )
 kryterium(
@@ -251,9 +273,12 @@ kryterium("R.5.2", "Zamknięcie połączenia z bazą", php_zamkniecie("index.php
 kryterium(
     "R.5.3",
     "Skrypty wysyłają zapytanie 3 lub zapytanie 4",
-    ktorykolwiek(
-        kod_php("index.php", r"kolory"),
-        kod_php("index.php", r"RAND\s*\("),
+    wszystkie(
+        kod_php("index.php", r"(mysqli_query|->\s*(query|prepare))\s*\("),
+        ktorykolwiek(
+            kod_php("index.php", r"SELECT\b[^;]*\bkolory\b[^;]*\bmodel\b[^;]*\balfa\b"),
+            kod_php("index.php", r"SELECT\b[^;]*\bpojazdy\b[^;]*\bRAND\s*\(\s*\)\s*LIMIT\s+2\b"),
+        ),
     ),
 )
 kryterium(
@@ -274,10 +299,21 @@ kryterium(
 )
 kryterium(
     "R.5.6",
-    "Skrypt 1 wyświetla markę, model, kolor i cenę całkowitą w tabeli lewej",
-    wszystkie(
-        html_tabela(b_lewa, wierszy=6, kolumn=4, wymagaj_td=True),
-        html_tekst(b_lewa, "table td", ["alfa", "zielony", "czarny metalik"]),
+    "Skrypt 1 wyświetla markę, model, kolor i cenę całkowitą w tabeli lewej (70000, 73000, 70000, 73000, 72000, 71000)",
+    html_wiersze_tabeli(
+        b_lewa,
+        [
+            ("BM", "alfa", kolor, re.compile(rf"^{cena}([.,]0+)?( ?zł)?$"))
+            for kolor, cena in (
+                ("zielony", 70000),
+                ("czarny", 73000),
+                ("czarny", 70000),
+                ("zielony metalik", 73000),
+                ("czerwony metalik", 72000),
+                ("czarny metalik", 71000),
+            )
+        ],
+        kolejnosc=False,
     ),
 )
 
