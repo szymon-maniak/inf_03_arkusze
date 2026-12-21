@@ -57,9 +57,7 @@ python3 sprawdz.py rozwiazanie-2    # sprawdza inną wersję rozwiązania
 | E.14 | 38 | 38 | 0 | 24 |
 | **Razem** | **164** | **164** | **0** | **35** |
 
-## ❌ Arkusze bez rozwiązania
-
-Przy każdym arkuszu podany jest miesiąc i numer, np. `06-01` = czerwiec, arkusz 01.
+Wszystkie arkusze są rozwiązane ✅
 
 ### Arkusze bez zasad oceniania
 

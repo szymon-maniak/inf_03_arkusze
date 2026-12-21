@@ -2,6 +2,7 @@
 
 Uruchom w folderze repo:  python3 aktualizuj_readme.py
 Arkusz liczy sie jako rozwiazany, gdy ma folder zaczynajacy sie od "rozwiazanie" z plikami w srodku.
+Pliki ukryte (np. .DS_Store) sa pomijane.
 """
 import os
 import re
@@ -11,12 +12,17 @@ START = "<!-- postep:start -->"
 KONIEC = "<!-- postep:koniec -->"
 
 
+def foldery(sciezka):
+    """Nazwy podfolderow bez ukrytych."""
+    return sorted(n for n in os.listdir(sciezka)
+                  if not n.startswith(".") and os.path.isdir(os.path.join(sciezka, n)))
+
+
 def ma_rozwiazanie(folder):
-    for nazwa in os.listdir(folder):
-        sciezka = os.path.join(folder, nazwa)
-        if nazwa.startswith("rozwiazanie") and os.path.isdir(sciezka):
-            for _, _, pliki in os.walk(sciezka):
-                if pliki:
+    for nazwa in foldery(folder):
+        if nazwa.startswith("rozwiazanie"):
+            for _, _, pliki in os.walk(os.path.join(folder, nazwa)):
+                if any(not p.startswith(".") for p in pliki):
                     return True
     return False
 
@@ -41,10 +47,10 @@ def zbierz_egzaminy():
 def policz_teorie():
     licznik = {kw: 0 for kw in NAZWY}
     if os.path.isdir("TEORIA"):
-        for rok in os.listdir("TEORIA"):
-            for kw in os.listdir(os.path.join("TEORIA", rok)):
+        for rok in foldery("TEORIA"):
+            for kw in foldery(os.path.join("TEORIA", rok)):
                 if kw in licznik:
-                    licznik[kw] += len(os.listdir(os.path.join("TEORIA", rok, kw)))
+                    licznik[kw] += len(foldery(os.path.join("TEORIA", rok, kw)))
     return licznik
 
 
@@ -62,20 +68,23 @@ def zbuduj_sekcje(egzaminy, teoria):
         suma[2] += teoria[kw]
     linie.append(f"| **Razem** | **{suma[0]}** | **{suma[1]}** | **{suma[0] - suma[1]}** | **{suma[2]}** |")
 
-    linie += ["", "## ❌ Arkusze bez rozwiązania", ""]
-    for kw in NAZWY:
-        lata = {}
-        for rok, k, egz, rozw, _ in egzaminy:
-            if k == kw and not rozw:
-                lata.setdefault(rok, []).append(egz)
-        if not lata:
-            continue
-        linie += [f"### {NAZWY[kw]}", ""]
-        for rok in sorted(lata):
-            linki = ", ".join(f"[{e[len(kw) + 6:]}]({rok}/{kw}/{e})" for e in lata[rok])
-            linie.append(f"- **{rok}:** {linki}")
-        linie.append("")
-    linie += ["Przy każdym arkuszu podany jest miesiąc i numer, np. `06-01` = czerwiec, arkusz 01.", ""]
+    if suma[0] == suma[1]:
+        linie += ["", "Wszystkie arkusze są rozwiązane ✅", ""]
+    else:
+        linie += ["", "## ❌ Arkusze bez rozwiązania", ""]
+        for kw in NAZWY:
+            lata = {}
+            for rok, k, egz, rozw, _ in egzaminy:
+                if k == kw and not rozw:
+                    lata.setdefault(rok, []).append(egz)
+            if not lata:
+                continue
+            linie += [f"### {NAZWY[kw]}", ""]
+            for rok in sorted(lata):
+                linki = ", ".join(f"[{e[len(kw) + 6:]}]({rok}/{kw}/{e})" for e in lata[rok])
+                linie.append(f"- **{rok}:** {linki}")
+            linie.append("")
+        linie += ["Przy każdym arkuszu podany jest miesiąc i numer, np. `06-01` = czerwiec, arkusz 01.", ""]
 
     bez_zasad = [e for e in egzaminy if not e[4]]
     if bez_zasad:
