@@ -87,7 +87,7 @@
     <aside id="prawy">
         <h3>Informacje</h3>
         <ul>
-            <li>Brak ostrzeń o burzach z gradem</li>
+            <li>Brak ostrzeżeń o burzach z gradem</li>
             <li>Smog w mieście Wrocław</li>
             <li>Silny wiatr w Karkonoszach</li>
         </ul>
