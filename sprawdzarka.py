@@ -2130,7 +2130,8 @@ def _selektor_pasuje_do_tagu(soup, tag, selektor_css, wymagana_pseudoklasa=None)
         dopasowane = soup.select(baza)
     except Exception:
         return False
-    return tag in dopasowane
+    # porównanie po tożsamości (a nie po treści): identyczne znaczniki w różnych blokach to różne elementy
+    return any(tag is d for d in dopasowane)
 
 
 def _ma_szerokosc_flex_lub_grid(reguly, soup, tag, wartosc):
