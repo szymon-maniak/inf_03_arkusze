@@ -61,7 +61,7 @@
                 ?>
     </section>
     <footer>
-        <a href="sierpien.html">Terminasz na sierpień</a>
+        <a href="sierpien.html">Terminarz na sierpień</a>
         <p>Stronę wykonał: Szymon Maniak</p>
     </footer>
 </body>
