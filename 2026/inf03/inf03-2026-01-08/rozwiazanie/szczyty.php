@@ -19,15 +19,17 @@
     <main>
         <!-- skrypt 3 -->
         <?php
-            $id = $_GET['id'];
-            $zapytanie = "SELECT plik, nazwa, wysokosc, pasmo, opis FROM szczyty JOIN opis ON szczyty.id = opis.szczyty_id WHERE szczyty.id = $id;";
-            $odpowiedz = mysqli_query($polaczenie, $zapytanie);
-            while($szczyt = mysqli_fetch_array($odpowiedz)){
-                echo "<img src='$szczyt[plik]' alt='szczyt'>";
-                echo "<h2>$szczyt[nazwa]</h2>";
-                echo "<h3>wysokość: $szczyt[wysokosc] metrów n.p.m.</h3>";
-                echo "<h3>pasmo górskie: $szczyt[pasmo]</h3>";
-                echo "<p>$szczyt[opis]</p>";
+            if(isset($_GET['id'])){
+                $id = $_GET['id'];
+                $zapytanie = "SELECT plik, nazwa, wysokosc, pasmo, opis FROM szczyty JOIN opis ON szczyty.id = opis.szczyty_id WHERE szczyty.id = $id;";
+                $odpowiedz = mysqli_query($polaczenie, $zapytanie);
+                while($szczyt = mysqli_fetch_array($odpowiedz)){
+                    echo "<img src='$szczyt[plik]' alt='szczyt'>";
+                    echo "<h2>$szczyt[nazwa]</h2>";
+                    echo "<h3>wysokość: $szczyt[wysokosc] metrów n.p.m.</h3>";
+                    echo "<h3>pasmo górskie: $szczyt[pasmo]</h3>";
+                    echo "<p>$szczyt[opis]</p>";
+                }
             }
         ?>
     </main>
