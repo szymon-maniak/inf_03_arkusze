@@ -1,3 +1,4 @@
+import difflib
 import re
 import sys
 import urllib.parse
@@ -6,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-01-07", baza="pogoda")
+start("inf03-2026-01-07", baza="pogoda", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy pogoda udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -53,15 +54,28 @@ kryterium(
 
 strona_get = pobierz_php("index.php")
 
-# Wyciągnięcie parametru GET z linku dla lipca (id=7)
-_params_lipiec = {"id": "7"}
-for _a in strona_get.soup.find_all("a"):
-    if "lipiec" in normalizuj_tekst(_a.get_text()):
-        _q = urllib.parse.parse_qs(urllib.parse.urlparse(_a.get("href") or "").query)
-        if _q:
-            _params_lipiec = {k: v[0] for k, v in _q.items()}
-            break
-strona_lipiec = pobierz_php("index.php", get=_params_lipiec)
+MIESIACE = [
+    "Styczeń", "Luty", "Marzec", "Kwiecień", "Maj", "Czerwiec",
+    "Lipiec", "Sierpień", "Wrzesień", "Październik", "Listopad", "Grudzień",
+]
+
+
+def _podobne(tekst, wzor):
+    """Porównanie nazw miesięcy z tolerancją na literówki."""
+    return difflib.SequenceMatcher(None, normalizuj_tekst(tekst), normalizuj_tekst(wzor)).ratio() >= 0.75
+
+
+def _parametry_miesiaca(nr):
+    """Parametry GET z odnośnika do miesiąca (nazwa parametru nie jest narzucona) albo None."""
+    for a in strona_get.soup.select("main a"):
+        adres = urllib.parse.urlparse(a.get("href") or "")
+        if _podobne(a.get_text(), MIESIACE[nr - 1]) and adres.path.removeprefix("./") in ("", "index.php") and adres.query:
+            return dict(urllib.parse.parse_qsl(adres.query))
+    return None
+
+
+strona_lipiec = pobierz_php("index.php", get=_parametry_miesiaca(7) or {"id": "7"})
+strona_styczen = pobierz_php("index.php", get=_parametry_miesiaca(1) or {"id": "1"})
 
 b_nagl1 = blok(strona_get, selektor="header", indeks=0)
 b_nagl2 = blok(strona_get, selektor="header", indeks=1)
@@ -69,6 +83,7 @@ b_lewa = blok(strona_get, selektor="main > section", indeks=0)
 b_prawa = blok(strona_get, selektor="main > section", indeks=1)
 b_footer = blok(strona_get, selektor="footer")
 b_prawa_lip = blok(strona_lipiec, selektor="main > section", indeks=1)
+b_prawa_sty = blok(strona_styczen, selektor="main > section", indeks=1)
 
 # R.2 Zawartość witryny internetowej
 kryterium(
@@ -105,13 +120,13 @@ kryterium(
 )
 kryterium(
     "R.2.6",
-    "h1 'Pogoda w Europie', h2 w sekcjach, <p> w sekcji prawej i <p> w stopce",
+    "h1 'Pogoda w Europie', h2 w sekcjach, <p> w sekcji prawej i <p> z numerem zdającego w stopce",
     wszystkie(
         html_tekst(b_nagl2, "h1", "Pogoda w Europie"),
         html_tekst(b_lewa, "h2", "Temperatury w lipcu"),
         html_tekst(b_prawa, "h2", "Średnie temperatury w roku"),
         html_tekst(b_prawa, "p", "Średnia temperatura dla wybranego miesiąca wynosi"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Numer zdającego:"),
     ),
 )
 kryterium(
@@ -129,8 +144,8 @@ kryterium(
 )
 kryterium(
     "R.2.9",
-    "Pierwszy wiersz tabeli zawiera komórki nagłówkowe <th>",
-    html_element(b_lewa, "table tr:first-child th", min_ile=4),
+    "Pierwszy wiersz tabeli zawiera <th>: 'Miasto', 'Kraj', 'Temperatura', 'Pogoda'",
+    html_wartosci(b_lewa, "table tr:first-child th", ["Miasto", "Kraj", "Temperatura", "Pogoda"]),
 )
 
 # R.3 Działanie witryny internetowej
@@ -140,18 +155,24 @@ kryterium(
     "Działające połączenie z styl.css, formatowanie jedynie z tego arkusza",
     html_arkusz_css(strona_get, "styl.css", tylko_zewnetrzny=True, sprawdz_selektory=True),
 )
-kryterium(
-    "R.3.3",
-    "Utworzono 12 odnośników z nazwami miesięcy",
-    wszystkie(
-        html_element(b_prawa, "a", dokladnie=12),
-        html_tekst(b_prawa, "a", ["Styczeń", "Lipiec", "Grudzień"]),
-    ),
-)
+
+
+def _odnosniki_miesiecy():
+    teksty = [a.get_text(" ", strip=True) for a in b_prawa.tag.find_all("a")] if b_prawa.tag else []
+    if len(teksty) != 12:
+        return False, f"w sekcji prawej jest {len(teksty)} odnośników, oczekiwano 12"
+    zle = [f"{t!r} zamiast {m}" for t, m in zip(teksty, MIESIACE) if not _podobne(t, m)]
+    return not zle, f"nazwy miesięcy w odnośnikach: {', '.join(zle)}"
+
+
+kryterium("R.3.3", "Utworzono 12 odnośników z nazwami miesięcy (Styczeń ... Grudzień)", _odnosniki_miesiecy())
 kryterium(
     "R.3.4",
-    "Odnośniki wysyłają identyfikator miesiąca metodą GET do index.php",
-    html_atrybut(b_prawa, "a", "href", "index.php?", zawiera=True),
+    "Przynajmniej jeden odnośnik wysyła identyfikator miesiąca (styczeń: 1, luty: 2 itd.) metodą GET do index.php",
+    (
+        any(str(nr) in (_parametry_miesiaca(nr) or {}).values() for nr in range(1, 13)),
+        "żaden odnośnik nie wysyła do index.php identyfikatora zgodnego z nazwą miesiąca",
+    ),
 )
 
 # R.4 Styl CSS witryny internetowej
@@ -247,16 +268,34 @@ kryterium(
 kryterium(
     "R.5.1",
     "Połączenie z serwerem bazy i wybór bazy pogoda (bez błędów PHP)",
-    wszystkie(php_ok(strona_get), php_ok(strona_lipiec), php_polaczenie("index.php", "pogoda")),
+    wszystkie(php_ok(strona_get), php_ok(strona_lipiec), php_ok(strona_styczen), php_polaczenie("index.php", "pogoda")),
 )
 kryterium("R.5.2", "Zamknięcie połączenia z bazą", php_zamkniecie("index.php"))
-kryterium("R.5.3", "Skrypt 1 wysyła zapytanie 3 (miejscowosc + pomiary dla id_miesiac = 7)", kod_php("index.php", r"miejscowosc"))
+kryterium(
+    "R.5.3",
+    "Skrypt 1 wysyła zapytanie 3 (miejscowosc + pomiary dla id_miesiac = 7)",
+    wszystkie(
+        kod_php("index.php", r"(mysqli_query|->\s*(query|prepare))\s*\("),
+        kod_php("index.php", r"SELECT\b[^;]*\bmiejscowosc\b[^;]*\bWHERE\b[^;]*\bid_miesiac`?\s*=\s*['\"]?7\b"),
+        kod_php("index.php", r"\bpomiary\b"),
+    ),
+)
 kryterium(
     "R.5.4",
-    "Skrypt 1 wyświetla w tabeli wszystkie 6 rekordów z lipca",
+    "Skrypt 1 wyświetla w trzech pierwszych kolumnach miasto, kraj i temperaturę dla wszystkich 6 rekordów z lipca",
     wszystkie(
         html_tabela(b_lewa, wierszy=7, kolumn=4, wymagaj_th=True, wymagaj_td=True),
-        html_tekst(b_lewa, "table td", ["Warszawa", "Ostrawa", "Gdańsk", "Brno", "Praga", "Hamburg"]),
+        html_wiersze_tabeli(
+            b_lewa,
+            [
+                (miasto, kraj, re.compile(rf"^{temp}\b"), None)
+                for miasto, kraj, temp in (
+                    ("Warszawa", "Polska", 25), ("Ostrawa", "Czechy", 30), ("Gdańsk", "Polska", 33),
+                    ("Brno", "Czechy", 21), ("Praga", "Czechy", 32), ("Hamburg", "Niemcy", 35),
+                )
+            ],
+            kolejnosc=False,
+        ),
     ),
 )
 
@@ -301,16 +340,17 @@ kryterium(
 )
 kryterium(
     "R.5.7",
-    "Skrypt 2 wysyła zmodyfikowane zapytanie 1 z parametrem $_GET",
-    wszystkie(kod_php("index.php", r"\$_GET"), kod_php("index.php", r"AVG\s*\(")),
+    "Skrypt 2 wysyła zmodyfikowane zapytanie 1 z parametrem $_GET (dla stycznia wynik 0.50)",
+    wszystkie(
+        kod_php("index.php", r"\$_GET"),
+        kod_php("index.php", r"AVG\s*\("),
+        html_tekst(b_prawa_sty, None, re.compile(r"(?<![\d.,])0[.,]50? ?stopni", re.I)),
+    ),
 )
 kryterium(
     "R.5.8",
-    "Skrypt 2 wyświetla wynik w postaci '<temp> stopni' (dla lipca: 29.33 stopni)",
-    ktorykolwiek(
-        html_tekst(b_prawa_lip, None, "29.33 stopni"),
-        html_tekst(b_prawa_lip, None, "29,33 stopni"),
-    ),
+    "Skrypt 2 wyświetla w <h3> wynik w postaci '<temp> stopni' (dla lipca: 29.33 stopni)",
+    html_tekst(b_prawa_lip, "h3", re.compile(r"^29[.,]33 ?stopni", re.I)),
 )
 recznie("R.5.9", "Zastosowana zmienna oraz nazwy wszystkich zmiennych znaczące (PL lub EN)")
 
