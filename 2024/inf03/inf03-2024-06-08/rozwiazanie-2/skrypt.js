@@ -29,7 +29,7 @@ function zatwierdzenie(){
     let numer = document.getElementById('numer').value;
     let miasto = document.getElementById('miasto').value;
     let nr_telefonu = document.getElementById('nr_telefonu').value;
-    let RODO = document.getElementById('RODO').value;
+    let RODO = document.getElementById('RODO').checked;
 
     console.log(imie + ' ' + nazwisko + ' ' + data_urodzenia + ' ' + ulica + ' ' + numer + ' ' + miasto + ' ' + nr_telefonu + ' ' + RODO);
 }
