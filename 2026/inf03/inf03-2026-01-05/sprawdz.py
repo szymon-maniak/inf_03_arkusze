@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-01-05", baza="zgloszenia")
+start("inf03-2026-01-05", baza="zgloszenia", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy zgloszenia udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -89,12 +89,12 @@ kryterium(
 )
 kryterium(
     "R.2.4",
-    "h1 'Zgłoszenia wydarzeń', h2 'Personel' i 'Nowe zgłoszenie', <p> w stopce",
+    "h1 'Zgłoszenia wydarzeń', h2 'Personel' i 'Nowe zgłoszenie', <p> z numerem zdającego w stopce",
     wszystkie(
         html_tekst(b_header, "h1", "Zgłoszenia wydarzeń"),
         html_tekst(b_lewa, "h2", "Personel"),
         html_tekst(b_prawa, "h2", "Nowe zgłoszenie"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Stronę wykonał:"),
     ),
 )
 kryterium("R.2.5", "Na stronie umieszczony formularz <form>", html_element(strona_get, "form"))
@@ -121,9 +121,7 @@ kryterium(
 kryterium(
     "R.2.9",
     "Pierwszy wiersz tabeli zawiera <th>: 'Id', 'Imię', 'Nazwisko'",
-    wszystkie(
-        html_tekst(b_lewa, "table tr:first-child th", ["Id", "Imię", "Nazwisko"]),
-    ),
+    html_wartosci(b_lewa, "table tr:first-child th", ["Id", "Imię", "Nazwisko"]),
 )
 
 # R.3 Działanie witryny internetowej
@@ -171,7 +169,7 @@ kryterium(
     wszystkie(
         css_dla("styl.css", b_header, "background-color", "Maroon"),
         css_dla("styl.css", b_footer, "background-color", "Maroon"),
-        css_dla("styl.css", strona_get, "background-color", "Maroon", selektor_html="button, input[type='submit']"),
+        css_dla("styl.css", strona_get, "background-color", "Maroon", selektor_html="button, input[type='submit']", wszystkie=True),
         css_dla("styl.css", b_lewa, "background-color", "LightSalmon"),
         css_dla("styl.css", b_prawa, "background-color", "DarkSalmon"),
     ),
@@ -182,7 +180,7 @@ kryterium(
     wszystkie(
         css_dla("styl.css", b_header, "color", "white"),
         css_dla("styl.css", b_footer, "color", "white"),
-        css_dla("styl.css", strona_get, "color", "white", selektor_html="button, input[type='submit']"),
+        css_dla("styl.css", strona_get, "color", "white", selektor_html="button, input[type='submit']", wszystkie=True),
     ),
 )
 kryterium(
@@ -207,13 +205,13 @@ kryterium(
 )
 kryterium(
     "R.4.6",
-    "padding 10px (header/footer/przyciski), table margin auto, przyciski margin-left 20px",
+    "padding 10px (header/footer/przyciski), table margin auto, przyciski jedynie margin-left 20px",
     wszystkie(
         css_dla("styl.css", b_header, "padding", "10px"),
         css_dla("styl.css", b_footer, "padding", "10px"),
-        css_dla("styl.css", strona_get, "padding", "10px", selektor_html="button, input[type='submit']"),
+        css_dla("styl.css", strona_get, "padding", "10px", selektor_html="button, input[type='submit']", wszystkie=True),
         css("styl.css", "table", "margin", "auto"),
-        css_dla("styl.css", strona_get, "margin-left", "20px", selektor_html="button, input[type='submit']"),
+        css_jedynie("styl.css", strona_get, "margin", {"left": "20px"}, selektor_html="button, input[type='submit']", wszystkie=True),
     ),
 )
 kryterium(
@@ -237,21 +235,28 @@ kryterium(
     "R.4.9",
     "Przyciski: border none i border-radius 20px",
     wszystkie(
-        css_dla("styl.css", strona_get, "border", "none", selektor_html="button, input[type='submit']"),
-        css_dla("styl.css", strona_get, "border-radius", "20px", selektor_html="button, input[type='submit']"),
+        css_dla("styl.css", strona_get, "border", ("none", "0"), selektor_html="button, input[type='submit']", wszystkie=True),
+        css_dla("styl.css", strona_get, "border-radius", "20px", selektor_html="button, input[type='submit']", wszystkie=True),
     ),
 )
 kryterium(
     "R.4.10",
     "Przycisk :hover: tło białe, kolor czcionki Maroon",
     wszystkie(
-        css_dla("styl.css", strona_get, "background-color", "white", selektor_html="button, input[type='submit']", pseudoklasa="hover"),
-        css_dla("styl.css", strona_get, "color", "Maroon", selektor_html="button, input[type='submit']", pseudoklasa="hover"),
+        css_dla("styl.css", strona_get, "background-color", "white", selektor_html="button, input[type='submit']", pseudoklasa="hover", wszystkie=True),
+        css_dla("styl.css", strona_get, "color", "Maroon", selektor_html="button, input[type='submit']", pseudoklasa="hover", wszystkie=True),
     ),
 )
 
 # R.5 Skrypt połączenia z bazą
 strona_dodaj = wyslij_formularz("index.php", "2", indeks_form=1)
+
+
+def _tabela_personelu(sekcja, status):
+    """Tabela ma mieć wiersz nagłówka i dokładnie te osoby, które w bazie mają podany status."""
+    osoby = sql_wiersze(f"SELECT id, imie, nazwisko FROM personel WHERE status = '{status}'")
+    return html_wiersze_tabeli(sekcja, [("Id", "Imię", "Nazwisko"), *osoby], kolejnosc=False, tylko_te=True)
+
 
 kryterium(
     "R.5.1",
@@ -270,10 +275,10 @@ kryterium(
 )
 kryterium(
     "R.5.3",
-    "Skrypt 1 filtruje personel wg wybranej opcji (domyślnie policjant: 11 wierszy; po POST ratownik)",
+    "Skrypt 1 filtruje personel wg wybranej opcji (domyślnie 11 policjantów; po POST 7 ratowników)",
     wszystkie(
         html_tabela(b_lewa, wierszy=12, kolumn=3, wymagaj_th=True, wymagaj_td=True),
-        html_tabela(b_lewa_rat, min_wierszy=2, kolumn=3, wymagaj_th=True, wymagaj_td=True),
+        _tabela_personelu(b_lewa_rat, "ratownik"),
     ),
 )
 kryterium(
@@ -286,18 +291,17 @@ kryterium(
 )
 kryterium(
     "R.5.5",
-    "Skrypt 1 wypełnia tabelę wszystkimi zwróconymi wierszami",
-    wszystkie(
-        html_tabela(b_lewa, wierszy=12, kolumn=3, wymagaj_td=True),
-        html_tekst(b_lewa, "table td", "Nowak"),
-    ),
+    "Skrypt 1 wypełnia tabelę wszystkimi zwróconymi wierszami (id, imię, nazwisko we właściwych kolumnach)",
+    _tabela_personelu(b_lewa, "policjant"),
 )
 kryterium(
     "R.5.6",
     "Skrypt 2 wyświetla w <ol> osoby spoza rejestru (2 Nowak, 3 Nosowska, 4 Mizera)",
-    wszystkie(
-        html_element(b_prawa, "ol li", dokladnie=3),
-        html_tekst(b_prawa, "ol li", ["Nowak", "Nosowska", "Mizera"]),
+    html_wartosci(
+        b_prawa,
+        "ol li",
+        [re.compile(rf"^{osoba}$", re.I) for osoba in (r"2\W+Nowak", r"3\W+Nosowska", r"4\W+Mizera")],
+        kolejnosc=False,
     ),
 )
 kryterium(
