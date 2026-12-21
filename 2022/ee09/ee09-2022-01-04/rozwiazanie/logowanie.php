@@ -77,7 +77,7 @@
         <a href="regulamin.html">Przeczytaj regulamin forum</a>
     </nav>
     <footer>
-        <p>Stronę wykonał: Szymon Maniak</p>
+        Stronę wykonał: Szymon Maniak
     </footer>
 </body>
 </html>
