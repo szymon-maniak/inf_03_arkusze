@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-01-09", baza="paznokcie")
+start("inf03-2026-01-09", baza="paznokcie", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy paznokcie udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -72,6 +72,12 @@ b_sekcja2 = blok(strona, selektor="main > section", indeks=1)
 b_sekcja3 = blok(strona, selektor="main > section", indeks=2)
 b_footer = blok(strona, selektor="footer")
 
+# Obrazy może generować PHP (są wtedy w odpowiedzi serwera) albo JS (są dopiero po uruchomieniu strony)
+strona_wzory = strona
+if not html_element(strona, "section img.wzory")[0]:
+    strona_wzory = uruchom_js(strona)
+b_wzory = blok(strona_wzory, selektor="main > section", indeks=2)
+
 b_btn1 = blok(strona, selektor="nav button", indeks=0)
 b_btn2 = blok(strona, selektor="nav button", indeks=1)
 b_btn3 = blok(strona, selektor="nav button", indeks=2)
@@ -116,7 +122,7 @@ kryterium(
             html_tekst(b_sekcja2, "h2", "Kształt"),
             html_tekst(b_sekcja3, "h2", "Wzór"),
         ),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Autor strony:"),
     ),
 )
 kryterium(
@@ -133,18 +139,20 @@ kryterium(
 kryterium(
     "R.2.7",
     "W bloku nawigacyjnym 3 przyciski: 'Kolor', 'Kształt', 'Wzór'",
-    wszystkie(
-        html_element(b_nav, "button", dokladnie=3),
-        html_tekst(b_nav, "button", ["Kolor", "Kształt", "Wzór"]),
-    ),
+    html_wartosci(b_nav, "button", ["Kolor", "Kształt", "Wzór"]),
 )
 kryterium("R.2.8", "W blokach sekcji przynajmniej jedno pole edycyjne <input>", html_element(strona, "section input"))
 kryterium(
     "R.2.9",
-    "Jedna lista rozwijana <select> z 5 opcjami <option>",
-    wszystkie(html_element(strona, "select", dokladnie=1), html_element(strona, "select option", dokladnie=5)),
+    "Jedna lista rozwijana <select> z 5 opcjami: migdał, zaokrąglony, kwadratowy, balerina, zaokrąglony kwadrat",
+    wszystkie(
+        html_element(strona, "select", dokladnie=1),
+        html_wartosci(
+            strona, "select option", ["migdał", "zaokrąglony", "kwadratowy", "balerina", "zaokrąglony kwadrat"]
+        ),
+    ),
 )
-kryterium("R.2.10", "Numer zdającego w stopce formatowany znacznikiem <em>", html_element(b_footer, "em"))
+kryterium("R.2.10", "Numer zdającego w stopce formatowany znacznikiem <em>", html_podpis(b_footer, None, "Autor strony:", "em"))
 
 # R.3 Działanie witryny internetowej
 recznie("R.3.1", "Układ bloków w przeglądarce zgodny z ilustracją 4 w arkuszu")
@@ -201,7 +209,7 @@ kryterium(
 kryterium(
     "R.4.3",
     "Kolor czcionki przycisków: biały",
-    css_dla("styl.css", strona, "color", "white", selektor_html="nav button"),
+    css_dla("styl.css", strona, "color", "white", selektor_html="nav button", wszystkie=True),
 )
 kryterium(
     "R.4.4",
@@ -212,7 +220,7 @@ kryterium(
         css_dla("styl.css", b_sekcja3, "height", "250px"),
         css_dla("styl.css", b_aside, "width", "20%", akceptuj_flex_grid=True),
         css_dla("styl.css", b_main, "width", "80%", akceptuj_flex_grid=True),
-        css_dla("styl.css", strona, "width", "26%", selektor_html="nav button"),
+        css_dla("styl.css", strona, "width", "26%", selektor_html="nav button", wszystkie=True),
     ),
 )
 kryterium(
@@ -225,23 +233,23 @@ kryterium(
 )
 kryterium(
     "R.4.6",
-    "padding 10px dla sekcji, margin-left 10% dla nav i sekcji",
+    "padding 10px dla sekcji, jedynie margin-left 10% dla nav i sekcji",
     wszystkie(
         css_dla("styl.css", b_sekcja1, "padding", "10px"),
         css_dla("styl.css", b_sekcja2, "padding", "10px"),
         css_dla("styl.css", b_sekcja3, "padding", "10px"),
-        css_dla("styl.css", b_nav, "margin-left", "10%"),
-        css_dla("styl.css", b_sekcja1, "margin-left", "10%"),
-        css_dla("styl.css", b_sekcja2, "margin-left", "10%"),
-        css_dla("styl.css", b_sekcja3, "margin-left", "10%"),
+        css_jedynie("styl.css", b_nav, "margin", {"left": "10%"}),
+        css_jedynie("styl.css", b_sekcja1, "margin", {"left": "10%"}),
+        css_jedynie("styl.css", b_sekcja2, "margin", {"left": "10%"}),
+        css_jedynie("styl.css", b_sekcja3, "margin", {"left": "10%"}),
     ),
 )
 kryterium(
     "R.4.7",
     "Przyciski: border none, font-size 200%",
     wszystkie(
-        css_dla("styl.css", strona, "border", "none", selektor_html="nav button"),
-        css_dla("styl.css", strona, "font-size", "200%", selektor_html="nav button"),
+        css_dla("styl.css", strona, "border", ("none", "0"), selektor_html="nav button", wszystkie=True),
+        css_dla("styl.css", strona, "font-size", "200%", selektor_html="nav button", wszystkie=True),
     ),
 )
 kryterium(
@@ -292,21 +300,19 @@ kryterium(
             kod_php(plik_strony, r"\b(for|while)\s*\("),
             js_zawiera(plik_strony, r"\b(for|while)\s*\(", regex=True),
         ),
-        html_element(b_sekcja3, "img", dokladnie=10)
-        if plik_strony.endswith(".php")
-        else js_zawiera(plik_strony, ".jpg"),
+        html_wartosci(b_wzory, "img", [f"{nr}.jpg" for nr in range(1, 11)], atrybut="src"),
     ),
 )
 kryterium(
     "R.5.3",
-    "Każdy generowany obraz ma klasę 'wzory' oraz atrybut title",
+    "Każdy generowany obraz ma klasę 'wzory' oraz atrybut title z nazwą (numerem) pliku",
     wszystkie(
-        html_element(b_sekcja3, "img.wzory", dokladnie=10),
-        html_atrybut(b_sekcja3, "img.wzory[src='1.jpg']", "title"),
-        html_atrybut(b_sekcja3, "img.wzory[src='10.jpg']", "title"),
-    )
-    if plik_strony.endswith(".php")
-    else wszystkie(js_zawiera(plik_strony, "wzory"), js_zawiera(plik_strony, "title")),
+        html_element(b_wzory, "img.wzory", dokladnie=10),
+        *(
+            html_znacznik(b_wzory, "img.wzory", {"src": f"{nr}.jpg", "title": re.compile(rf"(?<!\d){nr}(\.jpg)?$", re.I)})
+            for nr in range(1, 11)
+        ),
+    ),
 )
 kryterium(
     "R.5.4",
