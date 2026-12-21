@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-01-02", baza="bazar")
+start("inf03-2026-01-02", baza="bazar", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy bazar udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -57,6 +57,7 @@ kryterium(
 
 strona_get = pobierz_php("index.php")
 strona_post = wyslij_formularz("index.php", ["1", "4"])
+strona_post2 = wyslij_formularz("index.php", ["11", "3"])
 
 b_header = blok(strona_get, selektor="header")
 b_nav = blok(strona_get, selektor="nav")
@@ -64,6 +65,7 @@ b_aside = blok(strona_get, selektor="main aside")
 b_section = blok(strona_get, selektor="main section")
 b_footer = blok(strona_get, selektor="footer")
 b_section_post = blok(strona_post, selektor="main section")
+b_section_post2 = blok(strona_post2, selektor="main section")
 
 # R.2 Zawartość witryny internetowej
 kryterium(
@@ -106,11 +108,11 @@ kryterium(
 )
 kryterium(
     "R.2.6",
-    "h1 'Zdrowy bazarek' w header, <p> w section, <p> z numerem zdającego w stopce",
+    "h1 'Zdrowy bazarek' w header, <p> 'Wybierz owoc...' w section, <p> z numerem zdającego w stopce",
     wszystkie(
         html_tekst(b_header, "h1", "Zdrowy bazarek"),
-        html_element(b_section, "p"),
-        html_element(b_footer, "p"),
+        html_tekst(b_section, "p", "Wybierz owoc lub warzywo i podaj jego wagę"),
+        html_podpis(b_footer, "p", "Stronę opracował:"),
     ),
 )
 kryterium(
@@ -253,8 +255,8 @@ kryterium(
     "R.5.3",
     "Skrypt wysyła zmodyfikowane zapytanie 3 lub zapytanie 4",
     ktorykolwiek(
-        kod_php("index.php", r"WHERE\s+id\s*="),
-        kod_php("index.php", r"INSERT\s+INTO\s+`?zamowienie`?"),
+        kod_php("index.php", r"WHERE\s+[`\w.]*id`?\s*=[\s'\".{(]*[$?:]"),
+        kod_php("index.php", r"INSERT\s+INTO\s+`?zamowienie`?[^;]*VALUES[^;]*[$?:]"),
     ),
 )
 kryterium(
@@ -276,7 +278,15 @@ kryterium(
     ),
 )
 kryterium("R.5.6", "Skrypt 3 stosuje tablicę $_POST", kod_php("index.php", r"\$_POST"))
-kryterium("R.5.7", "Skrypt 3 oblicza iloczyn ceny i liczby kilogramów", kod_php("index.php", r"\*"))
+kryterium(
+    "R.5.7",
+    "Skrypt 3 oblicza iloczyn ceny i liczby kilogramów (5.00 * 4 = 20, 4.20 * 3 = 12.6)",
+    wszystkie(
+        kod_php("index.php", r"\$[\w\[\]'\">-]+\s*\)?\s*\*|\*\s*[('\"{.\s]*\$"),
+        html_tekst(b_section_post, None, re.compile(r"(?<![\d.,])20([.,]0+)?(?![\d.,])")),
+        html_tekst(b_section_post2, None, re.compile(r"(?<![\d.,])12[.,]60?(?!\d)")),
+    ),
+)
 kryterium(
     "R.5.8",
     "Skrypt 3 wyświetla '<rodzaj> <nazwa> wartość: <wartość> zł' (dla id=1, 4 kg -> 20 zł)",
