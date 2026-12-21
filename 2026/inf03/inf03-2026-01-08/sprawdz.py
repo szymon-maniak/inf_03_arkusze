@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-01-08", baza="korona")
+start("inf03-2026-01-08", baza="korona", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy korona udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -105,7 +105,7 @@ kryterium(
     wszystkie(
         html_tekst(b_nagl2, "h1", "Korona Gór Polskich"),
         html_tekst(b_stopka1, "h3", "Kontakt"),
-        html_element(b_stopka2, "h3"),
+        html_podpis(b_stopka2, "h3", "Wykonane przez:"),
     ),
 )
 kryterium(
@@ -256,15 +256,15 @@ kryterium(
 kryterium(
     "R.5.2",
     "Skrypt 1 wysyła zapytanie 1 lub skrypt 2 wysyła zapytanie 2",
-    kod_php("index.php", r"FROM\s+`?szczyty`?"),
+    ktorykolwiek(
+        kod_php("index.php", r"SELECT\b[^;]*\bFROM\s+`?szczyty`?\s+ORDER\s+BY\s+[`\w.]*wysokosc`?\s+DESC"),
+        kod_php("index.php", r"SELECT\b[^;]*\bplik\b[^;]*\bFROM\s+`?szczyty`?\s+LIMIT\s+(0\s*,\s*)?10\b"),
+    ),
 )
 kryterium(
     "R.5.3",
     "Skrypt 1 wyświetla wszystkie 28 nazw szczytów w <span> (od Rysów do Łysicy)",
-    wszystkie(
-        html_element(b_main, "span", dokladnie=28),
-        html_tekst(b_main, "span", ["Rysy", "Babia Góra", "Śnieżka", "Łysica"]),
-    ),
+    html_wartosci(b_main, "span", [r[0] for r in sql_wiersze("SELECT nazwa FROM szczyty ORDER BY wysokosc DESC")]),
 )
 kryterium(
     "R.5.4",
@@ -286,37 +286,61 @@ kryterium(
 )
 kryterium(
     "R.5.6",
-    "Skrypt 2 wyświetla obrazy z nazwami plików i alt z nazwami szczytów",
+    "Skrypt 2 wyświetla 10 obrazów z nazwami plików i alt z nazwami szczytów",
     wszystkie(
-        html_atrybut(b_section, "img[src='rysy.jpg']", "alt", "Rysy", tolerancyjnie=True),
-        html_atrybut(b_section, "img[src='gora.jpg']", "alt", "Czupel", tolerancyjnie=True),
+        *(
+            html_znacznik(b_section, "img", {"src": plik, "alt": nazwa})
+            for plik, nazwa in sql_wiersze("SELECT plik, nazwa FROM szczyty LIMIT 10")
+        )
     ),
 )
+
+
+def _dane_szczytu(podstrona, id_szczytu):
+    """Zwraca wyniki sprawdzenia (obraz i opis, nagłówki) szczytu na podstronie z danymi z bazy."""
+    dane = sql_wiersze(
+        "SELECT plik, nazwa, wysokosc, pasmo, opis FROM szczyty JOIN opis ON szczyty.id = szczyty_id "
+        f"WHERE szczyty.id = {id_szczytu}"
+    )
+    if not dane:
+        brak = (False, f"w bazie brak szczytu o id {id_szczytu}")
+        return brak, brak
+    plik, nazwa, wysokosc, pasmo, opis = dane[0]
+    return (
+        wszystkie(
+            html_znacznik(podstrona, "main img", {"src": plik, "alt": "szczyt"}),
+            html_tekst(podstrona, "main p", opis),
+        ),
+        wszystkie(
+            html_tekst(podstrona, "main h2", nazwa),
+            html_tekst(podstrona, "main h3", f"wysokość: {wysokosc} metrów n.p.m."),
+            html_tekst(podstrona, "main h3", f"pasmo górskie: {pasmo}"),
+        ),
+    )
+
+
+rysy_obraz_opis, rysy_naglowki = _dane_szczytu(strona_rysy, 1)
+babia_obraz_opis, babia_naglowki = _dane_szczytu(strona_babia, 9)
+
 kryterium(
     "R.5.7",
     "Skrypt 3 w szczyty.php wysyła zmodyfikowane zapytanie 3 dla $_GET['id']",
     wszystkie(
         kod_php("szczyty.php", r"\$_GET"),
-        kod_php("szczyty.php", r"opis"),
+        kod_php("szczyty.php", r"SELECT\b[^;]*\bopis\b[^;]*\bWHERE\b[^;]*[$?:]"),
+        html_tekst(strona_rysy, "main", "Rysy"),
+        html_tekst(strona_babia, "main", "Babia Góra"),
     ),
 )
 kryterium(
     "R.5.8",
-    "Na szczyty.php wyświetlony obraz szczytu z alt='szczyt' oraz jego opis",
-    wszystkie(
-        html_atrybut(strona_rysy, "main img[src='rysy.jpg']", "alt", "szczyt", tolerancyjnie=True),
-        html_tekst(strona_rysy, "main", "Tatry"),
-    ),
+    "Na szczyty.php wyświetlony obraz szczytu z alt='szczyt' oraz paragraf z jego opisem",
+    wszystkie(rysy_obraz_opis, babia_obraz_opis),
 )
 kryterium(
     "R.5.9",
     "Na szczyty.php nazwa szczytu w <h2> oraz <h3>: 'wysokość: ... metrów n.p.m.' i 'pasmo górskie: ...'",
-    wszystkie(
-        html_tekst(strona_rysy, "main h2", "Rysy"),
-        html_tekst(strona_rysy, "main h3", "wysokość: 2499 metrów n.p.m."),
-        html_tekst(strona_rysy, "main h3", "pasmo górskie: Tatry"),
-        html_tekst(strona_babia, "main h2", "Babia Góra"),
-    ),
+    wszystkie(rysy_naglowki, babia_naglowki),
 )
 recznie("R.5.10", "Zastosowana zmienna oraz nazwy wszystkich zmiennych znaczące (PL lub EN)")
 
