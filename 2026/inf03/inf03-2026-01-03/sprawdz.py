@@ -3,22 +3,46 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
+import sprawdzarka
 
-start("inf03-2026-01-03")
+start("inf03-2026-01-03", bez_komentarzy=True)
+
+
+def _parametry_gif(nazwa):
+    """Zwraca (czasy wszystkich klatek, liczba powtórzeń: 0 = bez końca, None = brak pętli)."""
+    try:
+        im = Image.open(sprawdzarka._sciezka_rozwiazania(nazwa))
+        czasy = []
+        for i in range(getattr(im, "n_frames", 1)):
+            im.seek(i)
+            czasy.append(im.info.get("duration"))
+        return czasy, im.info.get("loop")
+    except OSError:
+        return [], None
+
+
+czasy_klatek, petla_gif = _parametry_gif("kolo.gif")
 
 # R.1 Animacja
 kryterium("R.1.1", "Animacja kolo.gif ma wymiary 200x200 px (format GIF)", obraz("kolo.gif", 200, 200, format="GIF"))
 recznie("R.1.2", "W animacji kolo.gif użyty przynajmniej jeden kwadrat z klatki.jpg")
 kryterium(
     "R.1.3",
-    "Animacja kolo.gif składa się z 5 klatek odtwarzanych w pętli",
-    obraz("kolo.gif", klatki=5, format="GIF"),
+    "Animacja kolo.gif składa się z 5 klatek odtwarzanych w nieskończonej pętli",
+    wszystkie(
+        obraz("kolo.gif", klatki=5, format="GIF"),
+        (petla_gif == 0, "kolo.gif: po ostatniej klatce animacja nie zaczyna się od nowa (brak nieskończonej pętli)"),
+    ),
 )
 kryterium(
     "R.1.4",
-    "Opóźnienie między klatkami w kolo.gif wynosi 1000 ms (zrzut parametry.jpg sprawdzić ręcznie)",
-    obraz("kolo.gif", czas_klatki=1000, czas_tolerancja=50, format="GIF"),
+    "Opóźnienie między wszystkimi klatkami w kolo.gif wynosi 1000 ms",
+    (
+        bool(czasy_klatek) and all(c is not None and abs(c - 1000) <= 50 for c in czasy_klatek),
+        f"kolo.gif: czasy klatek to {czasy_klatek} ms, oczekiwano 1000 ms",
+    ),
 )
+recznie("R.1.4", "Opóźnienie udokumentowane w pliku parametry.jpg (cały ekran z paskiem zadań)")
 
 # Bloki stron
 b_header = blok("index.html", selektor="header")
@@ -70,7 +94,7 @@ kryterium(
 )
 kryterium(
     "R.2.4",
-    "Nagłówki h2 'Pola figur płaskich', h3 'MENU' i 'Pole prostokąta / pole trójkąta', <p> w stopce",
+    "Nagłówki h2 'Pola figur płaskich', h3 'MENU' i 'Pole prostokąta / pole trójkąta', <p> 'Autor:' z numerem zdającego w stopce",
     wszystkie(
         ktorykolwiek(
             html_tekst("index.html", "header h2", "Pola figur płaskich"),
@@ -81,7 +105,7 @@ kryterium(
             html_tekst("kolo.html", "nav h3", "MENU"),
         ),
         html_tekst("index.html", "h3", "Pole prostokąta / pole trójkąta"),
-        ktorykolwiek(html_element("index.html", "footer p"), html_element("kolo.html", "footer p")),
+        ktorykolwiek(html_podpis("index.html", "footer p", "Autor:"), html_podpis("kolo.html", "footer p", "Autor:")),
     ),
 )
 kryterium(
@@ -122,10 +146,10 @@ kryterium(
 )
 kryterium(
     "R.2.9",
-    "Na kolo.html paragraf 'Pole koła: P = Π * r2'",
+    "Na kolo.html paragraf 'Pole koła: P = Π * r²' (znak Π, potęga w indeksie górnym)",
     ktorykolwiek(
-        html_tekst("kolo.html", "p", "Pole koła: P = Π * r2"),
-        html_tekst("kolo.html", "p", "Pole koła: P = π * r2"),
+        html_tekst("kolo.html", "p:has(sup)", re.compile(r"Pole ko[łl]a:? ?P ?= ?[Ππ∏] ?\* ?r ?2", re.I)),
+        html_tekst("kolo.html", "p", re.compile(r"Pole ko[łl]a:? ?P ?= ?[Ππ∏] ?\* ?r ?²", re.I)),
     ),
 )
 
@@ -169,14 +193,19 @@ kryterium(
         js_funkcja("index.html"),
     ),
 )
-kryterium(
-    "R.3.6",
-    "Do grafik 1m.bmp i 2m.bmp przypisana jest klasa (atrybut class)",
-    wszystkie(
-        html_atrybut("index.html", "img[src='1m.bmp']", "class"),
-        html_atrybut("index.html", "img[src='2m.bmp']", "class"),
-    ),
-)
+
+
+def _wspolna_klasa():
+    if b_section.tag is None:
+        return False, "brak bloku sekcji"
+    klasy = [
+        {k for img in b_section.tag.select(f"img[src$='{plik}']") for k in img.get("class", [])}
+        for plik in ("1m.bmp", "2m.bmp")
+    ]
+    return bool(klasy[0] & klasy[1]), f"grafiki 1m.bmp i 2m.bmp nie mają tej samej klasy ({klasy[0]} i {klasy[1]})"
+
+
+kryterium("R.3.6", "Do grafik 1m.bmp i 2m.bmp przypisana jest ta sama klasa (atrybut class)", _wspolna_klasa())
 kryterium(
     "R.3.7",
     "Przynajmniej jedna etykieta <label for=...> powiązana z polem edycyjnym",
@@ -235,8 +264,7 @@ kryterium(
     wszystkie(
         css_dla("styl.css", b_header, "padding", "5px"),
         css_dla("styl.css", b_footer, "padding", "5px"),
-        css_dla("styl.css", "index.html", "margin", "10px", selektor_html="input"),
-        css_dla("styl.css", "index.html", "margin", "10px", selektor_html="button"),
+        css_dla("styl.css", "index.html", "margin", "10px", selektor_html="aside input, aside button", wszystkie=True),
     ),
 )
 kryterium(
