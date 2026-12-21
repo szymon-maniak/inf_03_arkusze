@@ -281,9 +281,9 @@ def _styl_a():
         "margin": css(CSS, "a", "margin", "10px")[0],
         "font-size": css(CSS, "a", "font-size", "150%")[0],
         "line-height": css(CSS, "a", "line-height", "100px")[0],
-        "border-width": css(CSS, "a", "border-width", "1px")[0],
-        "border-style": css(CSS, "a", "border-style", "solid")[0],
-        "border-color": css(CSS, "a", "border-color", _KOLOR_A)[0],
+        "border-width": ktorykolwiek(css(CSS, "a", "border", "1px"), css(CSS, "a", "border-width", "1px"))[0],
+        "border-style": ktorykolwiek(css(CSS, "a", "border", "solid"), css(CSS, "a", "border-style", "solid"))[0],
+        "border-color": ktorykolwiek(css(CSS, "a", "border", _KOLOR_A), css(CSS, "a", "border-color", _KOLOR_A))[0],
     }
     ile = sum(cechy.values())
     if ile < 4:
