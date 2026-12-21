@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-01-12", baza="studiotatuazu")
+start("inf03-2026-01-12", baza="studiotatuazu", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy studiotatuazu udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -106,7 +106,7 @@ kryterium(
         html_tekst(b_nagl2, "h1", "Studio Tatuażu"),
         html_tekst(b_section, "h2", "Galeria"),
         html_tekst(b_aside, "h3", "Dodaj wzór"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Autor strony:"),
     ),
 )
 kryterium(
@@ -284,11 +284,37 @@ kryterium(
     js_zawiera("index.html", r"(lastIndexOf|split|replace|files\[0\]\.name)", regex=True),
 )
 recznie("R.5.4", "Komunikat: 'Wzór: <nazwaPliku>, kolor <kolor> w cenie <cena> zł'")
-kryterium(
-    "R.5.5",
-    "Skrypt tworzy element img z src i alt (createElement('img') lub <img)",
-    js_zawiera("index.html", r"(createElement\s*\(\s*['\"]img['\"]\s*\)|<img)", regex=True),
+
+# Dodanie wzoru w przeglądarce: plik rozeta.png, kolor Zielony, cena 70 (jak na ilustracji 5)
+strona_po_dodaniu = uruchom_js(
+    "index.html",
+    [
+        ("js", "const pliki = new DataTransfer(); pliki.items.add(new File([''], 'rozeta.png', {type: 'image/png'}));"
+               " document.querySelector('aside input[type=file]').files = pliki.files;"),
+        ("wybierz", "aside select", "Zielony"),
+        ("wpisz", "aside input[type=number]", 70),
+        ("klik", "aside button, aside input[type=button], aside input[type=submit]"),
+    ],
 )
+
+
+def _nowy_obraz():
+    """Obraz dodany skryptem ma mieć src i alt z nazwą wybranego pliku (ze ścieżką lub bez)."""
+    if strona_po_dodaniu.blad:
+        return False, strona_po_dodaniu.blad
+    ile_przed = len(blok("index.html", selektor="body").tag.find_all("img"))
+    if len(strona_po_dodaniu.soup.find_all("img")) > ile_przed:
+        nazwa = re.compile(r"(^|[\\/])rozeta\.png$", re.I)
+        return html_znacznik(strona_po_dodaniu, "img", {"src": nazwa, "alt": nazwa})
+    # Obraz nie trafił na stronę (to ocenia R.5.6) - wtedy sprawdzany jest sam kod
+    return wszystkie(
+        js_zawiera("index.html", r"createElement\s*\(\s*['\"]img['\"]\s*\)|new\s+Image\s*\(|<img", regex=True),
+        js_zawiera("index.html", r"\.src\s*=|setAttribute\s*\(\s*['\"]src['\"]|<img[^>]*\ssrc=", regex=True),
+        js_zawiera("index.html", r"\.alt\s*=|setAttribute\s*\(\s*['\"]alt['\"]|<img[^>]*\salt=", regex=True),
+    )
+
+
+kryterium("R.5.5", "Skrypt tworzy element img z src i alt takimi jak nazwa pliku", _nowy_obraz())
 recznie("R.5.6", "Utworzony element img jest wyświetlany w bloku sekcji (Galeria)")
 recznie("R.5.7", "Utworzony element img ma przypisaną klasę 'miniatury' (sprawdzić w inspektorze)")
 recznie("R.5.8", "Zastosowana zmienna/funkcja oraz znaczące nazewnictwo (PL lub EN)")
