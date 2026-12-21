@@ -72,7 +72,7 @@
         <img src="promocja.png" alt="promocja">
     </section>
     <footer>
-        <h4>Autor strony: Szymon Maniak 5TI</h4>
+        <h4>Autor strony: Szymon Maniak</h4>
     </footer>
 </body>
 </html>

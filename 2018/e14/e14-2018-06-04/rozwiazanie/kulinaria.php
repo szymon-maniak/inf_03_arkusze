@@ -44,7 +44,7 @@
 		?>
 	</div>
 	<div id="stopka">
-		Stronę internetową opracował: <i>Szymon Maniak 5TI</i>
+		Stronę internetową opracował: <i>Szymon Maniak</i>
 	</div>
 </body>
 </html>

@@ -98,7 +98,7 @@
         ?>
     </section>
     <footer>
-        Autorem aplikacji jest: Szymon Maniak 5TI
+        Autorem aplikacji jest: Szymon Maniak
         <ul>
             <li>skontaktuj się</li>
             <li>poznaj naszą firmę</li>

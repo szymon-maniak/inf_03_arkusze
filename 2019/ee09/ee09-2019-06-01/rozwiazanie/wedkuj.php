@@ -36,7 +36,7 @@
         <a href="kwerendy.txt">Pobierz kwerendy</a>
     </section>
     <footer>
-        <p>Stronę wykonał: Szymon Maniak 5TI</p>
+        <p>Stronę wykonał: Szymon Maniak</p>
     </footer>
 </body>
 </html>

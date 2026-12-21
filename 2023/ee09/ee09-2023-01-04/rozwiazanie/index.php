@@ -43,7 +43,7 @@
             <img src="obraz.jpg" alt="pracownicy firmy">
         </section>
         <section id="srodkowy">
-            <p>Autorem wizytownika jest: Szymon Maniak 5TI</p>
+            <p>Autorem wizytownika jest: Szymon Maniak</p>
             <a href="http://agencjareklamowa543.pl/" target="_blank">Zobacz nasze realizacje</a>
         </section>
         <section id="prawy">

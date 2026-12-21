@@ -66,7 +66,7 @@
         <strong>Zobacz wszystkie nasze zdjęcia</strong>
     </aside>
     <footer>
-        <h5>Stronę wykonał: Szymon Maniak 5TI</h5>
+        <h5>Stronę wykonał: Szymon Maniak</h5>
     </footer>
 </body>
 </html>

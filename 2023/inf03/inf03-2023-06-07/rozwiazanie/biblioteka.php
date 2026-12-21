@@ -68,7 +68,7 @@
         </ol>
     </section>
     <footer>
-        <p>Projekt witryny: Szymon Maniak 5TI</p>   
+        <p>Projekt witryny: Szymon Maniak</p>   
     </footer>
 </body>
 </html>

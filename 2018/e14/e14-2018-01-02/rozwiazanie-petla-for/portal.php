@@ -61,7 +61,7 @@
         </table>
     </section>
     <footer>
-        Portal ogłoszenia drobne opracował: Szymon Maniak 5TI
+        Portal ogłoszenia drobne opracował: Szymon Maniak
     </footer>
 </body>
 </html>

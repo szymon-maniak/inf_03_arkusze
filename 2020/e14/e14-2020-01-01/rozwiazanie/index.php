@@ -63,7 +63,7 @@
             <p>zadzwoń: 601 602 603</p>
         </section>
         <section id="czwarty">
-            <p>Stronę wykonał: Szymon Maniak 5TI</p>
+            <p>Stronę wykonał: Szymon Maniak</p>
         </section>
     </footer>
 </body>

@@ -76,7 +76,7 @@
             ?>        
     </section>
     <footer>
-        <p>Autor: Szymon Maniak 5TI</p>
+        <p>Autor: Szymon Maniak</p>
     </footer>
 </body>
 </html>

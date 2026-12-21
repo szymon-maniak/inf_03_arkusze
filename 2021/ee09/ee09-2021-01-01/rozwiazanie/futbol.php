@@ -76,7 +76,7 @@
     </section>
     <section id="prawy">
         <img src="zad1.png" alt="piłkarz">
-        <p>Autor: Szymon Maniak 5TI</p>
+        <p>Autor: Szymon Maniak</p>
     </section>
 </body>
 </html>

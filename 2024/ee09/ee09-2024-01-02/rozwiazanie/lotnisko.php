@@ -65,7 +65,7 @@
             ?>
         </section>
         <section id="stopka2">
-            Autor: Szymon Maniak 5TI
+            Autor: Szymon Maniak
         </section>
     </footer>
 </body>

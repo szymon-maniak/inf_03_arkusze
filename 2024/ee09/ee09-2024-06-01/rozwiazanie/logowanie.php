@@ -74,7 +74,7 @@
         </section>
     </main>
     <footer>
-        Stronę wykonał: Szymon Maniak 5TI
+        Stronę wykonał: Szymon Maniak
     </footer>
 </body>
 </html>

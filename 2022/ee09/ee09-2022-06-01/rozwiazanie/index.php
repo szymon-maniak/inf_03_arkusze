@@ -81,7 +81,7 @@
         </ol>
     </section>
     <footer>
-        Autor: Szymon Maniak 5TI
+        Autor: Szymon Maniak
         <a href="http://mojestrony.pl/" target="_blank">Zobacz nasze realizacje</a>
     </footer>
 </body>

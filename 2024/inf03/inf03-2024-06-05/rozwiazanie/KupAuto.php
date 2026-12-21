@@ -105,7 +105,7 @@
         </section>
     </main>
     <footer>
-        <p>Stronę wykonał: Szymon Maniak 5TI</p>
+        <p>Stronę wykonał: Szymon Maniak</p>
         <p><a href="http://firmy.pl/komis">Znajdź nas także</a></p>
     </footer>
 </body>

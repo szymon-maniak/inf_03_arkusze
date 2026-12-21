@@ -62,7 +62,7 @@
             <p>telefon: 111222333</p>
         </section>
         <section id="stopka4">
-            <h3>Autor: Szymon Maniak 5TI</h3>
+            <h3>Autor: Szymon Maniak</h3>
         </section>
     </footer>
 </body>

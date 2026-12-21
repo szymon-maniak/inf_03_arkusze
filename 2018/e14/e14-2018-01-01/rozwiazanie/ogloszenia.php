@@ -65,7 +65,7 @@
         ?>
     </section>
     <footer>
-        Portal ogłoszeniowy opracował: Szymon Maniak 5TI
+        Portal ogłoszeniowy opracował: Szymon Maniak
     </footer>
 </body>
 </html>

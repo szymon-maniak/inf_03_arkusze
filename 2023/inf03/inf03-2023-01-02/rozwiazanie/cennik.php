@@ -45,7 +45,7 @@
         <img src="3.jpg" alt="pokoje">
     </section>
     <footer>
-        <p>Stronę opracował: Szymon Maniak 5TI</p>
+        <p>Stronę opracował: Szymon Maniak</p>
     </footer>
 </body>
 </html>

@@ -70,7 +70,7 @@
         ?>
     </section>
     <footer>
-        <p>Projekt strony: Szymon Maniak 5TI</p>
+        <p>Projekt strony: Szymon Maniak</p>
     </footer>
 </body>
 </html>

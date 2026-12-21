@@ -61,7 +61,7 @@
         <p><a href="http://galeria.pl/" target="_blank">Tu znajdziesz zdjęcia z naszych wycieczek</a></p>
     </section>
     <footer>
-        Stronę przygotował: Szymon Maniak 5TI
+        Stronę przygotował: Szymon Maniak
     </footer>
 </body>
 </html>

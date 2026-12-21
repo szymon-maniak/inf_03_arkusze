@@ -47,7 +47,7 @@
     </section>
     <footer>
         <section id="stopka1">
-            Stronę wykonał: Szymon Maniak 5TI
+            Stronę wykonał: Szymon Maniak
         </section>
         <section id="stopka2">
             <a href="mailto:ja@portal.pl">napisz do mnie</a>

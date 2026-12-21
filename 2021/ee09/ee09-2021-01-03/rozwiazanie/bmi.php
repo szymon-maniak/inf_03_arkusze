@@ -85,7 +85,7 @@
         <img src="rys1.png" alt="ćwiczenia">
     </section>
     <footer>
-        Autor: Szymon Maniak 5TI
+        Autor: Szymon Maniak
         <a href="kwerendy.txt">Zobacz kwerendy</a>
     </footer>
 </body>

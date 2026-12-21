@@ -97,7 +97,7 @@
             }
             mysqli_close($polaczenie)
         ?>
-        Stronę wykonał: <a href="mailto:ja@poczta.com">Szymon Maniak 5TI</a>
+        Stronę wykonał: <a href="mailto:ja@poczta.com">Szymon Maniak</a>
     </footer>
 </body>
 </html>

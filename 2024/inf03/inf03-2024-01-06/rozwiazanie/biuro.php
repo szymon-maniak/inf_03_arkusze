@@ -75,7 +75,7 @@
         </ol>
     </section>
     <footer>
-        <p>Stronę wykonał: Szymon Maniak 5TI</p>
+        <p>Stronę wykonał: Szymon Maniak</p>
     </footer>
 </body>
 </html>
