@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-06-07", baza="grytowarzyskie")
+start("inf03-2026-06-07", baza="grytowarzyskie", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy gryTowarzyskie udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -12,14 +12,17 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa i potrzebne dla gier dla więcej niż 4 graczy (2 rekordy: Państwa - miasta, Kalambury)",
-    zapytanie(
-        1,
-        wierszy=2,
-        kolumn=2,
-        warunek_wierszy=lambda w: (
-            {r[0] for r in w} == {"Państwa - miasta", "Kalambury"},
-            f"nazwy: {[r[0] for r in w]}, oczekiwano Państwa - miasta, Kalambury",
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=2,
+            kolumn=2,
+            warunek_wierszy=lambda w: (
+                {r[0] for r in w} == {"Państwa - miasta", "Kalambury"},
+                f"nazwy: {[r[0] for r in w]}, oczekiwano Państwa - miasta, Kalambury",
+            ),
         ),
+        zapytanie_jak_wzor(1, "SELECT nazwa, potrzebne FROM grytowarzyskie WHERE liczbaGraczy > 4"),
     ),
 )
 kryterium(
@@ -36,14 +39,22 @@ kryterium(
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwy gier o najdłuższym czasie rozgrywki (kwerenda zagnieżdżona; 2 rekordy)",
-    zapytanie(
-        3,
-        wierszy=2,
-        kolumn=1,
-        sql_zawiera=r"\(\s*SELECT\s+MAX",
-        warunek_wierszy=lambda w: (
-            {r[0] for r in w} == {"Państwa - miasta", "Kalambury"},
-            f"nazwy: {[r[0] for r in w]}",
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=2,
+            kolumn=1,
+            sql_zawiera=r"\(\s*SELECT\b",
+            warunek_wierszy=lambda w: (
+                {r[0] for r in w} == {"Państwa - miasta", "Kalambury"},
+                f"nazwy: {[r[0] for r in w]}",
+            ),
+        ),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nazwa FROM grytowarzyskie WHERE czasRozgrywki = (SELECT MAX(czasRozgrywki) FROM grytowarzyskie)",
+            # inny najdłuższy czas - nie przepuszcza czasu 30 wpisanego na stałe
+            przed="UPDATE grytowarzyskie SET czasRozgrywki = 45 WHERE id IN (11, 12)",
         ),
     ),
 )
@@ -90,7 +101,7 @@ kryterium(
         html_tekst(b_header, "h1", "Zagraj w kółko i krzyżyk"),
         html_tekst(b_lewa, "h2", "Gra kółko"),
         html_tekst(b_prawa, "h2", "Gra krzyżyk"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Grę opracował:"),
     ),
 )
 kryterium(
@@ -120,15 +131,12 @@ kryterium(
 kryterium(
     "R.3.3",
     "Odnośnik 'Zagraj w statki' prowadzi do https://pl.battleship-game.org/ w nowym oknie (target=_blank)",
-    wszystkie(
-        html_link(S, href="https://pl.battleship-game.org/", tekst="Zagraj w statki"),
-        html_atrybut(S, "a[href*='battleship-game']", "target", "_blank"),
-    ),
+    html_link_zewnetrzny(S, "https://pl.battleship-game.org/", tekst="Zagraj w statki", nowa_karta=True),
 )
 kryterium(
     "R.3.4",
     "Dla obrazu lub komórki tabeli zdarzenie kliknięcia uruchamia funkcję skryptu",
-    html_zdarzenie(S, selektor="img, td", zdarzenie="onclick", plik_js="skrypt.js"),
+    html_zdarzenie(S, selektor="img, td", zdarzenie="onclick", plik_js="skrypt.js", istnieje_funkcja=True),
 )
 
 # R.4 Styl CSS witryny internetowej
@@ -169,8 +177,8 @@ kryterium(
     wszystkie(
         css_dla("styl.css", b_header, "padding", "20px"),
         css_dla("styl.css", b_footer, "padding", "20px"),
-        css_dla("styl.css", b_lewa, "padding", ["80px 0", "80px 0 80px 0", "80px 0px"]),
-        css_dla("styl.css", b_prawa, "padding", ["80px 0", "80px 0 80px 0", "80px 0px"]),
+        css_jedynie("styl.css", b_lewa, "padding", {"top": "80px", "bottom": "80px"}),
+        css_jedynie("styl.css", b_prawa, "padding", {"top": "80px", "bottom": "80px"}),
     ),
 )
 kryterium(
@@ -202,7 +210,7 @@ kryterium(
     "R.4.10",
     "Kliknięta komórka: tło SeaGreen (:active lub JavaScript)",
     ktorykolwiek(
-        css("styl.css", "td:active", "background-color", "SeaGreen"),
+        css_dla("styl.css", S, "background-color", "SeaGreen", selektor_html="td", pseudoklasa="active", wszystkie=True),
         js_zawiera("skrypt.js", r"background(Color)?\s*=\s*['\"]SeaGreen['\"]", regex=True, bez_wielkosci=True),
     ),
 )
@@ -210,38 +218,75 @@ kryterium(
 # R.5 Skrypt JavaScript
 kryterium("R.5.1", "Skrypt JavaScript istnieje, jest podpięty i zawiera instrukcje", wszystkie(js_istnieje("skrypt.js"), html_skrypt(S, "skrypt.js")))
 kryterium("R.5.2", "Zastosowana zmienna lub funkcja o znaczącej nazwie", js_funkcja("skrypt.js"))
+
+
+def _rozgrywka(*pola):
+    """Klika kolejne pola (0-8) i po każdym kliknięciu zapisuje obrazy w polach oraz widoczność bloków sekcji."""
+    zapisz = (
+        "js",
+        "(() => { const b = document.body.dataset, lista = JSON.parse(b.ruchy || '[]'); lista.push({"
+        " pola: [...document.querySelectorAll('main section td')].map(td => td.querySelector('img')?.src.split('/').pop()),"
+        " sekcje: [...document.querySelectorAll('main section')].map(s => { const c = getComputedStyle(s);"
+        " return c.visibility !== 'hidden' && c.display !== 'none' && c.opacity !== '0'; })});"
+        " b.ruchy = JSON.stringify(lista); })()",
+    )
+    s = uruchom_js(S, [krok for pole in pola for krok in (("klik", ("main section td img", pole)), zapisz)])
+    if s.blad:
+        return [], (False, s.blad)
+    return json.loads(s.soup.body["data-ruchy"]), js_bez_bledow(s)
+
+
+def _obrazy(ruchy, oczekiwane):
+    """Porównuje obraz w polu po kolejnych ruchach: [(numer ruchu, pole, obraz), ...]."""
+    for nr, pole, obraz_pola in oczekiwane:
+        jest = ruchy[nr]["pola"][pole] if nr < len(ruchy) and pole < len(ruchy[nr]["pola"]) else None
+        if jest != obraz_pola:
+            return False, f"po kliknięciu nr {nr + 1} w polu {pole + 1} jest {jest}, oczekiwano {obraz_pola}"
+    return True, ""
+
+
+def _sekcje(ruchy, oczekiwane):
+    """Porównuje widoczność bloków lewego i prawego po kolejnych ruchach: [(lewy, prawy), ...]."""
+    for nr, (lewy, prawy) in enumerate(oczekiwane):
+        widoczne = ruchy[nr]["sekcje"] if nr < len(ruchy) else []
+        if len(widoczne) != 3 or (widoczne[0], widoczne[2]) != (lewy, prawy):
+            return False, f"po ruchu nr {nr + 1} blok {'lewy' if lewy else 'prawy'} ma być widoczny, a drugi ukryty"
+    return True, ""
+
+
+ruchy, js_ok = _rozgrywka(0, 4, 8, 2)
+ruchy_zajete, js_ok_zajete = _rozgrywka(0, 0, 4, 4)
 kryterium(
     "R.5.3",
-    "Gra rozpoczyna się od kółka (wartość początkowa zmiennej)",
-    js_zawiera("skrypt.js", r"^\s*(var|let)\s+\w+\s*=\s*['\"\d\w]+\s*;", regex=True),
+    "Gra rozpoczyna się od kółka (pierwsze kliknięcie wstawia o.png)",
+    _obrazy(ruchy, [(0, 0, "o.png")]) if js_ok[0] else js_ok,
 )
 kryterium(
     "R.5.4",
-    "Uczestnicy grają naprzemiennie (warunek sprawdzający gracza i zmiana wartości na przeciwną)",
-    wszystkie(
-        js_zawiera("skrypt.js", r"if\s*\(", regex=True),
-        js_zawiera("skrypt.js", r"\b(\w+)\s*=\s*['\"\d\w!]+[^;]*;[^}]*}\s*else\s*{[^}]*\b\1\s*=|\b(\w+)\s*=\s*!\s*\2|\b(\w+)\s*=\s*\(?\s*1\s*-\s*\3|\b(\w+)\s*=\s*\4\s*==", regex=True),
-    ),
+    "Uczestnicy grają naprzemiennie: kółko, krzyżyk, kółko, krzyżyk",
+    _obrazy(ruchy, [(0, 0, "o.png"), (1, 4, "x.png"), (2, 8, "o.png"), (3, 2, "x.png")]) if js_ok[0] else js_ok,
 )
 kryterium(
     "R.5.5",
     "Ruch kółka: widoczny blok lewy, ukryty prawy; ruch krzyżyka: widoczny prawy, ukryty lewy",
-    wszystkie(
-        js_zawiera("skrypt.js", r"style\.(visibility|display|opacity)\s*=", regex=True),
-        js_zawiera("skrypt.js", r"(visible|block|flex|1)", regex=True),
-        js_zawiera("skrypt.js", r"(hidden|none|0)", regex=True),
-        js_zawiera("skrypt.js", r"getElementById\(\s*['\"](\w+)['\"]\s*\)[^;]*style[^;]*;[^}]*getElementById\(\s*['\"](?!\1)\w+['\"]\s*\)[^;]*style", regex=True),
-    ),
+    _sekcje(ruchy, [(False, True), (True, False), (False, True), (True, False)]) if js_ok[0] else js_ok,
 )
 kryterium(
     "R.5.6",
-    "Po kliknięciu pola kółko wyświetla o.png, krzyżyk - x.png",
-    wszystkie(js_zawiera("skrypt.js", "o.png"), js_zawiera("skrypt.js", "x.png"), js_zawiera("skrypt.js", r"\.src\s*=|setAttribute\(\s*['\"]src", regex=True)),
+    "Po kliknięciu pola kółko wyświetla o.png, krzyżyk - x.png, pozostałe pola bez zmian",
+    _obrazy(ruchy, [(0, 0, "o.png"), (0, 4, "nic.png"), (1, 0, "o.png"), (1, 4, "x.png"), (1, 8, "nic.png")])
+    if js_ok[0]
+    else js_ok,
 )
 kryterium(
     "R.5.7",
     "Zajęte pole (obraz kółka lub krzyżyka) nie zmienia się po ponownym kliknięciu",
-    js_zawiera("skrypt.js", r"if\s*\([^)]*nic\.png[^)]*\)|if\s*\([^)]*(o\.png|x\.png)[^)]*\)\s*(return|{\s*return)|!=\s*['\"]nic\.png['\"]|!==\s*['\"]nic\.png['\"]", regex=True),
+    wszystkie(
+        (all(r["pola"][0] in ("o.png", "x.png") for r in ruchy_zajete), "pierwsze kliknięcie nie wstawia obrazu gracza"),
+        _obrazy(ruchy_zajete, [(1, 0, ruchy_zajete[0]["pola"][0]), (3, 4, ruchy_zajete[2]["pola"][4])]),
+    )
+    if js_ok_zajete[0]
+    else js_ok_zajete,
 )
 
 kryterium("Pliki", "Plik przeglądarka.txt istnieje i nie jest pusty", przegladarka_ok())
