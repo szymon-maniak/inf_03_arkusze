@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-01-11", baza="kino")
+start("inf03-2026-01-11", baza="kino", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy kino udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -12,7 +12,14 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: 11 filmów o czasie trwania >= 100 min (id_filmu, tytul, rok_produkcji, czas_trwania)",
-    zapytanie(1, wierszy=11, kolumn=4),
+    wszystkie(
+        zapytanie(1, wierszy=11, kolumn=4, warunek_wierszy=lambda w: (
+            all(int(r[3]) >= 100 for r in w), f"czasy trwania: {sorted(int(r[3]) for r in w)}, oczekiwano co najmniej 100"
+        )),
+        zapytanie_jak_wzor(
+            1, "SELECT id_filmu, tytul, rok_produkcji, czas_trwania FROM filmy WHERE czas_trwania >= 100"
+        ),
+    ),
 )
 kryterium(
     "R.1.4",
@@ -22,12 +29,28 @@ kryterium(
 kryterium(
     "R.1.5",
     "Zapytanie 3: wszyscy aktorzy (>=10 rekordów) posortowani po nazwisku i imieniu",
-    zapytanie(3, min_wierszy=10),
+    wszystkie(
+        zapytanie(3, min_wierszy=10),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT * FROM aktorzy ORDER BY nazwisko, imie",
+            # dwie osoby o tym samym nazwisku - sprawdza sortowanie także według imienia
+            przed="INSERT INTO aktorzy (imie, nazwisko, ocena, plik_awatara) VALUES "
+                  "('Zenon', 'Pasek', 1, 'x.jpg'), ('Adam', 'Pasek', 1, 'x.jpg')",
+        ),
+    ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: 11 filmów z aktorem o id_aktora = 3 (id_filmu, tytul, rok_produkcji)",
-    zapytanie(4, wierszy=11, kolumn=3),
+    wszystkie(
+        zapytanie(4, wierszy=11, kolumn=3),
+        zapytanie_jak_wzor(
+            4,
+            "SELECT filmy.id_filmu, tytul, rok_produkcji FROM filmy "
+            "JOIN filmy_aktorzy ON filmy.id_filmu = filmy_aktorzy.id_filmu WHERE filmy_aktorzy.id_aktora = 3",
+        ),
+    ),
 )
 kryterium(
     "R.1.7",
@@ -56,6 +79,15 @@ b_footer = blok(strona, selektor="footer")
 b_aktor1 = blok(strona, zawiera_tekst="Jerzy Pasek")
 b_aktorzy = rodzic(b_aktor1, "blok wszystkich aktorów")
 b_aktor_strona = blok(strona_aktor3, zawiera_tekst="Jerzy Pasek")
+
+# Wszyscy aktorzy w kolejności zapytania 3: (id, "imię nazwisko", plik awatara)
+AKTORZY = sql_wiersze("SELECT id_aktora, CONCAT(imie, ' ', nazwisko), plik_awatara FROM aktorzy ORDER BY nazwisko, imie")
+
+
+def _plik(nazwa):
+    """Adres obrazu: sama nazwa pliku albo nazwa z folderem."""
+    return re.compile(rf"(^|/){re.escape(nazwa)}$")
+
 
 # R.2 Zawartość witryny internetowej
 kryterium(
@@ -101,11 +133,14 @@ kryterium(
         html_tekst(b_nagl2, "p", "W naszej bazie znajdują się najlepsi aktorzy"),
     ),
 )
-kryterium("R.2.6", "W stopce <p> o treści 'Autor:' z numerem zdającego", html_tekst(b_footer, "p", "Autor:"))
+kryterium("R.2.6", "W stopce <p> o treści 'Autor:' z numerem zdającego", html_podpis(b_footer, "p", "Autor:"))
 kryterium(
     "R.2.7",
-    "W header2 znacznik semantyczny <em>, w stopce <strong>",
-    wszystkie(html_element(b_nagl2, "em"), html_element(b_footer, "strong")),
+    "W header2 tekst w znaczniku semantycznym <em>, w stopce numer zdającego w <strong>",
+    wszystkie(
+        html_tekst(b_nagl2, "em", "W naszej bazie znajdują się najlepsi aktorzy"),
+        html_podpis(b_footer, "p", "Autor:", "strong"),
+    ),
 )
 kryterium("R.2.8", "W main na index.php utworzony blok wszystkich aktorów", (b_aktorzy.tag is not None, "brak bloku wszystkich aktorów"))
 kryterium(
@@ -137,10 +172,9 @@ kryterium(
 )
 kryterium(
     "R.3.5",
-    "Obrazy w blokach aktorów na index.php mają ustawione atrybuty alt i title",
+    "Obrazy w blokach aktorów na index.php mają alt i title z imieniem i nazwiskiem",
     wszystkie(
-        html_atrybut(b_aktor1, "img", "alt"),
-        html_atrybut(b_aktor1, "img", "title"),
+        *(html_znacznik(b_main, "img", {"src": _plik(p), "alt": osoba, "title": osoba}) for _, osoba, p in AKTORZY)
     ),
 )
 
@@ -233,26 +267,48 @@ kryterium(
         ),
     ),
 )
-kryterium("R.5.2", "Skrypt 1 wysyła zapytanie 3 (aktorzy posortowani po nazwisku i imieniu)", kod_php("index.php", r"FROM\s+`?aktorzy`?"))
+kryterium(
+    "R.5.2",
+    "Skrypt 1 wysyła zapytanie 3 (aktorzy posortowani po nazwisku i imieniu)",
+    wszystkie(
+        kod_php("index.php", r"(mysqli_query|->\s*(query|prepare))\s*\("),
+        kod_php(
+            "index.php",
+            r"FROM\s+`?aktorzy`?\s+ORDER\s+BY\s+[`\w.]*nazwisko`?(\s+ASC)?\s*,\s*[`\w.]*imie`?(?!\s+DESC)\b",
+        ),
+    ),
+)
 kryterium(
     "R.5.3",
-    "Skrypt 1 wyświetla obrazy oraz imiona i nazwiska wszystkich aktorów (>=10)",
+    "Skrypt 1 wyświetla obrazy oraz imiona i nazwiska wszystkich 10 aktorów (paragrafy)",
     wszystkie(
-        html_element(b_main, "img", min_ile=10),
-        html_tekst(b_main, None, ["Jerzy Pasek", "Lorenzo Di Romano"]),
+        html_wartosci(b_main, "img", [_plik(p) for _, _, p in AKTORZY], atrybut="src"),
+        html_wartosci(b_main, "p", [osoba for _, osoba, _ in AKTORZY]),
     ),
 )
 kryterium(
     "R.5.4",
     "Skrypt 2 lub 3 na aktor.php filtruje zapytanie po $_GET['id']",
-    wszystkie(kod_php("aktor.php", r"\$_GET"), kod_php("aktor.php", r"WHERE")),
+    wszystkie(
+        kod_php("aktor.php", r"\$_GET"),
+        kod_php("aktor.php", r"WHERE\b[^;]*\bid_aktora`?\s*=[\s'\".{(]*[$?:]"),
+    ),
 )
 kryterium(
     "R.5.5",
-    "Skrypt 2 wyświetla na aktor.php pojedynczy blok aktora z obrazem i danymi",
+    "Skrypt 2 wyświetla na aktor.php pojedynczy blok aktora z obrazem oraz imieniem i nazwiskiem w <h1>",
     wszystkie(
-        html_atrybut(strona_aktor3, "main img", "src", "awatar_3.jpg", zawiera=True),
-        html_tekst(strona_aktor3, "main", "Jerzy Pasek"),
+        *(
+            wszystkie(
+                html_element(podstrona, "main img", dokladnie=1),
+                html_znacznik(podstrona, "main img", {"src": _plik(p), "alt": osoba, "title": osoba}),
+                html_wartosci(podstrona, "main h1", [osoba]),
+            )
+            for podstrona, osoba, p in (
+                (strona_aktor3, "Jerzy Pasek", "awatar_3.jpg"),
+                (strona_aktor8, "Lorenzo Di Romano", "awatar_7.jpg"),
+            )
+        )
     ),
 )
 kryterium(
