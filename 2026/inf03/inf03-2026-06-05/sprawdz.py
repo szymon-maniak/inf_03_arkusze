@@ -2,46 +2,92 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2026-06-05", baza="antyki")
+start("inf03-2026-06-05", baza="antyki", bez_komentarzy=True)
+
+
+def _tylko_czerwony_fotel(nazwa):
+    """Na grafice jest tylko czerwony fotel (bez zielonych foteli z oryginału), wyśrodkowany i nieściśnięty."""
+    ok, powod = plik_istnieje(nazwa)
+    if not ok:
+        return False, powod
+    im = Image.open(sprawdzarka._stan.folder_rozwiazania / nazwa).convert("RGBA")
+    tlo = Image.new("RGBA", im.size, "white")
+    im = Image.alpha_composite(tlo, im).convert("RGB")
+    # widoczne piksele: wyraźnie ciemniejsze od białego tła
+    ramka = im.convert("L").point(lambda p: 255 if p < 225 else 0).getbbox()
+    if ramka is None:
+        return False, f"{nazwa}: grafika jest pusta"
+    piksele = [im.getpixel((x, y)) for x in range(0, im.width, 4) for y in range(0, im.height, 4)]
+    widoczne = [p for p in piksele if sum(p) < 3 * 225] or [(0, 0, 0)]
+    zielone = sum(g > r + 10 for r, g, b in widoczne) / len(widoczne)
+    czerwone = sum(r > g + 50 for r, g, b in widoczne) / len(widoczne)
+    if zielone > 0.02 or czerwone < 0.5:
+        return False, f"{nazwa}: grafika nie zawiera jedynie czerwonego fotela"
+    proporcja = (ramka[2] - ramka[0]) / (ramka[3] - ramka[1])
+    if not 0.56 <= proporcja <= 0.68:
+        return False, f"{nazwa}: fotel ma proporcje {proporcja:.2f}, w oryginale ok. 0.62 (ściśnięty lub ucięty)"
+    if abs(ramka[0] + ramka[2] - im.width) > 0.1 * im.width:
+        return False, f"{nazwa}: fotel nie jest na środku grafiki"
+    return True, ""
+
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy antyki udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
 kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQL", kwerendy_istnieja(1))
 kryterium(
     "R.1.3",
-    "Zapytanie 1: 6 pól z tabeli meble dla kategorii 1 (3 rekordy o id 1, 2, 3)",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=6,
-        warunek_wierszy=lambda w: (
-            sorted(int(r[0]) for r in w) == [1, 2, 3],
-            f"oczekiwano idMeble 1, 2, 3, otrzymano {[r[0] for r in w]}",
+    "Zapytanie 1: idMeble, nazwa, plik, styl, cena, opis z tabeli meble dla kategorii 1 (3 rekordy o id 1, 2, 3)",
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=3,
+            kolumn=6,
+            warunek_wierszy=lambda w: (
+                sorted(int(r[0]) for r in w) == [1, 2, 3],
+                f"oczekiwano idMeble 1, 2, 3, otrzymano {[r[0] for r in w]}",
+            ),
         ),
+        zapytanie_jak_wzor(1, "SELECT idMeble, nazwa, plik, styl, cena, opis FROM meble WHERE kategoria = 1"),
     ),
 )
+# Dodatkowe zakupy (także innego klienta) - w bazie z arkusza tabela zakupy jest pusta
+_ZAKUPY = "INSERT INTO zakupy (idKlienci, idMeble, sztuk) VALUES (1, 6, 1), (2, 3, 1), (1, 9, 1), (3, 3, 2)"
 kryterium(
     "R.1.4",
-    "Zapytanie 2: wstawienie do zakupy (idKlienci=1, idMeble=6, sztuk=1)",
+    "Zapytanie 2: wstawienie do zakupy (idKlienci=1, idMeble=6, sztuk=1) z automatycznym kluczem głównym",
     wszystkie(
         zapytanie(2),
-        sql_sprawdz(
-            "SELECT idKlienci, idMeble, sztuk FROM zakupy",
-            zawiera_wiersz=(1, 6, 1),
-        ),
+        sql_sprawdz("SELECT idKlienci, idMeble, sztuk FROM zakupy", wszystkie_wiersze=[(1, 6, 1)]),
+        zapytanie_jak_wzor(2, "INSERT INTO zakupy (idKlienci, idMeble, sztuk) VALUES (1, 6, 1)", przed=_ZAKUPY),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa i cena mebli kupionych przez klienta o idKlienci=1",
-    zapytanie(3, wierszy=1, kolumn=2, zawiera_wiersz=("Barokowa komoda", 4000)),
+    wszystkie(
+        zapytanie(3, wszystkie_wiersze=[("Barokowa komoda", 4000)]),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nazwa, cena FROM zakupy JOIN meble ON zakupy.idMeble = meble.idMeble WHERE idKlienci = 1",
+            przed=_ZAKUPY,
+        ),
+    ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: nazwa mebla oraz imię i nazwisko kupującego klienta",
-    zapytanie(4, wierszy=1, kolumn=3, zawiera_wiersz=("Barokowa komoda", "Anna", "Kowalska")),
+    wszystkie(
+        zapytanie(4, wszystkie_wiersze=[("Barokowa komoda", "Anna", "Kowalska")]),
+        zapytanie_jak_wzor(
+            4,
+            "SELECT nazwa, imie, nazwisko FROM zakupy JOIN meble ON zakupy.idMeble = meble.idMeble "
+            "JOIN klienci ON zakupy.idKlienci = klienci.idKlienci",
+            przed=_ZAKUPY,
+        ),
+    ),
 )
 
 # Zgodnie z uwagą z zasad: przed sprawdzaniem strony usunąć wszystkie rekordy z tabeli zakupy
@@ -56,8 +102,8 @@ b_footer = blok(strona_pusta, selektor="footer")
 # R.2 Zawartość witryny internetowej
 kryterium(
     "R.2.1",
-    "Grafika fotele/f3.png ma wymiary 524x640 px (format PNG)",
-    obraz("fotele/f3.png", 524, 640, format="PNG"),
+    "Grafika fotele/f3.png ma wymiary 524x640 px (format PNG) i zawiera jedynie czerwony fotel",
+    wszystkie(obraz("fotele/f3.png", 524, 640, format="PNG"), _tylko_czerwony_fotel("fotele/f3.png")),
 )
 kryterium(
     "R.2.2",
@@ -89,7 +135,7 @@ kryterium(
         html_tekst(b_section, "h2", ["- Sofy -", "- Fotele -", "- Komody -"]),
         html_tekst(b_aside, "h2", "Koszyk"),
         html_tekst(b_aside, "p", "Zalogowano: Anna Kowalska"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Stronę wykonał:"),
     ),
 )
 
@@ -125,7 +171,7 @@ kryterium(
     ),
 )
 kryterium("R.2.8", "W bloku bocznym jedna lista numerowana <ol>", html_element(b_aside, "ol", dokladnie=1))
-kryterium("R.2.9", "W bloku bocznym pod listą napis 'Koszt całkowity:'", html_tekst(b_aside, None, "Koszt całkowity:"))
+kryterium("R.2.9", "W bloku bocznym pod listą napis 'Koszt całkowity:'", html_tekst_po(b_aside, "ol", "Koszt całkowity:"))
 kryterium(
     "R.2.10",
     "Na stronie znajdują się znaczniki <h3> i <h4>",
@@ -180,15 +226,16 @@ kryterium(
         css_dla("styl.css", b_section, "overflow-y", "scroll"),
     ),
 )
+_przyciski = "section button, section input[type=submit]"
 kryterium(
     "R.4.6",
-    "Przycisk: margin-left 30px, padding 20px, tło LightCoral, border 2px dotted Maroon, border-radius 10px",
+    "Przycisk: jedynie margin-left 30px, padding 20px, tło LightCoral, border 2px dotted Maroon, border-radius 10px",
     wszystkie(
-        css_dla("styl.css", strona_pusta, "margin-left", "30px", selektor_html="button"),
-        css_dla("styl.css", strona_pusta, "padding", "20px", selektor_html="button"),
-        css_dla("styl.css", strona_pusta, "background-color", "LightCoral", selektor_html="button"),
-        css_dla("styl.css", strona_pusta, "border", "2px dotted Maroon", selektor_html="button"),
-        css_dla("styl.css", strona_pusta, "border-radius", "10px", selektor_html="button"),
+        css_jedynie("styl.css", strona_pusta, "margin", {"left": "30px"}, selektor_html=_przyciski, wszystkie=True),
+        css_dla("styl.css", strona_pusta, "padding", "20px", selektor_html=_przyciski, wszystkie=True),
+        css_dla("styl.css", strona_pusta, "background-color", "LightCoral", selektor_html=_przyciski, wszystkie=True),
+        css_dla("styl.css", strona_pusta, "border", "2px dotted Maroon", selektor_html=_przyciski, wszystkie=True),
+        css_dla("styl.css", strona_pusta, "border-radius", "10px", selektor_html=_przyciski, wszystkie=True),
     ),
 )
 kryterium(
@@ -265,12 +312,42 @@ kryterium(
         html_tekst(b_section, ".mebel .opis", "Piękna kanapa obita brązową skórą"),
     ),
 )
+def _kategoria(naglowek, kategoria):
+    """Sprawdza, czy pod nagłówkiem h2 są wszystkie meble danej kategorii (nazwa, styl, cena, opis) i żadne inne."""
+    if b_section.tag is None:
+        return False, "brak bloku section"
+    grupy, biezaca = {}, None
+    for el in b_section.tag.select("h2, .mebel"):
+        if el.name == "h2":
+            biezaca = grupy.setdefault(normalizuj_tekst(el.get_text()).strip("- "), [])
+        elif biezaca is not None:
+            biezaca.append(ElementRef(strona_pusta, el, f"mebel w kategorii {naglowek}"))
+    bloki = grupy.get(normalizuj_tekst(naglowek), [])
+    dane = sql_wiersze(f"SELECT nazwa, styl, cena, opis FROM meble WHERE kategoria = {kategoria}")
+    if len(bloki) != len(dane):
+        return False, f"pod nagłówkiem {naglowek} jest {len(bloki)} mebli, oczekiwano {len(dane)}"
+    return wszystkie(
+        *(
+            ktorykolwiek(
+                *(
+                    (html_tekst(b, None, [nazwa, f"styl {styl}", f"CENA: {cena} zł", opis])[0], "")
+                    for b in bloki
+                )
+            )[0]
+            or (False, f"pod nagłówkiem {naglowek} brak danych mebla {nazwa!r}")
+            for nazwa, styl, cena, opis in dane
+        )
+    )
+
+
 kryterium(
     "R.5.6",
-    "Wyświetlane wszystkie 11 rekordów tabeli meble podzielone na 3 kategorie",
+    "Wyświetlane wszystkie 11 rekordów tabeli meble podzielone na 3 kategorie (pod właściwymi nagłówkami h2)",
     wszystkie(
         html_element(b_section, ".mebel", dokladnie=11),
-        html_tekst(b_section, ".mebel", ["Brązowa sofa", "Fotel niebieski", "Barokowa komoda"]),
+        _kategoria("Sofy", 1),
+        _kategoria("Fotele", 2),
+        _kategoria("Komody", 3),
     ),
 )
 
@@ -294,10 +371,12 @@ kryterium(
 )
 kryterium(
     "R.5.8",
-    "Elementy listy w koszyku pobrane z bazy (nazwy i ceny mebli)",
-    wszystkie(
-        html_element(b_aside_po, "ol li", dokladnie=2),
-        html_tekst(b_aside_po, "ol li", ["Brązowa sofa", "1000", "Fotel niebieski", "800"]),
+    "Elementy listy w koszyku pobrane z bazy: '<nazwa>, cena: <cena>'",
+    html_wartosci(
+        b_aside_po,
+        "ol li",
+        [re.compile(r"Brązowa sofa\D+1000(?!\d)", re.I), re.compile(r"Fotel niebieski\D+800(?!\d)", re.I)],
+        kolejnosc=False,
     ),
 )
 kryterium(
@@ -309,8 +388,8 @@ kryterium(
     "R.5.10",
     "Obliczony koszt całkowity jest wyświetlony na stronie (0 przy pustym, 1800 po zakupach)",
     wszystkie(
-        html_tekst(b_aside, None, "Koszt całkowity: 0"),
-        html_tekst(b_aside_po, None, "Koszt całkowity: 1800"),
+        html_tekst(b_aside, None, re.compile(r"Koszt całkowity: ?0(?!\d)", re.I)),
+        html_tekst(b_aside_po, None, re.compile(r"Koszt całkowity: ?1800(?!\d)", re.I)),
     ),
 )
 
