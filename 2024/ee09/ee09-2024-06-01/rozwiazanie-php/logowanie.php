@@ -28,7 +28,7 @@
             if(!$polaczenie){
                 exit();
             }
-            else{
+            else if(isset($_POST['login']) && isset($_POST['haslo']) && isset($_POST['haslo_2'])){
                 if(empty($_POST['login']) || empty($_POST['haslo']) || empty($_POST['haslo_2'])){
                     echo "<p>wypełnij wszystkie pola</p>";
                     $ok = false;
