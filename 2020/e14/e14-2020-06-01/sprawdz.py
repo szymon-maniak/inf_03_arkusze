@@ -173,7 +173,7 @@ kryterium(
         _kt(lambda s: html_tekst(B[s]["baner"], "h1", "Koszty farby")),
         _kt(lambda s: html_tekst(B[s]["lewy"], "h3", "Mieszamy czy wyceniamy?")),
         html_tekst(BC["prawy"], "h3", ["podstawie powierzchni zapotrzebowania na farbę"]),
-        html_tekst(BC["prawy"], "h3", "Oblicz"),
+        html_tekst(BC["prawy"], "h3", "Obliczanie na podstawie powierzchni zapotrzebowania na farbę"),
     ),
 )
 
