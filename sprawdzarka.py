@@ -3,6 +3,7 @@
 import atexit
 import http.cookiejar
 from decimal import Decimal
+import json
 import os
 from pathlib import Path
 import re
@@ -10,14 +11,15 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from bs4 import BeautifulSoup, Doctype, Tag
-from PIL import Image, ImageChops
+from bs4 import BeautifulSoup, Doctype, NavigableString, Tag
+from PIL import Image, ImageChops, ImageStat
 import pymysql
 
 # Ustawienia połączenia z bazą MySQL / MariaDB
@@ -90,19 +92,38 @@ _KOLORY_CSS = {
 
 _POLSKIE = str.maketrans("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ", "acelnoszzACELNOSZZ")
 _STYLE_BORDER = {"none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"}
+# Początek komunikatów o skrypcie JS, którego nie dało się uruchomić (nie_ ich nie odwraca)
+_BLAD_JS = "nie uruchomiono skryptu JS"
+_BRAK_CHROME = f"{_BLAD_JS}: brak przeglądarki Chrome / Chromium"
 _TAGI_BLOKOWE = {"header", "nav", "main", "section", "article", "aside", "footer", "div"}
 
 
-class Strona:
-    """Wynik wczytania strony HTML lub odpowiedzi serwera PHP."""
+class _SqlNull:
+    def __repr__(self):
+        return "NULL"
 
-    def __init__(self, nazwa, html, kod_http=200, bledy_php=None, surowy_kod=None):
+
+# Wartość NULL w oczekiwanych wierszach zapytań (None oznacza tam „dowolna wartość”)
+SQL_NULL = _SqlNull()
+
+
+class Strona:
+    """Wynik wczytania strony HTML, odpowiedzi serwera PHP lub strony po wykonaniu skryptu JS (uruchom_js)."""
+
+    def __init__(self, nazwa, html, kod_http=200, bledy_php=None, surowy_kod=None, blad=None):
         self.nazwa = nazwa
         self.html = html
         self.kod_http = kod_http
         self.bledy_php = bledy_php or []
         self.surowy_kod = surowy_kod if surowy_kod is not None else html
         self.soup = BeautifulSoup(html, "html.parser")
+        # Pola wypełniane przez uruchom_js()
+        self.blad = blad
+        self.po_js = False
+        self.alerty = []
+        self.konsola = []
+        self.bledy_js = []
+        self.wyslano = False
 
 
 class ElementRef:
@@ -138,6 +159,12 @@ class _Stan:
         self.strony_php = 0
         self.bledy_php_stron = {}
         self.php_ok_wywolane = False
+        self.bez_komentarzy = False
+        self.pliki_sql = []
+        self.czysc_tabele = []
+        self.baza_testowa = None
+        self.kopia_po = None  # zapytania wykonane na niezmienionej kopii bazy (None = kopię trzeba utworzyć)
+        self.tabela_jak_baza = False
 
 
 _stan = _Stan()
@@ -156,6 +183,13 @@ def _posprzataj():
         _stan.php_proc = None
         _stan.php_port = None
     if _stan.conn is not None:
+        if _stan.baza_testowa:
+            try:
+                with _stan.conn.cursor() as cur:
+                    cur.execute(f"DROP DATABASE IF EXISTS `{_stan.baza_testowa}`")
+            except Exception:
+                pass
+            _stan.baza_testowa = None
         try:
             _stan.conn.close()
         except Exception:
@@ -203,7 +237,9 @@ def ktorykolwiek(*warunki):
 
 
 def nie_(warunek, powod="warunek nie powinien być spełniony"):
-    ok, _ = _wynik_norm(warunek)
+    ok, powod_w = _wynik_norm(warunek)
+    if not ok and _BLAD_JS in powod_w:
+        return False, powod_w
     return (not ok), ("" if not ok else powod)
 
 
@@ -215,6 +251,71 @@ def normalizuj_tekst(tekst, usun_cudzyslowy=True):
     if usun_cudzyslowy:
         s = re.sub(r'["\'„”«»`]', "", s)
     return re.sub(r"\s+", " ", s).strip()
+
+
+def _pasuje_tekst(aktualny, oczekiwany, dokladnie=True, wielkosc_liter=False):
+    """Porównuje tekst z oczekiwanym: str, liczba, lista wariantów, wzorzec re.compile() albo None (dowolny)."""
+    if oczekiwany is None:
+        return True
+    if isinstance(oczekiwany, (list, tuple, set)):
+        return any(_pasuje_tekst(aktualny, o, dokladnie, wielkosc_liter) for o in oczekiwany)
+    if isinstance(oczekiwany, re.Pattern):
+        return bool(oczekiwany.search(re.sub(r"\s+", " ", aktualny.replace("\xa0", " ")).strip()))
+    if wielkosc_liter:
+        def norm(s):
+            return re.sub(r"\s+", " ", str(s).replace("\xa0", " ")).strip()
+    else:
+        norm = normalizuj_tekst
+    a, o = norm(aktualny), norm(oczekiwany)
+    return a == o if dokladnie else o in a
+
+
+def _pasuje_element(el, oczekiwany, dokladnie=True, wielkosc_liter=False):
+    """Jak _pasuje_tekst, ale dla treści znacznika (ze spacjami między znacznikami wewnętrznymi lub bez nich)."""
+    return any(
+        _pasuje_tekst(el.get_text(lacznik, strip=True), oczekiwany, dokladnie, wielkosc_liter) for lacznik in (" ", "")
+    )
+
+
+def _usun_komentarze(kod, jezyk="js"):
+    """Usuwa komentarze z kodu JS lub PHP, nie ruszając napisów (np. adresów z //) i wyrażeń regularnych JS."""
+    wynik_k = []
+    i, n = 0, len(kod)
+    ostatni = ""  # ostatni znak kodu (bez białych znaków) - rozróżnia dzielenie od wyrażenia regularnego
+    while i < n:
+        ch = kod[i]
+        para = kod[i:i + 2]
+        if ch in "\"'`":
+            j = i + 1
+            while j < n and kod[j] != ch:
+                j += 2 if kod[j] == "\\" else 1
+            wynik_k.append(kod[i:j + 1])
+            i, ostatni = j + 1, ch
+            continue
+        if para == "/*":
+            koniec = kod.find("*/", i + 2)
+            i = n if koniec == -1 else koniec + 2
+            wynik_k.append(" ")
+            continue
+        if para == "//" or (jezyk == "php" and ch == "#" and para != "#["):
+            koniec = kod.find("\n", i)
+            i = n if koniec == -1 else koniec
+            continue
+        if jezyk == "js" and ch == "/" and (not ostatni or ostatni in "(,=:[!&|?{};+" or kod[:i].rstrip().endswith("return")):
+            m = re.match(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/", kod[i:])
+            if m:
+                wynik_k.append(m.group(0))
+                i, ostatni = i + m.end(), "/"
+                continue
+        wynik_k.append(ch)
+        if not ch.isspace():
+            ostatni = ch
+        i += 1
+    return "".join(wynik_k)
+
+
+def _czy_bez_komentarzy(bez_komentarzy):
+    return _stan.bez_komentarzy if bez_komentarzy is None else bez_komentarzy
 
 
 def _sciezka_rozwiazania(nazwa):
@@ -260,13 +361,18 @@ def start(
     uzytkownicy=None,
     czysc_tabele=None,
     uruchom_kwerendy=True,
+    bez_komentarzy=False,
 ):
-    """Inicjuje sprawdzanie egzaminu: znajduje folder rozwiązania, przygotowuje bazę i wykonuje kwerendy."""
+    """Inicjuje sprawdzanie egzaminu: znajduje folder rozwiązania, przygotowuje bazę i wykonuje kwerendy.
+
+    bez_komentarzy=True: kod PHP, JS i SQL jest sprawdzany bez komentarzy (zakomentowany kod się nie liczy).
+    """
     _posprzataj()
     _stan.__init__()
     _stan.egzamin = egzamin
     _stan.baza = baza
     _stan.plik_kwerend = plik_kwerend
+    _stan.bez_komentarzy = bez_komentarzy
 
     if sys.argv and sys.argv[0]:
         _stan.folder_egzaminu = Path(sys.argv[0]).resolve().parent
@@ -298,6 +404,9 @@ def kryterium(kod, opis, wynik_sprawdzenia):
     if ok:
         _stan.spelnione += 1
         print(f"{_ZIELONY}✓{_RESET} {kod:<7} {opis}")
+    elif powod and all(cz.startswith(_BRAK_CHROME) for cz in re.split(r"; | lub ", powod)):
+        # Bez przeglądarki nie wiadomo, czy skrypt działa - zostaje sprawdzenie ręczne
+        recznie(kod, f"{opis} — {_BRAK_CHROME}")
     else:
         _stan.niespelnione += 1
         szczegol = f" — {powod}" if powod else ""
@@ -505,6 +614,9 @@ def _przygotuj_baze(baza, import_sql, uzytkownicy, czysc_tabele):
         cur.execute(f"CREATE DATABASE `{baza}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
         cur.execute(f"USE `{baza}`")
 
+        if czysc_tabele:
+            _stan.czysc_tabele = [czysc_tabele] if isinstance(czysc_tabele, str) else list(czysc_tabele)
+
         # Wybór plików SQL do zaimportowania
         pliki_do_importu = []
         if import_sql is None:
@@ -525,6 +637,7 @@ def _przygotuj_baze(baza, import_sql, uzytkownicy, czysc_tabele):
                 elif (_stan.folder_rozwiazania / p_path).is_file():
                     pliki_do_importu.append(_stan.folder_rozwiazania / p_path)
 
+        _stan.pliki_sql = pliki_do_importu
         for plik_sql in pliki_do_importu:
             tresc = _czytaj_tekst(plik_sql)
             for stmt in _podziel_sql(tresc):
@@ -655,9 +768,11 @@ def wykonaj_sql(sql):
     return True
 
 
-def _porownaj_wartosc_sql(aktualna, oczekiwana):
+def _porownaj_wartosc_sql(aktualna, oczekiwana, dokladnie=False):
     if oczekiwana is None:
         return True
+    if oczekiwana is SQL_NULL:
+        return aktualna is None
     if isinstance(oczekiwana, (int, float, Decimal)):
         try:
             a = float(aktualna)
@@ -665,13 +780,33 @@ def _porownaj_wartosc_sql(aktualna, oczekiwana):
             return abs(a - o) < 1e-6
         except (TypeError, ValueError):
             return False
+    if dokladnie:
+        return aktualna is not None and str(aktualna) == str(oczekiwana)
     return normalizuj_tekst(aktualna, usun_cudzyslowy=False) == normalizuj_tekst(oczekiwana, usun_cudzyslowy=False)
 
 
-def _porownaj_wiersz_sql(wiersz, oczekiwany):
+def _porownaj_wiersz_sql(wiersz, oczekiwany, dokladnie=False):
     if len(wiersz) != len(oczekiwany):
         return False
-    return all(_porownaj_wartosc_sql(a, o) for a, o in zip(wiersz, oczekiwany))
+    return all(_porownaj_wartosc_sql(a, o, dokladnie) for a, o in zip(wiersz, oczekiwany))
+
+
+def _porownaj_wszystkie_wiersze(wiersze, oczekiwane, kolejnosc=True, dokladnie=False):
+    """Porównuje cały wynik zapytania z oczekiwanymi wierszami (w tej samej kolejności lub w dowolnej)."""
+    if len(wiersze) != len(oczekiwane):
+        return False, f"{len(wiersze)} wierszy zamiast {len(oczekiwane)}"
+    if kolejnosc:
+        for i, (r, o) in enumerate(zip(wiersze, oczekiwane), start=1):
+            if not _porownaj_wiersz_sql(r, o, dokladnie):
+                return False, f"wiersz {i} to {r}, oczekiwano {o}"
+        return True, ""
+    pozostale = list(wiersze)
+    for o in oczekiwane:
+        dopasowany = next((j for j, r in enumerate(pozostale) if _porownaj_wiersz_sql(r, o, dokladnie)), None)
+        if dopasowany is None:
+            return False, f"w wyniku brak wiersza {o}"
+        pozostale.pop(dopasowany)
+    return True, ""
 
 
 def kwerendy_istnieja(min_zapytan=1, nazwa=None):
@@ -702,8 +837,14 @@ def zapytanie(
     tylko_male=None,
     warunek_wierszy=None,
     sql_zawiera=None,
+    dokladnie=False,
 ):
-    """Sprawdza wynik zapytania o numerze `nr` z pliku z kwerendami."""
+    """Sprawdza wynik zapytania o numerze `nr` z pliku z kwerendami.
+
+    W oczekiwanych wierszach None oznacza dowolną wartość, a SQL_NULL - wartość NULL.
+    dokladnie=True: teksty muszą się zgadzać co do znaku (wielkość liter, polskie znaki).
+    Gdy na danych z arkusza także błędne zapytanie daje dobry wynik, użyj zapytanie_jak_wzor().
+    """
     if _stan.blad_bazy:
         return False, _stan.blad_bazy
     if nr not in _stan.wyniki_zapytan:
@@ -718,8 +859,9 @@ def zapytanie(
 
     if sql_zawiera is not None:
         wzorce = [sql_zawiera] if isinstance(sql_zawiera, str) else list(sql_zawiera)
+        sql_tekst = ";\n".join(_podziel_sql(w["sql"])) if _stan.bez_komentarzy else w["sql"]
         for wz in wzorce:
-            if not re.search(wz, w["sql"], re.IGNORECASE | re.DOTALL):
+            if not re.search(wz, sql_tekst, re.IGNORECASE | re.DOTALL):
                 return False, f"zapytanie {nr} nie zawiera wymaganego fragmentu {wz!r}"
 
     if wierszy is not None and len(wiersze) != wierszy:
@@ -748,35 +890,25 @@ def zapytanie(
     if wartosc is not None:
         if len(wiersze) != 1 or len(wiersze[0]) != 1:
             return False, f"zapytanie {nr} powinno zwrócić 1 wartość, zwróciło {len(wiersze)}x{len(wiersze[0]) if wiersze else 0}"
-        if not _porownaj_wartosc_sql(wiersze[0][0], wartosc):
+        if not _porownaj_wartosc_sql(wiersze[0][0], wartosc, dokladnie):
             return False, f"zapytanie {nr} zwróciło {wiersze[0][0]!r}, oczekiwano {wartosc!r}"
 
     if pierwszy_wiersz is not None:
         if not wiersze:
             return False, f"zapytanie {nr} nie zwróciło żadnego wiersza"
-        if not _porownaj_wiersz_sql(wiersze[0], pierwszy_wiersz):
+        if not _porownaj_wiersz_sql(wiersze[0], pierwszy_wiersz, dokladnie):
             return False, f"zapytanie {nr}: pierwszy wiersz to {wiersze[0]}, oczekiwano {pierwszy_wiersz}"
 
     if zawiera_wiersz is not None:
         lista_ocz = [zawiera_wiersz] if not isinstance(zawiera_wiersz, list) else zawiera_wiersz
         for ocz in lista_ocz:
-            if not any(_porownaj_wiersz_sql(row, ocz) for row in wiersze):
+            if not any(_porownaj_wiersz_sql(row, ocz, dokladnie) for row in wiersze):
                 return False, f"zapytanie {nr}: w wyniku brak wiersza {ocz}"
 
     if wszystkie_wiersze is not None:
-        if len(wiersze) != len(wszystkie_wiersze):
-            return False, f"zapytanie {nr} zwróciło {len(wiersze)} wierszy, oczekiwano {len(wszystkie_wiersze)}"
-        if kolejnosc:
-            for i, (r, o) in enumerate(zip(wiersze, wszystkie_wiersze), start=1):
-                if not _porownaj_wiersz_sql(r, o):
-                    return False, f"zapytanie {nr}: wiersz {i} to {r}, oczekiwano {o}"
-        else:
-            pozostale = list(wiersze)
-            for o in wszystkie_wiersze:
-                dopasowany = next((j for j, r in enumerate(pozostale) if _porownaj_wiersz_sql(r, o)), None)
-                if dopasowany is None:
-                    return False, f"zapytanie {nr}: w wyniku brak wiersza {o}"
-                pozostale.pop(dopasowany)
+        ok_w, powod_w = _porownaj_wszystkie_wiersze(wiersze, wszystkie_wiersze, kolejnosc, dokladnie)
+        if not ok_w:
+            return False, f"zapytanie {nr}: {powod_w}"
 
     if tylko_male is not None and tylko_male is not False:
         kol_idx = 0 if tylko_male is True else int(tylko_male)
@@ -800,8 +932,11 @@ def sql_sprawdz(
     wartosc=None,
     zawiera_wiersz=None,
     warunek_wierszy=None,
+    wszystkie_wiersze=None,
+    kolejnosc=True,
+    dokladnie=False,
 ):
-    """Wykonuje zapytanie sprawdzające na bieżącym stanie bazy danych."""
+    """Wykonuje zapytanie sprawdzające na bieżącym stanie bazy danych (oczekiwane wartości jak w zapytanie())."""
     if _stan.blad_bazy:
         return False, _stan.blad_bazy
     if _stan.conn is None:
@@ -819,17 +954,196 @@ def sql_sprawdz(
     if min_wierszy is not None and len(wiersze) < min_wierszy:
         return False, f"oczekiwano min. {min_wierszy} wierszy w bazie, znaleziono {len(wiersze)}"
     if wartosc is not None:
-        if not wiersze or not _porownaj_wartosc_sql(wiersze[0][0], wartosc):
+        if not wiersze or not _porownaj_wartosc_sql(wiersze[0][0], wartosc, dokladnie):
             akt = wiersze[0][0] if wiersze else None
             return False, f"wartość w bazie to {akt!r}, oczekiwano {wartosc!r}"
     if zawiera_wiersz is not None:
         lista_ocz = [zawiera_wiersz] if not isinstance(zawiera_wiersz, list) else zawiera_wiersz
         for ocz in lista_ocz:
-            if not any(_porownaj_wiersz_sql(r, ocz) for r in wiersze):
+            if not any(_porownaj_wiersz_sql(r, ocz, dokladnie) for r in wiersze):
                 return False, f"w bazie brak oczekiwanego wiersza {ocz}"
+    if wszystkie_wiersze is not None:
+        ok_w, powod_w = _porownaj_wszystkie_wiersze(wiersze, wszystkie_wiersze, kolejnosc, dokladnie)
+        if not ok_w:
+            return False, f"dane w bazie: {powod_w}"
     if warunek_wierszy is not None:
         return _wynik_norm(warunek_wierszy(wiersze))
     return True, ""
+
+
+def sql_wiersze(zapytanie_sql):
+    """Zwraca listę wierszy z bieżącego stanu bazy (np. do porównania danych przed i po wysłaniu formularza)."""
+    if _stan.conn is None or _stan.blad_bazy:
+        return []
+    with _stan.conn.cursor() as cur:
+        cur.execute(zapytanie_sql)
+        return list(cur.fetchall())
+
+
+# Instrukcje, które MySQL zatwierdza od razu (nie da się ich wycofać przez ROLLBACK)
+_SQL_BEZ_COFANIA = re.compile(
+    r"\s*(/\*!|(CREATE|ALTER|DROP|TRUNCATE|RENAME|GRANT|REVOKE|COMMIT|START|BEGIN|LOCK|UNLOCK|SET)\b)", re.I
+)
+
+
+def _wykonaj_na_kopii(cur, lista, etap):
+    """Wykonuje instrukcje na kopii bazy; zwraca opis błędu lub None."""
+    for stmt in lista:
+        if re.match(r"\s*(USE|CREATE\s+(DATABASE|SCHEMA))\b", stmt, re.I):
+            continue
+        # Kopia ma inną nazwę, więc usuwamy przedrostek z nazwą bazy (chyba że to także nazwa tabeli)
+        if not _stan.tabela_jak_baza:
+            b = re.escape(_stan.baza)
+            stmt = re.sub(rf"(?:`{b}`|(?<![\w.`'\"]){b})\s*\.\s*(?=[`\w])", "", stmt, flags=re.I)
+        if _SQL_BEZ_COFANIA.match(stmt):
+            _stan.kopia_po = None
+        try:
+            cur.execute(stmt)
+        except Exception as e:
+            return f"{etap}: {e}"
+    return None
+
+
+def _przygotuj_kopie(cur, po):
+    """Tworzy kopię bazy (import plików i zapytania `po`) albo używa istniejącej, jeśli nic jej nie zmieniło."""
+    nazwa = f"sprawdzarka_test_{os.getpid()}"
+    if _stan.kopia_po == tuple(po):
+        cur.execute(f"USE `{nazwa}`")
+        return None
+    cur.execute(f"SHOW TABLES FROM `{_stan.baza}`")
+    _stan.tabela_jak_baza = _stan.baza.lower() in {r[0].lower() for r in cur.fetchall()}
+    _stan.kopia_po = None
+    _stan.baza_testowa = nazwa
+    cur.execute(f"DROP DATABASE IF EXISTS `{nazwa}`")
+    cur.execute(f"CREATE DATABASE `{nazwa}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+    cur.execute(f"USE `{nazwa}`")
+    for plik in _stan.pliki_sql:
+        blad = _wykonaj_na_kopii(cur, _podziel_sql(_czytaj_tekst(plik)), f"import {Path(plik).name}")
+        if blad:
+            return blad
+    for tab in _stan.czysc_tabele:
+        cur.execute(f"DELETE FROM `{tab}`")
+    for nr in po:
+        blad = _wykonaj_na_kopii(cur, _podziel_sql(_stan.surowe_zapytania.get(nr, "")), f"zapytanie {nr}")
+        if blad:
+            return blad
+    _stan.conn.commit()
+    cur.execute("SET AUTOCOMMIT = 1")
+    _stan.kopia_po = tuple(po)
+    return None
+
+
+def _liczniki_kopii(cur):
+    """Wartości AUTO_INCREMENT tabel (ROLLBACK ich nie przywraca)."""
+    cur.execute(
+        "SELECT TABLE_NAME, AUTO_INCREMENT FROM INFORMATION_SCHEMA.TABLES "
+        "WHERE TABLE_SCHEMA = DATABASE() AND AUTO_INCREMENT IS NOT NULL"
+    )
+    return dict(cur.fetchall())
+
+
+def _wynik_na_kopii(instrukcje, po, przed, kontrola):
+    """Wykonuje instrukcje SQL na kopii bazy i wycofuje zmiany; zwraca (wiersze, liczba kolumn, {opis: dane}, blad)."""
+    with _stan.conn.cursor() as cur:
+        try:
+            blad = _przygotuj_kopie(cur, po)
+            if blad:
+                return [], 0, {}, blad
+            liczniki = _liczniki_kopii(cur)
+            cur.execute("START TRANSACTION")
+            blad = (
+                _wykonaj_na_kopii(cur, _podziel_sql(przed or ""), "dane testowe")
+                or _wykonaj_na_kopii(cur, instrukcje, "błąd SQL")
+            )
+            if blad:
+                return [], 0, {}, blad
+            jest_wynik = cur.description is not None
+            kolumn = len(cur.description) if jest_wynik else 0
+            wiersze = list(cur.fetchall()) if jest_wynik else []
+
+            dane = {}
+            if kontrola:
+                pytania = {k: k for k in ([kontrola] if isinstance(kontrola, str) else kontrola)}
+            elif not jest_wynik:
+                cur.execute("SHOW TABLES")
+                pytania = {f"tabela {r[0]}": f"SELECT * FROM `{r[0]}`" for r in cur.fetchall()}
+            else:
+                pytania = {}
+            for opis, pytanie in pytania.items():
+                try:
+                    cur.execute(pytanie)
+                except Exception as e:
+                    return [], 0, {}, f"{opis}: {e}"
+                dane[opis] = ([d[0].lower() for d in cur.description], list(cur.fetchall()))
+            return wiersze, kolumn, dane, None
+        finally:
+            cur.execute("ROLLBACK")
+            if _stan.kopia_po is not None:
+                for tab, licznik in _liczniki_kopii(cur).items():
+                    if liczniki.get(tab) != licznik:
+                        cur.execute(f"ALTER TABLE `{tab}` AUTO_INCREMENT = {int(liczniki[tab])}")
+            cur.execute("SET AUTOCOMMIT = 1")
+            cur.execute(f"USE `{_stan.baza}`")
+
+
+def zapytanie_jak_wzor(nr, wzor, przed=None, po=(), kolejnosc=None, kontrola=None):
+    """Sprawdza, czy zapytanie `nr` działa tak samo jak zapytanie wzorcowe - na kopii bazy z niezmienionymi danymi.
+
+    wzor      - poprawne zapytanie (lub lista dopuszczalnych wariantów),
+    przed     - SQL zmieniający dane przed testem, tak żeby zły warunek lub relacja dały inny wynik niż wzór,
+    po        - numery zapytań z pliku, które trzeba wykonać wcześniej (np. tworzących tabelę),
+    kolejnosc - czy kolejność wierszy ma znaczenie (domyślnie: gdy wzór ma ORDER BY),
+    kontrola  - zapytanie(a) porównujące stan bazy po INSERT / UPDATE / DELETE / ALTER / CREATE
+                (domyślnie porównywana jest zawartość wszystkich tabel i widoków).
+    """
+    if _stan.blad_bazy:
+        return False, _stan.blad_bazy
+    if _stan.conn is None:
+        return False, "brak aktywnego połączenia z bazą danych"
+    if nr not in _stan.surowe_zapytania:
+        return False, f"brak zapytania {nr} w pliku {_stan.plik_kwerend}"
+
+    wiersze, kolumn, dane, blad = _wynik_na_kopii(_podziel_sql(_stan.surowe_zapytania[nr]), po, przed, kontrola)
+    if blad:
+        return False, f"zapytanie {nr}: {blad}"
+
+    powody = []
+    for w in [wzor] if isinstance(wzor, str) else wzor:
+        ocz_wiersze, ocz_kolumn, ocz_dane, blad = _wynik_na_kopii(_podziel_sql(w), po, przed, kontrola)
+        if blad:
+            return False, f"zapytanie wzorcowe dla {nr}: {blad}"
+        powod = _porownaj_z_wzorem(
+            (wiersze, kolumn, dane), (ocz_wiersze, ocz_kolumn, ocz_dane),
+            bool(re.search(r"\bORDER\s+BY\b", w, re.I)) if kolejnosc is None else kolejnosc,
+        )
+        if powod is None:
+            return True, ""
+        powody.append(powod)
+    return False, f"zapytanie {nr} działa inaczej niż wzór: {powody[0]}"
+
+
+def _porownaj_z_wzorem(wynik_zap, wynik_wzoru, kolejnosc):
+    """Zwraca None, jeśli wyniki z _wynik_na_kopii są zgodne, albo opis różnicy."""
+    def jawny_null(lista):
+        return [tuple(SQL_NULL if v is None else v for v in r) for r in lista]
+
+    wiersze, kolumn, dane = wynik_zap
+    ocz_wiersze, ocz_kolumn, ocz_dane = wynik_wzoru
+    if kolumn != ocz_kolumn:
+        return f"{kolumn} kolumn zamiast {ocz_kolumn}"
+    ok, powod = _porownaj_wszystkie_wiersze(wiersze, jawny_null(ocz_wiersze), kolejnosc, dokladnie=True)
+    if not ok:
+        return powod
+    if dane.keys() != ocz_dane.keys():
+        return f"inne tabele w bazie: {', '.join(sorted(dane.keys() ^ ocz_dane.keys()))}"
+    for opis, (ocz_nazwy, ocz_w) in ocz_dane.items():
+        nazwy, w = dane[opis]
+        if nazwy != ocz_nazwy:
+            return f"{opis}: kolumny {', '.join(nazwy)} zamiast {', '.join(ocz_nazwy)}"
+        ok, powod = _porownaj_wszystkie_wiersze(w, jawny_null(ocz_w), kolejnosc=False, dokladnie=True)
+        if not ok:
+            return f"{opis}: {powod}"
+    return None
 
 
 def sql_tabela_istnieje(tabela, kolumny=None, klucz_glowny=None, klucz_obcy=None):
@@ -907,6 +1221,30 @@ def sql_uzytkownik(nazwa, host=None):
         if not cur.fetchone():
             h_txt = f"@{host}" if host else ""
             return False, f"użytkownik {nazwa}{h_txt} nie istnieje w bazie"
+    return True, ""
+
+
+def sql_haslo(nazwa, haslo, host=None):
+    """Sprawdza hasło użytkownika MySQL, logując się nim (a nie szukając hasła w treści zapytania)."""
+    if _stan.blad_bazy:
+        return False, _stan.blad_bazy
+    if _stan.conn is None:
+        return False, "brak połączenia z bazą danych"
+    ok, powod = sql_uzytkownik(nazwa, host)
+    if not ok:
+        return False, powod
+
+    def zaloguj(h):
+        try:
+            pymysql.connect(host=DB_HOST, port=DB_PORT, user=nazwa, password=h, charset="utf8mb4").close()
+            return True
+        except pymysql.MySQLError:
+            return False
+
+    if not zaloguj(haslo):
+        return False, f"użytkownik {nazwa} nie może się zalogować hasłem {haslo!r}"
+    if zaloguj(haslo + "_zle"):
+        return False, f"użytkownik {nazwa} loguje się dowolnym hasłem"
     return True, ""
 
 
@@ -1156,20 +1494,26 @@ def php_ok(strona_lub_plik):
     return True, ""
 
 
-def _wyciagnij_kod_php(plik):
+def _wyciagnij_kod_php(plik, bez_komentarzy=None):
     if not _istnieje_dokladnie(_stan.folder_rozwiazania, plik):
         return None
     tresc = _czytaj_tekst(_sciezka_rozwiazania(plik))
     bloki = re.findall(r"<\?(?:php|=)?(.*?)(?:\?>|$)", tresc, re.S | re.I)
+    if _czy_bez_komentarzy(bez_komentarzy):
+        # osobno każdy blok, bo komentarz jednoliniowy kończy się razem z ?>
+        bloki = [_usun_komentarze(b, "php") for b in bloki]
     return "\n".join(bloki)
 
 
-def kod_php(plik, wzorzec, regex=True, bez_wielkosci=True, tylko_php=True):
-    """Sprawdza surowy kod PHP w pliku (domyślnie tylko wewnątrz znaczników <?php ... ?>)."""
+def kod_php(plik, wzorzec, regex=True, bez_wielkosci=True, tylko_php=True, bez_komentarzy=None):
+    """Sprawdza surowy kod PHP w pliku (domyślnie tylko wewnątrz znaczników <?php ... ?>).
+
+    bez_komentarzy=True pomija zakomentowany kod (domyślnie: ustawienie ze start()).
+    """
     ok, powod = plik_istnieje(plik)
     if not ok:
         return False, powod
-    tresc = _wyciagnij_kod_php(plik) if tylko_php else _czytaj_tekst(_sciezka_rozwiazania(plik))
+    tresc = _wyciagnij_kod_php(plik, bez_komentarzy) if tylko_php else _czytaj_tekst(_sciezka_rozwiazania(plik))
     if tylko_php and not tresc.strip():
         return False, f"w pliku {plik} brak kodu PHP (<?php ... ?>)"
     if regex:
@@ -1185,12 +1529,12 @@ def kod_php(plik, wzorzec, regex=True, bez_wielkosci=True, tylko_php=True):
     return False, f"w kodzie PHP pliku {plik} brak fragmentu {wzorzec!r}"
 
 
-def php_polaczenie(plik, baza, wymagaj_zamkniecia=False, wymagaj_localhost_root=False):
+def php_polaczenie(plik, baza, wymagaj_zamkniecia=False, wymagaj_localhost_root=False, bez_komentarzy=None):
     """Sprawdza połączenie z bazą przez MySQLi lub PDO oraz wybór wskazanej bazy."""
     ok, powod = plik_istnieje(plik)
     if not ok:
         return False, powod
-    kod = _wyciagnij_kod_php(plik)
+    kod = _wyciagnij_kod_php(plik, bez_komentarzy)
     if not kod.strip():
         return False, f"w pliku {plik} brak kodu PHP"
 
@@ -1209,19 +1553,19 @@ def php_polaczenie(plik, baza, wymagaj_zamkniecia=False, wymagaj_localhost_root=
             return False, f"w kodzie PHP pliku {plik} brak użytkownika root"
 
     if wymagaj_zamkniecia:
-        ok_z, pow_z = php_zamkniecie(plik)
+        ok_z, pow_z = php_zamkniecie(plik, bez_komentarzy)
         if not ok_z:
             return False, pow_z
 
     return True, ""
 
 
-def php_zamkniecie(plik):
+def php_zamkniecie(plik, bez_komentarzy=None):
     """Sprawdza czy w kodzie PHP zastosowano zamknięcie połączenia z bazą."""
     ok, powod = plik_istnieje(plik)
     if not ok:
         return False, powod
-    kod = _wyciagnij_kod_php(plik)
+    kod = _wyciagnij_kod_php(plik, bez_komentarzy)
     if re.search(r"mysqli_close\s*\(|->\s*close\s*\(|\$\w+\s*=\s*null\s*;", kod, re.I):
         return True, ""
     return False, f"w kodzie PHP pliku {plik} brak zamknięcia połączenia z bazą"
@@ -1247,9 +1591,9 @@ def php_zmienna(plik):
 def _wczytaj_strone(cel, uzyj_php=True):
     """Zwraca obiekt Strona dla nazwy pliku, obiektu Strona lub ElementRef."""
     if isinstance(cel, Strona):
-        return cel, None
+        return cel, cel.blad
     if isinstance(cel, ElementRef):
-        return cel.strona, None
+        return cel.strona, cel.strona.blad if cel.strona is not None else None
     if not isinstance(cel, str):
         return None, f"nieprawidłowy cel HTML: {cel!r}"
 
@@ -1277,6 +1621,8 @@ def _wczytaj_strone(cel, uzyj_php=True):
 def _korzen_dom(cel):
     """Zwraca (obiekt_Strona, obiekt_BeautifulSoup_lub_Tag, blad)."""
     if isinstance(cel, ElementRef):
+        if cel.strona is not None and cel.strona.blad:
+            return None, None, cel.strona.blad
         if cel.tag is None:
             return cel.strona, None, f"nie znaleziono bloku: {cel.opis}"
         return cel.strona, cel.tag, None
@@ -1290,7 +1636,7 @@ def blok(cel, selektor=None, zawiera_selektor=None, zawiera_tekst=None, indeks=0
     """Znajduje blok (element sekcji/div) na stronie, niezależnie od nazwy id/klasy."""
     s, blad = _wczytaj_strone(cel)
     if blad:
-        return ElementRef(None, None, blad)
+        return ElementRef(s, None, blad)
 
     opis_cz = []
     if selektor:
@@ -1502,8 +1848,19 @@ def html_element(cel, selektor, min_ile=None, max_ile=None, dokladnie=None):
     return True, ""
 
 
-def html_tekst(cel, selektor, tekst, dokladnie=False):
-    """Sprawdza czy (przynajmniej jeden) element pasujący do selektora zawiera podany tekst."""
+def _opis_tagu(tag):
+    """Krótki opis znacznika do komunikatów, np. <button id="oblicz"> 'Oblicz'."""
+    atr = "".join(f' {a}="{" ".join(v) if isinstance(v, list) else v}"' for a, v in tag.attrs.items() if a in ("id", "class", "src", "type"))
+    tekst = re.sub(r"\s+", " ", tag.get_text(" ", strip=True))
+    return f"<{tag.name}{atr}>" + (f" {tekst[:30]!r}" if tekst else "")
+
+
+def html_tekst(cel, selektor, tekst, dokladnie=False, wszystkie=False, wielkosc_liter=False):
+    """Sprawdza czy (przynajmniej jeden) element pasujący do selektora zawiera podany tekst.
+
+    dokladnie=True: tekst ma być całą treścią elementu; wszystkie=True: ma go zawierać KAŻDY pasujący element;
+    wielkosc_liter=True: porównanie rozróżnia wielkość liter i polskie znaki. Tekst może być też wzorcem re.compile().
+    """
     s, korzen, blad = _korzen_dom(cel)
     if blad:
         return False, blad
@@ -1511,27 +1868,180 @@ def html_tekst(cel, selektor, tekst, dokladnie=False):
     if not elementy:
         return False, f"{s.nazwa}: brak elementu {selektor!r}"
 
-    teksty = [tekst] if isinstance(tekst, str) else list(tekst)
+    teksty = [tekst] if isinstance(tekst, (str, re.Pattern)) else list(tekst)
     for ocz in teksty:
-        ocz_norm = normalizuj_tekst(ocz)
-        pasuje = False
-        for el in elementy:
-            akt_sp = normalizuj_tekst(el.get_text(" ", strip=True))
-            akt_bez = normalizuj_tekst(el.get_text("", strip=True))
-            if dokladnie:
-                if akt_sp == ocz_norm or akt_bez == ocz_norm:
-                    pasuje = True
-                    break
-            else:
-                if ocz_norm in akt_sp or ocz_norm in akt_bez:
-                    pasuje = True
-                    break
-        if not pasuje:
-            return False, f"{s.nazwa}: w {selektor or 'bloku'} brak tekstu {ocz!r}"
+        bez_tekstu = [el for el in elementy if not _pasuje_element(el, ocz, dokladnie, wielkosc_liter)]
+        opis = ocz.pattern if isinstance(ocz, re.Pattern) else ocz
+        if wszystkie and bez_tekstu:
+            return False, f"{s.nazwa}: w elemencie {_opis_tagu(bez_tekstu[0])} brak tekstu {opis!r}"
+        if len(bez_tekstu) == len(elementy):
+            return False, f"{s.nazwa}: w {selektor or 'bloku'} brak tekstu {opis!r}"
     return True, ""
 
 
-def html_atrybut(cel, selektor, atrybut, wartosc=None, zawiera=False, tolerancyjnie=False):
+def html_tekst_po(cel, selektor, tekst, wielkosc_liter=False):
+    """Sprawdza czy tekst znajduje się na stronie (lub w bloku) ZA elementem, np. wynik skryptu pod przyciskiem."""
+    s, korzen, blad = _korzen_dom(cel)
+    if blad:
+        return False, blad
+    element = korzen.select_one(selektor)
+    if element is None:
+        return False, f"{s.nazwa}: brak elementu {selektor!r}"
+    w_bloku = {id(x) for x in korzen.descendants}
+    w_elemencie = {id(x) for x in element.descendants}
+    dalej = [
+        x for x in element.next_elements
+        if type(x) is NavigableString and id(x) in w_bloku and id(x) not in w_elemencie
+        and x.parent.name not in ("script", "style")
+    ]
+    if any(_pasuje_tekst(lacznik.join(dalej), tekst, False, wielkosc_liter) for lacznik in ("", " ")):
+        return True, ""
+    return False, f"{s.nazwa}: za elementem {selektor!r} brak tekstu {tekst!r}"
+
+
+def _wartosc_atrybutu(el, atrybut):
+    """Wartość atrybutu jako tekst; ścieżki (src, href, action) bez początkowego ./; None, gdy atrybutu nie ma."""
+    atrybut = atrybut.lower()
+    if atrybut not in el.attrs:
+        return None
+    w = el[atrybut]
+    w = (" ".join(w) if isinstance(w, list) else str(w)).strip()
+    return re.sub(r"^(\./)+", "", w) if atrybut in ("src", "href", "action") else w
+
+
+def html_wartosci(cel, selektor, oczekiwane, atrybut=None, dokladnie=True, tylko_te=True, kolejnosc=True, wielkosc_liter=False):
+    """Porównuje treść (lub atrybut) KOLEJNYCH elementów z listą, np. opcje <select>, elementy listy, nagłówki <th>, src obrazów.
+
+    Pozycja listy: tekst, lista wariantów, re.compile() albo None (dowolna wartość).
+    tylko_te=False: mogą być też inne elementy; kolejnosc=False: kolejność dowolna; dokladnie=False: wystarczy fragment.
+    """
+    s, korzen, blad = _korzen_dom(cel)
+    if blad:
+        return False, blad
+    elementy = korzen.select(selektor)
+    co = f"{selektor!r}" + (f" [{atrybut}]" if atrybut else "")
+    opisy = [(_wartosc_atrybutu(el, atrybut) if atrybut else re.sub(r"\s+", " ", el.get_text(" ", strip=True))) for el in elementy]
+
+    def pasuje(i, ocz):
+        if atrybut is None:
+            return _pasuje_element(elementy[i], ocz, dokladnie, wielkosc_liter)
+        return opisy[i] is not None and _pasuje_tekst(opisy[i], ocz, dokladnie, wielkosc_liter)
+
+    if tylko_te and len(elementy) != len(oczekiwane):
+        return False, f"{s.nazwa}: {co} – znaleziono {len(elementy)}, oczekiwano {len(oczekiwane)}"
+    if tylko_te and kolejnosc:
+        for i, ocz in enumerate(oczekiwane):
+            if not pasuje(i, ocz):
+                return False, f"{s.nazwa}: {co} nr {i + 1} to {opisy[i]!r}, oczekiwano {ocz!r}"
+        return True, ""
+    wolne = list(range(len(elementy)))
+    for ocz in oczekiwane:
+        i = next((i for i in wolne if pasuje(i, ocz)), None)
+        if i is None:
+            return False, f"{s.nazwa}: wśród {co} brak {ocz!r}" + (" (w tej kolejności)" if kolejnosc else "")
+        wolne = [j for j in wolne if (j > i if kolejnosc else j != i)]
+    return True, ""
+
+
+def html_znacznik(cel, selektor, atrybuty=None, tekst=None, wszystkie=False, dokladnie=True):
+    """Sprawdza czy JEDEN element ma naraz wszystkie podane atrybuty i treść (wszystkie=True: każdy pasujący element).
+
+    Np. html_znacznik(b, "img", {"src": "1.jpg", "alt": "Kot", "title": None}); None = atrybut ma tylko istnieć i nie być pusty.
+    """
+    s, korzen, blad = _korzen_dom(cel)
+    if blad:
+        return False, blad
+    elementy = korzen.select(selektor)
+    if not elementy:
+        return False, f"{s.nazwa}: brak elementu {selektor!r}"
+
+    def braki(el):
+        lista = []
+        for a, ocz in (atrybuty or {}).items():
+            akt = _wartosc_atrybutu(el, a)
+            if not akt if ocz is None else akt is None or not _pasuje_tekst(akt, ocz):
+                lista.append(f"{a}={akt!r}" + ("" if ocz is None else f" (oczekiwano {ocz!r})"))
+        if tekst is not None and not _pasuje_element(el, tekst, dokladnie):
+            lista.append(f"brak treści {tekst!r}")
+        return lista
+
+    wyniki = [(el, braki(el)) for el in elementy]
+    zle = [(el, b) for el, b in wyniki if b]
+    if not zle or (not wszystkie and len(zle) < len(wyniki)):
+        return True, ""
+    el, b = min(zle, key=lambda x: len(x[1]))
+    return False, f"{s.nazwa}: {_opis_tagu(el)} – {', '.join(b)}"
+
+
+def html_wiersze_tabeli(cel, wiersze, selektor="table", kolejnosc=True, tylko_te=False, dokladnie=True):
+    """Sprawdza treść wierszy tabeli komórka po komórce (None = dowolna treść), np. [("Lublin", "lubelskie"), ...].
+
+    Wiersze muszą wystąpić w podanej kolejności; tylko_te=True: w tabeli nie ma innych wierszy (także nagłówka).
+    """
+    s, korzen, blad = _korzen_dom(cel)
+    if blad:
+        return False, blad
+    tabele = korzen.select(selektor)
+    if not tabele:
+        return False, f"{s.nazwa}: brak tabeli ({selektor})"
+    if wiersze and isinstance(wiersze[0], str):
+        wiersze = [wiersze]
+    powody = []
+    for tab in tabele:
+        wolne = [w for w in (tr.find_all(["td", "th"], recursive=False) for tr in tab.find_all("tr")) if w]
+        if tylko_te and len(wolne) != len(wiersze):
+            powody.append(f"tabela ma {len(wolne)} wierszy, oczekiwano {len(wiersze)}")
+            continue
+        for ocz in wiersze:
+            i = next((
+                i for i, kom in enumerate(wolne)
+                if len(kom) == len(ocz) and all(_pasuje_element(k, o, dokladnie) for k, o in zip(kom, ocz))
+            ), None)
+            if i is None or (tylko_te and kolejnosc and i != 0):
+                powody.append(f"w tabeli brak wiersza {tuple(ocz)}" + (" (w tej kolejności)" if kolejnosc else ""))
+                break
+            wolne = wolne[i + 1:] if kolejnosc else wolne[:i] + wolne[i + 1:]
+        else:
+            return True, ""
+    return False, f"{s.nazwa}: {powody[0]}"
+
+
+def html_podpis(cel, selektor=None, etykieta=None, znacznik=None):
+    """Sprawdza czy po etykiecie (np. "Autor:") jest numer zdającego / imię i nazwisko, a nie pusty tekst.
+
+    znacznik (np. "i", "b, strong") - podpis, a nie etykieta, ma być w tym znaczniku.
+    """
+    s, korzen, blad = _korzen_dom(cel)
+    if blad:
+        return False, blad
+    elementy = korzen.select(selektor) if selektor else [korzen]
+    if not elementy:
+        return False, f"{s.nazwa}: brak elementu {selektor!r}"
+
+    def znaki(tekst):
+        return re.sub(r"[\W_]+", "", normalizuj_tekst(tekst))
+
+    etyk = znaki(etykieta or "")
+    powod = f"brak tekstu {etykieta!r}"
+    for el in elementy:
+        tresc = znaki(el.get_text(" ", strip=True))
+        if etyk not in tresc:
+            continue
+        podpis = tresc.split(etyk, 1)[1] if etyk else tresc
+        if len(podpis) < 3:
+            powod = "brak numeru zdającego (podpisu)"
+            continue
+        if znacznik is None:
+            return True, ""
+        w_znaczniku = [znaki(z.get_text(" ", strip=True)) for z in el.select(znacznik)]
+        if any(len(z) >= 3 and podpis.startswith(z) for z in w_znaczniku):
+            return True, ""
+        powod = f"numer zdającego (podpis) nie jest w znaczniku <{znacznik}>"
+    return False, f"{s.nazwa}: {powod}"
+
+
+def html_atrybut(cel, selektor, atrybut, wartosc=None, zawiera=False, tolerancyjnie=False, wszystkie=False):
+    """Sprawdza wartość atrybutu przynajmniej jednego (wszystkie=True: każdego) elementu pasującego do selektora."""
     s, korzen, blad = _korzen_dom(cel)
     if blad:
         return False, blad
@@ -1541,11 +2051,12 @@ def html_atrybut(cel, selektor, atrybut, wartosc=None, zawiera=False, tolerancyj
 
     atrybut_l = atrybut.lower()
     wartosci = wartosc if isinstance(wartosc, (list, tuple, set)) else [wartosc]
-    for el in elementy:
+
+    def pasuje(el):
         if atrybut_l not in el.attrs:
-            continue
+            return False
         if wartosc is None:
-            return True, ""
+            return True
         akt = el.get(atrybut_l)
         if isinstance(akt, list):
             akt = " ".join(akt)
@@ -1554,15 +2065,19 @@ def html_atrybut(cel, selektor, atrybut, wartosc=None, zawiera=False, tolerancyj
             w_str = str(w).strip()
             if tolerancyjnie or atrybut_l == "alt":
                 a_n, w_n = normalizuj_tekst(akt_str), normalizuj_tekst(w_str)
-                if (w_n in a_n) if zawiera else (a_n == w_n):
-                    return True, ""
             else:
-                if (w_str.lower() in akt_str.lower()) if zawiera else (akt_str.lower() == w_str.lower()):
-                    return True, ""
+                a_n, w_n = akt_str.lower(), w_str.lower()
+            if (w_n in a_n) if zawiera else (a_n == w_n):
+                return True
+        return False
 
+    zle = [el for el in elementy if not pasuje(el)]
+    if not zle or (not wszystkie and len(zle) < len(elementy)):
+        return True, ""
+    opis = _opis_tagu(zle[0]) if wszystkie else f"{selektor!r}"
     if wartosc is None:
-        return False, f"{s.nazwa}: element {selektor!r} nie ma atrybutu {atrybut!r}"
-    return False, f"{s.nazwa}: element {selektor!r} nie ma {atrybut}={wartosc!r}"
+        return False, f"{s.nazwa}: element {opis} nie ma atrybutu {atrybut!r}"
+    return False, f"{s.nazwa}: element {opis} nie ma {atrybut}={wartosc!r}"
 
 
 def html_kolejnosc(cel, selektory):
@@ -1733,6 +2248,41 @@ def html_link(cel, href=None, tekst=None, wzgledna=False, zawiera_img=None):
     return False, f"{s.nazwa}: brak odnośnika ({', '.join(szcz)})"
 
 
+def html_link_zewnetrzny(cel, adres, tekst=None, zawiera_img=None, nowa_karta=False):
+    """Sprawdza odnośnik do strony w internecie: adres musi mieć http:// lub https:// (bez tego nie działa).
+
+    adres (lub lista wariantów): z protokołem - musi się zgadzać; bez protokołu - pasuje http:// i https://.
+    """
+    s, korzen, blad = _korzen_dom(cel)
+    if blad:
+        return False, blad
+
+    def bez_protokolu(a):
+        return re.sub(r"^https?://", "", a.strip(), flags=re.I).rstrip("/").lower()
+
+    adresy = [adres] if isinstance(adres, str) else list(adres)
+    powod = f"brak odnośnika do {' lub '.join(adresy)}"
+    for a in korzen.find_all("a"):
+        href = (a.get("href") or "").strip()
+        zgodne = [x for x in adresy if bez_protokolu(x) == bez_protokolu(href)]
+        if not zgodne:
+            continue
+        protokol = re.match(r"https?://", href, re.I)
+        if not protokol:
+            powod = f"odnośnik {href!r} nie działa, bo nie ma http:// lub https://"
+        elif not any(not re.match(r"https?://", x, re.I) or x.lower().startswith(protokol.group(0).lower()) for x in zgodne):
+            powod = f"odnośnik ma adres {href!r}, oczekiwano {' lub '.join(zgodne)}"
+        elif tekst is not None and not _pasuje_element(a, tekst, dokladnie=False):
+            powod = f"odnośnik {href!r} nie ma tekstu {tekst!r}"
+        elif zawiera_img is not None and not any(_wartosc_atrybutu(i, "src") == zawiera_img for i in a.find_all("img")):
+            powod = f"odnośnik {href!r} nie zawiera obrazu {zawiera_img}"
+        elif nowa_karta and (a.get("target") or "").lower() != "_blank":
+            powod = f"odnośnik {href!r} nie otwiera się w nowej karcie (target=\"_blank\")"
+        else:
+            return True, ""
+    return False, f"{s.nazwa}: {powod}"
+
+
 def html_skrypt(cel, nazwa_pliku=None):
     s, blad = _wczytaj_strone(cel)
     if blad:
@@ -1753,20 +2303,8 @@ def html_skrypt(cel, nazwa_pliku=None):
     return False, f"{s.nazwa}: brak znacznika <script>"
 
 
-def html_zdarzenie(cel, selektor="button, input", zdarzenie="onclick", plik_js=None):
-    """Sprawdza zdarzenie w HTML (np. onclick) lub w skrypcie (addEventListener / .onclick)."""
-    s, korzen, blad = _korzen_dom(cel)
-    if blad:
-        return False, blad
-    zd = zdarzenie.lower()
-    zd_bez_on = zd[2:] if zd.startswith("on") else zd
-
-    for el in korzen.select(selektor):
-        for attr_name, attr_val in el.attrs.items():
-            if attr_name.lower() == zd and str(attr_val).strip():
-                return True, ""
-
-    # Sprawdzenie w skryptach (inline lub wskazany plik JS)
+def _kod_js_strony(s, plik_js=None):
+    """Zwraca kod JS strony: znaczniki <script> oraz wskazany plik (lub wszystkie podpięte pliki .js)."""
     zrodla_js = [sc.get_text() for sc in s.soup.find_all("script") if not sc.get("src")]
     if plik_js and _istnieje_dokladnie(_stan.folder_rozwiazania, plik_js):
         zrodla_js.append(_czytaj_tekst(_sciezka_rozwiazania(plik_js)))
@@ -1775,11 +2313,61 @@ def html_zdarzenie(cel, selektor="button, input", zdarzenie="onclick", plik_js=N
             src = (sc.get("src") or "").strip().lstrip("./")
             if src and _istnieje_dokladnie(_stan.folder_rozwiazania, src):
                 zrodla_js.append(_czytaj_tekst(_sciezka_rozwiazania(src)))
+    kod = "\n".join(zrodla_js)
+    return _usun_komentarze(kod) if _stan.bez_komentarzy else kod
 
-    caly_js = "\n".join(zrodla_js)
+
+def _definicja_funkcji(nazwa):
+    n = re.escape(nazwa)
+    return rf"\bfunction\s+{n}\s*\(|(?<![\w.$]){n}\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|\w+\s*=>)"
+
+
+def html_zdarzenie(cel, selektor="button, input", zdarzenie="onclick", plik_js=None, wszystkie=False, istnieje_funkcja=False):
+    """Sprawdza zdarzenie w HTML (np. onclick) lub w skrypcie (addEventListener / .onclick).
+
+    wszystkie=True: atrybut zdarzenia ma mieć KAŻDY pasujący element (chyba że zdarzenia są podpięte w skrypcie);
+    istnieje_funkcja=True: funkcje wywoływane w atrybucie muszą być zdefiniowane w skrypcie.
+    """
+    s, korzen, blad = _korzen_dom(cel)
+    if blad:
+        return False, blad
+    zd = zdarzenie.lower()
+    zd_bez_on = zd[2:] if zd.startswith("on") else zd
+    caly_js = _kod_js_strony(s, plik_js)
+
+    elementy = korzen.select(selektor)
+    z_atrybutem = [el for el in elementy if str(el.get(zd) or "").strip()]
+    if z_atrybutem and (not wszystkie or len(z_atrybutem) == len(elementy)):
+        if not istnieje_funkcja:
+            return True, ""
+        braki = []
+        for el in z_atrybutem:
+            wywolane = re.findall(r"(?<![\w.$])([A-Za-z_$][\w$]*)\s*\(", _usun_napisy_js(str(el[zd])))
+            nieznane = [f for f in wywolane if f not in _FUNKCJE_JS and not re.search(_definicja_funkcji(f), caly_js)]
+            if nieznane:
+                braki.append(nieznane[0])
+        if not braki or (not wszystkie and len(braki) < len(z_atrybutem)):
+            return True, ""
+        return False, f"{s.nazwa}: {zdarzenie} wywołuje funkcję {braki[0]}(), której nie ma w skrypcie"
+
+    # Zdarzenie podpięte w skrypcie (inline lub wskazany plik JS)
     if re.search(rf"addEventListener\s*\(\s*['\"]{re.escape(zd_bez_on)}['\"]|\.{re.escape(zd)}\s*=", caly_js, re.I):
         return True, ""
+    if z_atrybutem:
+        bez = next(el for el in elementy if el not in z_atrybutem)
+        return False, f"{s.nazwa}: brak zdarzenia {zdarzenie} dla {_opis_tagu(bez)}"
     return False, f"{s.nazwa}: brak obsługi zdarzenia {zdarzenie} dla {selektor}"
+
+
+# Wbudowane funkcje i słowa, które mogą stać przed nawiasem w atrybucie onclick="..."
+_FUNKCJE_JS = {
+    "if", "for", "while", "switch", "function", "return", "alert", "confirm", "prompt", "parseInt", "parseFloat",
+    "Number", "String", "Boolean", "isNaN", "setTimeout", "setInterval", "clearTimeout", "clearInterval", "eval",
+}
+
+
+def _usun_napisy_js(kod):
+    return re.sub(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'", "''", kod)
 
 
 # ---------------------------------------------------------------------------
@@ -1967,7 +2555,7 @@ def _parsuj_border(val):
     return grubosc, styl, kolor
 
 
-def _wartosc_css_pasuje(wlasciwosc, aktualna, oczekiwana, wszystkie_dekl=None):
+def _wartosc_css_pasuje(wlasciwosc, aktualna, oczekiwana, wszystkie_dekl=None, scisle=False):
     prop = wlasciwosc.lower().strip()
     akt = (aktualna or "").strip()
     ocz = str(oczekiwana).strip()
@@ -2014,6 +2602,8 @@ def _wartosc_css_pasuje(wlasciwosc, aktualna, oczekiwana, wszystkie_dekl=None):
             return False
         if k_o is not None and k_a != k_o:
             return False
+        if scisle and any(o is None and a is not None for o, a in ((g_o, g_a), (s_o, s_a), (k_o, k_a))):
+            return False
         return True
 
     # Padding / margin (w tym wartości wieloczłonowe, np. '0 50px' == '0px 50px')
@@ -2043,7 +2633,7 @@ def _wartosc_css_pasuje(wlasciwosc, aktualna, oczekiwana, wszystkie_dekl=None):
     return _norm_dlugosc(akt) == _norm_dlugosc(ocz)
 
 
-def _sprawdz_dekl(dekl, wlasciwosc, wartosc):
+def _sprawdz_dekl(dekl, wlasciwosc, wartosc, scisle=False):
     prop = wlasciwosc.lower().strip()
     akt = dekl.get(prop)
     if akt is None and prop.startswith("border"):
@@ -2055,11 +2645,15 @@ def _sprawdz_dekl(dekl, wlasciwosc, wartosc):
     if wartosc is None:
         return True
     wartosci = wartosc if isinstance(wartosc, (list, tuple, set)) else [wartosc]
-    return any(_wartosc_css_pasuje(prop, akt, w, dekl) for w in wartosci)
+    return any(_wartosc_css_pasuje(prop, akt, w, dekl, scisle) for w in wartosci)
 
 
-def css(plik_css, selektor, wlasciwosc, wartosc):
-    """Sprawdza właściwość CSS dla DOKŁADNEGO selektora (np. '*', 'body', 'img', 'table', 'td', '.mebel:hover')."""
+def css(plik_css, selektor, wlasciwosc, wartosc, scisle=False):
+    """Sprawdza właściwość CSS dla DOKŁADNEGO selektora (np. '*', 'body', 'img', 'table', 'td', '.mebel:hover').
+
+    scisle=True: obramowanie nie może mieć części, których nie ma w oczekiwanej wartości
+    (np. ["1px solid black", "1px solid"] nie przepuści "1px solid red").
+    """
     reguly, _, blad = _parsuj_css(plik_css)
     if blad:
         return False, blad
@@ -2074,7 +2668,7 @@ def css(plik_css, selektor, wlasciwosc, wartosc):
                 if k.lower() == s_norm.lower():
                     dekl = v
                     break
-        if dekl and _sprawdz_dekl(dekl, wlasciwosc, wartosc):
+        if dekl and _sprawdz_dekl(dekl, wlasciwosc, wartosc, scisle):
             return True, ""
 
     sel_opis = selektor if isinstance(selektor, str) else " / ".join(selektory)
@@ -2112,7 +2706,7 @@ def css_keyframes(plik_css, nazwa=None):
 
 def _selektor_pasuje_do_tagu(soup, tag, selektor_css, wymagana_pseudoklasa=None):
     """Sprawdza czy selektor CSS (opcjonalnie z pseudoklasą, np. :hover) pasuje do podanego elementu DOM."""
-    m_pseudo = re.search(r":([a-zA-Z-]+)(?:\([^)]*\))?$", selektor_css)
+    m_pseudo = re.search(r"::?([a-zA-Z-]+)(?:\([^)]*\))?$", selektor_css)
     pseudo = m_pseudo.group(1).lower() if m_pseudo else None
 
     if wymagana_pseudoklasa is not None:
@@ -2168,6 +2762,55 @@ def _specyficznosc_selektora(sel):
     return (n_id, n_klasy, n_tagi)
 
 
+def _tagi_css(cel, selektor_html):
+    """Znajduje elementy, których styl jest sprawdzany; zwraca (strona, tagi, opis, blad)."""
+    if isinstance(cel, ElementRef):
+        if cel.strona is not None and cel.strona.blad:
+            return None, [], "", cel.strona.blad
+        if cel.tag is None:
+            return None, [], "", f"nie znaleziono elementu w HTML ({cel.opis})"
+        if not selektor_html:
+            return cel.strona, [cel.tag], cel.opis, None
+        tagi = cel.tag.select(selektor_html)
+        if not tagi:
+            return None, [], "", f"{cel.strona.nazwa}: w {cel.opis} brak elementu {selektor_html!r}"
+        return cel.strona, tagi, f"{cel.opis} {selektor_html}", None
+
+    strona, blad_html = _wczytaj_strone(cel)
+    if blad_html:
+        return None, [], "", blad_html
+    if not selektor_html:
+        return None, [], "", "nie podano selektora HTML dla css_dla"
+    tagi = strona.soup.select(selektor_html)
+    if not tagi:
+        return None, [], "", f"{strona.nazwa}: brak elementu {selektor_html!r}"
+    return strona, tagi, selektor_html, None
+
+
+def _reguly_z_media(plik_css, media):
+    """Lista (selektor, deklaracje): reguły podstawowe, a po nich reguły z @media pasującego do wzorca."""
+    reguly, _, blad = _parsuj_css(plik_css)
+    if blad:
+        return [], blad
+    lista = list(reguly.items())
+    if media is not None:
+        pasujace = [r for naglowek, r in _stan.css_media.get(plik_css, []) if re.search(media, naglowek, re.I)]
+        if not pasujace:
+            return [], f"w {plik_css} brak reguły @media ({media})"
+        for r in pasujace:
+            lista.extend(r.items())
+    return lista, None
+
+
+def _deklaracje_tagu(reguly, soup, tag, pseudoklasa=None):
+    """Deklaracje dotyczące elementu, od najmniej do najbardziej specyficznych."""
+    pasujace = [
+        (_specyficznosc_selektora(sel), dekl) for sel, dekl in reguly
+        if _selektor_pasuje_do_tagu(soup, tag, sel, wymagana_pseudoklasa=pseudoklasa)
+    ]
+    return [dekl for _, dekl in sorted(pasujace, key=lambda x: x[0])]
+
+
 def css_dla(
     plik_css,
     cel,
@@ -2177,58 +2820,168 @@ def css_dla(
     pseudoklasa=None,
     akceptuj_flex_grid=False,
     zakaz_id=False,
+    wszystkie=False,
+    scisle=False,
+    media=None,
 ):
-    """Sprawdza czy dany element (blok lub selektor w HTML) otrzymuje właściwość z pliku CSS."""
-    reguly, _, blad_css = _parsuj_css(plik_css)
+    """Sprawdza czy dany element (blok lub selektor w HTML) otrzymuje właściwość z pliku CSS.
+
+    wszystkie=True: styl ma mieć KAŻDY element pasujący do selektor_html (domyślnie wystarczy jeden);
+    scisle=True: jak w css(); media="max-width": styl po uwzględnieniu reguł z pasującego @media.
+    """
+    reguly, blad_css = _reguly_z_media(plik_css, media)
     if blad_css:
         return False, blad_css
-
-    if isinstance(cel, ElementRef):
-        if cel.tag is None:
-            return False, f"nie znaleziono elementu w HTML ({cel.opis})"
-        soup = cel.strona.soup
-        if selektor_html:
-            tagi = cel.tag.select(selektor_html)
-            if not tagi:
-                return False, f"{cel.strona.nazwa}: w {cel.opis} brak elementu {selektor_html!r}"
-            opis_el = f"{cel.opis} {selektor_html}"
-        else:
-            tagi = [cel.tag]
-            opis_el = cel.opis
-    else:
-        strona, blad_html = _wczytaj_strone(cel)
-        if blad_html:
-            return False, blad_html
-        soup = strona.soup
-        if not selektor_html:
-            return False, "nie podano selektora HTML dla css_dla"
-        tagi = soup.select(selektor_html)
-        if not tagi:
-            return False, f"{strona.nazwa}: brak elementu {selektor_html!r}"
-        opis_el = selektor_html
-
-    for tag in tagi:
-        pasujace = []
-        uzyto_id = False
-        for sel, dekl in reguly.items():
-            if _selektor_pasuje_do_tagu(soup, tag, sel, wymagana_pseudoklasa=pseudoklasa):
-                if zakaz_id and "#" in sel and _sprawdz_dekl(dekl, wlasciwosc, wartosc):
-                    uzyto_id = True
-                    continue
-                pasujace.append((_specyficznosc_selektora(sel), dekl))
-        pasujace.sort(key=lambda x: x[0])
-        pasujace_dekl = {}
-        for _, dekl in pasujace:
-            pasujace_dekl.update(dekl)
-        if _sprawdz_dekl(pasujace_dekl, wlasciwosc, wartosc):
-            return True, ""
-        if akceptuj_flex_grid and wlasciwosc.lower() == "width" and _ma_szerokosc_flex_lub_grid(reguly, soup, tag, wartosc):
-            return True, ""
-        if zakaz_id and uzyto_id:
-            return False, f"w {plik_css} właściwość {wlasciwosc}: {wartosc} dla {opis_el} ustawiono przez #id (wymagana klasa)"
+    strona, tagi, opis_el, blad_html = _tagi_css(cel, selektor_html)
+    if blad_html:
+        return False, blad_html
+    soup = strona.soup
 
     pseudo_txt = f":{pseudoklasa}" if pseudoklasa else ""
+    for tag in tagi:
+        uzyto_id = False
+        dozwolone = []
+        for sel, dekl in reguly:
+            if zakaz_id and "#" in sel and _sprawdz_dekl(dekl, wlasciwosc, wartosc, scisle):
+                if _selektor_pasuje_do_tagu(soup, tag, sel, wymagana_pseudoklasa=pseudoklasa):
+                    uzyto_id = True
+                continue
+            dozwolone.append((sel, dekl))
+        pasujace_dekl = {}
+        for dekl in _deklaracje_tagu(dozwolone, soup, tag, pseudoklasa):
+            pasujace_dekl.update(dekl)
+        ma_styl = _sprawdz_dekl(pasujace_dekl, wlasciwosc, wartosc, scisle) or (
+            akceptuj_flex_grid and wlasciwosc.lower() == "width"
+            and _ma_szerokosc_flex_lub_grid(dict(reguly), soup, tag, wartosc)
+        )
+        if ma_styl:
+            if not wszystkie:
+                return True, ""
+            continue
+        if zakaz_id and uzyto_id:
+            return False, f"w {plik_css} właściwość {wlasciwosc}: {wartosc} dla {opis_el} ustawiono przez #id (wymagana klasa)"
+        if wszystkie:
+            return False, f"w {plik_css} dla {_opis_tagu(tag)}{pseudo_txt} brak {wlasciwosc}: {wartosc}"
+
+    if wszystkie:
+        return True, ""
     return False, f"w {plik_css} dla {opis_el}{pseudo_txt} brak {wlasciwosc}: {wartosc}"
+
+
+_BOKI = ("top", "right", "bottom", "left")
+
+
+def _boki_obramowania(deklaracje):
+    """Wylicza obramowanie każdego boku {bok: [grubość, styl, kolor]} z kolejnych deklaracji CSS."""
+    boki = {b: [None, None, None] for b in _BOKI}
+    for dekl in deklaracje:
+        for prop, val in dekl.items():
+            m = re.fullmatch(r"border(?:-(top|right|bottom|left))?(?:-(width|style|color))?", prop)
+            if not m:
+                continue
+            for bok in [m.group(1)] if m.group(1) else _BOKI:
+                if not m.group(2):
+                    boki[bok] = list(_parsuj_border(val))
+                    continue
+                nr = ("width", "style", "color").index(m.group(2))
+                # border-width / -style / -color może mieć osobne wartości dla boków (jak padding)
+                czesci = re.findall(r"rgba?\([^)]+\)|[^\s]+", val)
+                if not m.group(1) and 1 < len(czesci) <= 4:
+                    val_b = {"top": czesci[0], "right": czesci[1], "bottom": czesci[2 % len(czesci)],
+                             "left": czesci[3] if len(czesci) == 4 else czesci[1]}[bok]
+                else:
+                    val_b = val
+                boki[bok][nr] = (_norm_dlugosc, str.lower, _parsuj_kolor)[nr](val_b)
+    return boki
+
+
+def css_jedynie(plik_css, cel, wlasciwosc, boki, selektor_html=None, wszystkie=False, inne=("0",), media=None):
+    """Sprawdza padding / margin / border ustawiony JEDYNIE dla podanych boków (pozostałe: brak lub 0).
+
+    Np. css_jedynie("styl.css", b, "padding", {"top": "20px"}) nie przepuści "padding: 20px",
+    a css_jedynie("styl.css", b, "border", {"right": "4px solid crimson"}, "img") - pełnej ramki.
+    """
+    reguly, blad_css = _reguly_z_media(plik_css, media)
+    if blad_css:
+        return False, blad_css
+    strona, tagi, opis_el, blad_html = _tagi_css(cel, selektor_html)
+    if blad_html:
+        return False, blad_html
+
+    def sprawdz(tag):
+        deklaracje = _deklaracje_tagu(reguly, strona.soup, tag)
+        if wlasciwosc == "border":
+            ramki = _boki_obramowania(deklaracje)
+            for bok in _BOKI:
+                grubosc, styl, _ = ramki[bok]
+                jest = styl not in (None, "none", "hidden") and grubosc != "0"
+                if bok not in boki:
+                    if jest:
+                        return f"border-{bok} (ma być tylko: {', '.join(boki)})"
+                    continue
+                war = boki[bok] if isinstance(boki[bok], (list, tuple, set)) else [boki[bok]]
+                if not jest or not any(all(o is None or o == a for o, a in zip(_parsuj_border(w), ramki[bok])) for w in war):
+                    return f"brak border-{bok}: {boki[bok]}"
+            return None
+        dekl = {}
+        for d in deklaracje:
+            dekl.update(d)
+        for bok in _BOKI:
+            prop = f"{wlasciwosc}-{bok}"
+            if bok in boki:
+                if not _sprawdz_dekl(dekl, prop, boki[bok]):
+                    return f"brak {prop}: {boki[bok]}"
+            elif prop in dekl and not _sprawdz_dekl(dekl, prop, list(inne)):
+                return f"{prop}: {dekl[prop]} (ma być tylko: {', '.join(boki)})"
+        return None
+
+    powody = [(tag, sprawdz(tag)) for tag in tagi]
+    zle = [(tag, p) for tag, p in powody if p]
+    if not zle or (not wszystkie and len(zle) < len(powody)):
+        return True, ""
+    opis = _opis_tagu(zle[0][0]) if wszystkie else opis_el
+    return False, f"w {plik_css} dla {opis}: {zle[0][1]}"
+
+
+def css_tylko_dla(plik_css, cel, wlasciwosc, wartosc, selektor_html=None, poza=None, pseudoklasa=None, scisle=False):
+    """Sprawdza styl ustawiony JEDYNIE dla wskazanych elementów, np. odnośników w menu, a nie dla wszystkich <a>.
+
+    Styl mają mieć wszystkie elementy cel / selektor_html, a nie mogą go mieć pozostałe elementy `poza` na stronie
+    (selektor, domyślnie znaczniki z selektor_html) ani zwykły, nowy element tego rodzaju wstawiony do <body>.
+    """
+    ok, powod = css_dla(
+        plik_css, cel, wlasciwosc, wartosc, selektor_html, pseudoklasa=pseudoklasa, wszystkie=True, scisle=scisle
+    )
+    if not ok:
+        return False, powod
+    strona, tagi, opis_el, _ = _tagi_css(cel, selektor_html)
+    soup = strona.soup
+    if poza is None:
+        poza = ", ".join(sorted({t.name for t in tagi}))
+    reguly, _ = _reguly_z_media(plik_css, None)
+
+    def ma_styl(tag):
+        dekl = {}
+        for d in _deklaracje_tagu(reguly, soup, tag, pseudoklasa):
+            dekl.update(d)
+        return _sprawdz_dekl(dekl, wlasciwosc, wartosc, scisle)
+
+    wlasciwe = {id(t) for t in tagi}
+    for tag in soup.select(poza):
+        if id(tag) not in wlasciwe and ma_styl(tag):
+            return False, f"w {plik_css} {wlasciwosc}: {wartosc} ma też {_opis_tagu(tag)}, a ma być jedynie dla {opis_el}"
+    for sel in poza.split(","):
+        m = re.fullmatch(r"([a-z][a-z0-9]*)((?:\[[\w-]+=['\"]?[\w-]+['\"]?\])*)", sel.strip(), re.I)
+        if not m or soup.body is None:
+            continue
+        probny = soup.new_tag(m.group(1).lower(), attrs=dict(re.findall(r"\[([\w-]+)=['\"]?([\w-]+)", m.group(2))))
+        soup.body.append(probny)
+        try:
+            if ma_styl(probny):
+                return False, f"w {plik_css} {wlasciwosc}: {wartosc} dotyczy każdego <{probny.name}>, a ma być jedynie dla {opis_el}"
+        finally:
+            probny.extract()
+    return True, ""
 
 
 # ---------------------------------------------------------------------------
@@ -2246,8 +2999,13 @@ def obraz(
     klatki=None,
     czas_klatki=None,
     czas_tolerancja=0,
+    tolerancja_szer=None,
+    tolerancja_wys=None,
 ):
-    """Sprawdza właściwości pliku graficznego (wymiary, przezroczystość, skalę szarości, format, GIF)."""
+    """Sprawdza właściwości pliku graficznego (wymiary, przezroczystość, skalę szarości, format, GIF).
+
+    tolerancja_szer / tolerancja_wys: osobna tolerancja, gdy tylko jeden wymiar ma być dokładny.
+    """
     ok, powod = plik_istnieje(sciezka)
     if not ok:
         return False, powod
@@ -2267,12 +3025,14 @@ def obraz(
             return False, f"{sciezka}: format to {akt_fmt}, oczekiwano {'/'.join(sorted(dozwolone_norm))}"
 
     w, h = im.size
-    if szerokosc is not None and abs(w - szerokosc) > tolerancja:
-        tol = f" (±{tolerancja})" if tolerancja else ""
-        return False, f"{sciezka}: szerokość to {w}px, oczekiwano {szerokosc}px{tol}"
-    if wysokosc is not None and abs(h - wysokosc) > tolerancja:
-        tol = f" (±{tolerancja})" if tolerancja else ""
-        return False, f"{sciezka}: wysokość to {h}px, oczekiwano {wysokosc}px{tol}"
+    for opis, akt, ocz, osobna in (
+        ("szerokość", w, szerokosc, tolerancja_szer),
+        ("wysokość", h, wysokosc, tolerancja_wys),
+    ):
+        dop = tolerancja if osobna is None else osobna
+        if ocz is not None and abs(akt - ocz) > dop:
+            tol = f" (±{dop})" if dop else ""
+            return False, f"{sciezka}: {opis} to {akt}px, oczekiwano {ocz}px{tol}"
 
     if przezroczyste is True:
         ma_przezroczyste = False
@@ -2312,12 +3072,92 @@ def obraz(
     return True, ""
 
 
+_PRZEKSZTALCENIA = {
+    "brak": None,
+    "odbicie_poziome": Image.Transpose.FLIP_LEFT_RIGHT,
+    "odbicie_pionowe": Image.Transpose.FLIP_TOP_BOTTOM,
+    "obrot_180": Image.Transpose.ROTATE_180,
+    "obrot_lewo": Image.Transpose.ROTATE_90,
+    "obrot_prawo": Image.Transpose.ROTATE_270,
+}
+
+
+def _szary_na_bialym(im):
+    rgba = im.convert("RGBA")
+    tlo = Image.new("RGBA", rgba.size, "white")
+    return Image.alpha_composite(tlo, rgba).convert("L")
+
+
+def _roznica_obrazow(a, b):
+    """Średnia różnica jasności (0-255) dwóch szarych obrazów, po wyrównaniu ich średniej jasności."""
+    sr_a, sr_b = ImageStat.Stat(a).mean[0], ImageStat.Stat(b).mean[0]
+    przesun = b.point(lambda p: max(0, min(255, round(p + sr_a - sr_b))))
+    return ImageStat.Stat(ImageChops.difference(a, przesun)).mean[0]
+
+
+def obraz_z_oryginalu(sciezka, oryginal=None, przeksztalcenie="brak", kadr=None, maks_roznica=15):
+    """Sprawdza czy obraz powstał z oryginału z materialy/ bez zniekształcenia i z właściwym odbiciem lub obrotem.
+
+    Nie przepuszcza obrazu ściśniętego do wymiarów zamiast wykadrowanego ani odbitego w złą stronę.
+    przeksztalcenie: "brak", "odbicie_poziome" (lewo-prawo), "odbicie_pionowe" (góra-dół), "obrot_180", "obrot_lewo", "obrot_prawo";
+    kadr: (lewo, góra, prawo, dół) - fragment oryginału, z którego ma być zrobiony obraz (domyślnie cały).
+    """
+    ok, powod = plik_istnieje(sciezka)
+    if not ok:
+        return False, powod
+    plik_oryg = _stan.folder_materialow / (oryginal or sciezka)
+    try:
+        im = _szary_na_bialym(Image.open(_sciezka_rozwiazania(sciezka)))
+        wzor = _szary_na_bialym(Image.open(plik_oryg))
+    except Exception as e:
+        return False, f"nie można porównać {sciezka} z oryginałem: {e}"
+    if kadr:
+        wzor = wzor.crop(kadr)
+
+    # Porównanie na miniaturach: dłuższy bok obrazu ma 64 px
+    skala = 64 / max(im.size)
+    w, h = (max(8, round(x * skala)) for x in im.size)
+    mini = im.resize((w, h), Image.Resampling.BOX)
+
+    def roznica_kadru(o):
+        """Najlepsze dopasowanie kadru zajmującego całą szerokość lub całą wysokość oryginału."""
+        s = max(w / o.width, h / o.height)
+        duzy = o.resize((max(w, round(o.width * s)), max(h, round(o.height * s))), Image.Resampling.BOX)
+        return min(
+            _roznica_obrazow(mini, duzy.crop((x, y, x + w, y + h)))
+            for x in range(duzy.width - w + 1) for y in range(duzy.height - h + 1)
+        )
+
+    kadry, scisniete = {}, {}
+    for nazwa, metoda in _PRZEKSZTALCENIA.items():
+        o = wzor if metoda is None else wzor.transpose(metoda)
+        kadry[nazwa] = roznica_kadru(o)
+        if abs((o.width / o.height) / (im.width / im.height) - 1) > 0.03:
+            scisniete[nazwa] = _roznica_obrazow(mini, o.resize((w, h), Image.Resampling.BOX))
+    moja = kadry[przeksztalcenie]
+    if scisniete and min(scisniete.values()) < min(kadry.values()) - 0.5:
+        return False, f"{sciezka}: obraz jest ściśnięty / rozciągnięty zamiast wykadrowany"
+    lepsze = min(kadry, key=kadry.get)
+    if kadry[lepsze] < moja - 0.5:
+        return False, f"{sciezka}: przekształcenie obrazu to {lepsze!r}, oczekiwano {przeksztalcenie!r}"
+    if moja > maks_roznica:
+        return False, f"{sciezka}: obraz nie przypomina oryginału {plik_oryg.name} (różnica {moja:.0f}, dopuszczalna {maks_roznica})"
+    return True, ""
+
+
 # ---------------------------------------------------------------------------
 # JavaScript (sprawdzanie statyczne bez przeglądarki)
 # ---------------------------------------------------------------------------
 
-def _wczytaj_js(cel):
+def _wczytaj_js(cel, bez_komentarzy=None):
     """Wczytuje kod JS z pliku .js albo ze znaczników <script> w pliku HTML."""
+    kod, blad = _wczytaj_js_z_komentarzami(cel)
+    if blad is None and _czy_bez_komentarzy(bez_komentarzy):
+        kod = _usun_komentarze(kod)
+    return kod, blad
+
+
+def _wczytaj_js_z_komentarzami(cel):
     ok, powod = plik_istnieje(cel)
     if not ok:
         return None, powod
@@ -2345,8 +3185,9 @@ def js_istnieje(cel):
     return True, ""
 
 
-def js_zawiera(cel, wzorzec, regex=False, bez_wielkosci=False):
-    kod, blad = _wczytaj_js(cel)
+def js_zawiera(cel, wzorzec, regex=False, bez_wielkosci=False, bez_komentarzy=None):
+    """Szuka fragmentu w kodzie JS. Nie mówi, czy skrypt działa - wynik działania sprawdza uruchom_js()."""
+    kod, blad = _wczytaj_js(cel, bez_komentarzy)
     if blad:
         return False, blad
     if regex:
@@ -2397,3 +3238,223 @@ def js_tablica(cel, dokladnie=None, min_elementow=None):
             return True, ""
     ocz = f"dokładnie {dokladnie}" if dokladnie is not None else f"min. {min_elementow}"
     return False, f"w JS ({cel}) nie znaleziono tablicy o liczbie elementów: {ocz}"
+
+
+# ---------------------------------------------------------------------------
+# JavaScript (uruchamianie strony w Chrome bez okna)
+# ---------------------------------------------------------------------------
+
+def _znajdz_chrome():
+    for nazwa in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "msedge"):
+        sciezka = shutil.which(nazwa)
+        if sciezka:
+            return sciezka
+    kandydaci = [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    ]
+    for zmienna in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        if os.environ.get(zmienna):
+            kandydaci.append(os.path.join(os.environ[zmienna], "Google", "Chrome", "Application", "chrome.exe"))
+            kandydaci.append(os.path.join(os.environ[zmienna], "Microsoft", "Edge", "Application", "msedge.exe"))
+    return next((k for k in kandydaci if os.path.isfile(k)), None)
+
+
+# Wstawiane na początek <head>: przechwytuje komunikaty, błędy oraz opuszczenie strony
+_JS_POCZATEK = """
+window.__spr = {alerty: [], konsola: [], bledy: [], wyslano: false, blad: null};
+window.alert = t => { __spr.alerty.push(String(t)); };
+window.confirm = t => { __spr.alerty.push(String(t)); return true; };
+window.prompt = t => { __spr.alerty.push(String(t)); return __ODPOWIEDZI__.shift() ?? null; };
+for (const f of ['log', 'info', 'warn', 'error']) {
+    console[f] = (...a) => { __spr.konsola.push(a.map(String).join(' ')); };
+}
+window.addEventListener('error', e => { if (e.message) __spr.bledy.push(e.message); });
+window.addEventListener('unhandledrejection', e => { __spr.bledy.push(String(e.reason)); });
+window.addEventListener('submit', e => { if (!e.defaultPrevented) { __spr.wyslano = true; e.preventDefault(); } });
+window.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (a && !/^javascript:/i.test(a.getAttribute('href'))) e.preventDefault();
+});
+"""
+
+# Wstawiane na koniec <body>: po wczytaniu strony wykonuje kroki i zapisuje stan strony w atrybutach
+_JS_KONIEC = """
+window.addEventListener('load', () => setTimeout(async () => {
+    const spij = ms => new Promise(r => setTimeout(r, ms));
+    const norm = t => t.replace(/\\s+/g, ' ').trim().toLowerCase();
+    const znajdz = (sel, tekst) => {
+        const [css, nr] = Array.isArray(sel) ? sel : [sel, 0];
+        let lista = [...document.querySelectorAll(css)];
+        if (tekst != null) lista = lista.filter(e => norm(e.textContent || e.value || '') === norm(tekst));
+        if (!lista[nr]) throw 'brak elementu ' + css + (nr ? ' nr ' + (nr + 1) : '') + (tekst != null ? ' z tekstem ' + tekst : '');
+        return lista[nr];
+    };
+    const zdarzenia = (e, nazwy) => nazwy.forEach(n => e.dispatchEvent(
+        /^mouse/.test(n) ? new MouseEvent(n, {bubbles: !/enter|leave/.test(n)}) : new Event(n, {bubbles: true})));
+    try {
+        for (const [co, a, b] of __KROKI__) {
+            if (co === 'wpisz') { const e = znajdz(a); e.focus(); e.value = b; zdarzenia(e, ['input', 'change', 'keyup']); e.blur(); }
+            else if (co === 'wybierz') {
+                const e = znajdz(a);
+                const o = [...e.options].find(o => o.value === String(b)) || [...e.options].find(o => norm(o.text) === norm(String(b)));
+                if (!o) throw 'brak opcji ' + b;
+                e.selectedIndex = o.index; zdarzenia(e, ['input', 'change']);
+            }
+            else if (co === 'zaznacz') { const e = znajdz(a); if (!e.checked) e.click(); }
+            else if (co === 'odznacz') { const e = znajdz(a); if (e.checked) e.click(); }
+            else if (co === 'klik') znajdz(a, b).click();
+            else if (co === 'najedz') zdarzenia(znajdz(a), ['mouseover', 'mouseenter', 'mousemove']);
+            else if (co === 'wyjedz') zdarzenia(znajdz(a), ['mouseout', 'mouseleave']);
+            else if (co === 'czekaj') await spij(a);
+            else if (co === 'js') (0, eval)(a);
+            await spij(20);
+        }
+    } catch (e) { __spr.blad = String(e); }
+    document.querySelectorAll('.__spr').forEach(e => e.remove());
+    for (const e of [document.body, ...document.body.querySelectorAll('*')]) {
+        if (e.matches('script, style')) continue;
+        const cs = getComputedStyle(e), styl = {};
+        for (const p of __STYLE__) styl[p] = cs.getPropertyValue(p);
+        styl.widoczny = e.getClientRects().length > 0 && cs.visibility !== 'hidden' ? 'tak' : 'nie';
+        e.setAttribute('data-js-styl', JSON.stringify(styl));
+        if (e.matches('input[type=checkbox], input[type=radio]')) e.toggleAttribute('checked', e.checked);
+        else if (e.matches('input')) e.setAttribute('value', e.value);
+        else if (e.matches('textarea')) e.textContent = e.value;
+        else if (e.matches('option')) e.toggleAttribute('selected', e.selected);
+    }
+    document.documentElement.setAttribute('data-js-wynik', JSON.stringify(__spr));
+}, 0));
+"""
+
+_STYLE_JS = (
+    "color", "background-color", "background-image", "display", "font-size", "font-style", "font-weight", "font-family",
+    "text-align", "text-transform", "text-decoration-line", "list-style-type", "border-top-style", "border-top-width",
+    "border-top-color", "width", "height", "opacity", "filter", "transform",
+)
+_KROKI_JS = {"wpisz": 3, "wybierz": 3, "zaznacz": 2, "odznacz": 2, "klik": 2, "najedz": 2, "wyjedz": 2, "czekaj": 2, "js": 2}
+
+
+def uruchom_js(cel, kroki=(), style=(), odpowiedzi=()):
+    """Otwiera stronę w Chrome bez okna, wykonuje kroki i zwraca Strona z wyglądem HTML PO działaniu skryptu.
+
+    Wynik można sprawdzać zwykłymi funkcjami html_* i blok() oraz js_styl(), js_komunikat() i js_bez_bledow(), np.:
+        s = uruchom_js("index.html", [("wpisz", "#litry", 10), ("zaznacz", "#promocja"), ("klik", "button")])
+        kryterium("R.5.3", "...", html_tekst(s, "#wynik", "40"))
+    Kroki: ("wpisz", sel, wartość), ("wybierz", sel, value lub tekst opcji), ("zaznacz", sel), ("odznacz", sel),
+    ("klik", sel) lub ("klik", sel, tekst przycisku), ("najedz", sel), ("wyjedz", sel), ("czekaj", ms), ("js", kod).
+    sel to selektor CSS (pierwszy pasujący element) albo para (selektor, indeks), gdy identyfikatory nie są narzucone.
+    style - dodatkowe właściwości CSS dla js_styl(); odpowiedzi - kolejne odpowiedzi na prompt().
+    Bez Chrome / Chromium / Edge kryteria korzystające z wyniku są oznaczane do sprawdzenia ręcznego.
+    """
+    strona, blad = _wczytaj_strone(cel)
+    if blad:
+        nazwa = strona.nazwa if strona is not None else str(cel)
+        return Strona(nazwa, "", kod_http=0, blad=blad)
+
+    def nieudane(powod):
+        return Strona(strona.nazwa, "", kod_http=0, blad=powod)
+
+    for krok in kroki:
+        if krok[0] not in _KROKI_JS or not _KROKI_JS[krok[0]] <= len(krok) <= 3:
+            raise ValueError(f"uruchom_js: nieprawidłowy krok {krok!r}")
+    chrome = _znajdz_chrome()
+    if not chrome:
+        return nieudane(_BRAK_CHROME)
+
+    def js(dane):
+        return json.dumps(dane, ensure_ascii=False).replace("</", "<\\/")
+
+    # wartości wpisywane do pól są w przeglądarce zawsze tekstem
+    lista = [[k[0], k[1], str(k[2])] if len(k) == 3 and k[2] is not None else list(k[:2]) for k in kroki]
+    poczatek = _JS_POCZATEK.replace("__ODPOWIEDZI__", "__spr_odp")
+    poczatek = f"window.__spr_odp = {js([str(o) for o in odpowiedzi])};{poczatek}"
+    koniec = _JS_KONIEC.replace("__KROKI__", js(lista)).replace("__STYLE__", js([*_STYLE_JS, *style]))
+    glowa = (
+        f'<meta class="__spr" charset="utf-8"><base class="__spr" href="{_stan.folder_rozwiazania.resolve().as_uri()}/">'
+        f'<script class="__spr">{poczatek}</script>'
+    )
+    stopka = f'<script class="__spr">{koniec}</script>'
+    html = strona.html
+    m = re.search(r"<head\b[^>]*>", html, re.I) or re.search(r"<html\b[^>]*>", html, re.I) or re.search(r"<!DOCTYPE[^>]*>", html, re.I)
+    poz = m.end() if m else 0
+    html = html[:poz] + glowa + html[poz:]
+    poz = html.lower().rfind("</body>")
+    html = html[:poz] + stopka + html[poz:] if poz != -1 else html + stopka
+
+    budzet = 3000 + sum(int(k[1]) for k in kroki if k[0] == "czekaj") + 50 * len(lista)
+    with tempfile.TemporaryDirectory(prefix="sprawdzarka_", ignore_cleanup_errors=True) as tmp:
+        plik = Path(tmp) / "strona.html"
+        plik.write_text(html, encoding="utf-8")
+        try:
+            proc = subprocess.run(
+                [
+                    chrome, "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+                    "--disable-extensions", "--disable-background-networking", "--mute-audio",
+                    "--use-mock-keychain", "--password-store=basic", "--allow-file-access-from-files",
+                    "--host-resolver-rules=MAP * ~NOTFOUND", "--window-size=1366,900",
+                    f"--user-data-dir={Path(tmp) / 'profil'}", f"--virtual-time-budget={budzet}",
+                    "--dump-dom", plik.as_uri(),
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return nieudane(f"{_BLAD_JS}: {type(e).__name__}")
+
+    wynik_s = Strona(strona.nazwa, proc.stdout.decode("utf-8", errors="replace"), surowy_kod=strona.surowy_kod)
+    html_tag = wynik_s.soup.find("html")
+    if html_tag is None or not html_tag.get("data-js-wynik"):
+        return nieudane(f"{_BLAD_JS}: strona nie zakończyła działania (np. nieskończona pętla lub przeładowanie strony)")
+    dane = json.loads(html_tag["data-js-wynik"])
+    del html_tag["data-js-wynik"]
+    if dane["blad"]:
+        return nieudane(f"{_BLAD_JS}: {dane['blad']}")
+    wynik_s.po_js = True
+    wynik_s.wyslano = dane["wyslano"]
+    wynik_s.alerty, wynik_s.konsola, wynik_s.bledy_js = dane["alerty"], dane["konsola"], dane["bledy"]
+    return wynik_s
+
+
+def js_bez_bledow(strona):
+    """Sprawdza czy podczas uruchom_js() skrypt nie zgłosił błędu (np. nieistniejąca funkcja lub id)."""
+    if strona.blad:
+        return False, strona.blad
+    if strona.bledy_js:
+        return False, f"{strona.nazwa}: błąd skryptu: {strona.bledy_js[0]}"
+    return True, ""
+
+
+def js_komunikat(strona, tekst, konsola=False, dokladnie=False):
+    """Sprawdza tekst wyświetlony przez alert() (konsola=True: przez console.log()) podczas uruchom_js()."""
+    if strona.blad:
+        return False, strona.blad
+    komunikaty = strona.konsola if konsola else strona.alerty
+    if any(_pasuje_tekst(k, tekst, dokladnie) for k in komunikaty):
+        return True, ""
+    return False, f"{strona.nazwa}: brak komunikatu {tekst!r} (były: {komunikaty})"
+
+
+def js_styl(cel, selektor, wlasciwosc, wartosc, wszystkie=False):
+    """Sprawdza styl elementu PO działaniu skryptu (obliczony przez przeglądarkę, więc rozmiary w px).
+
+    wlasciwosc: jedna z _STYLE_JS, z listy style= w uruchom_js() albo "widoczny" z wartością "tak" / "nie".
+    """
+    s, korzen, blad = _korzen_dom(cel)
+    if blad:
+        return False, blad
+    if not s.po_js:
+        return False, f"{s.nazwa}: js_styl() wymaga strony zwróconej przez uruchom_js()"
+    elementy = korzen.select(selektor) if selektor else [korzen]
+    if not elementy:
+        return False, f"{s.nazwa}: brak elementu {selektor!r}"
+    powody = []
+    for el in elementy:
+        styl = json.loads(el.get("data-js-styl") or "{}")
+        if wlasciwosc not in styl:
+            return False, f"{s.nazwa}: nie odczytano właściwości {wlasciwosc} (dodaj ją do style= w uruchom_js)"
+        if not _sprawdz_dekl(styl, wlasciwosc, wartosc):
+            powody.append(f"{s.nazwa}: {selektor or el.name} ma {wlasciwosc}: {styl[wlasciwosc]}, oczekiwano {wartosc}")
+    if not powody or (not wszystkie and len(powody) < len(elementy)):
+        return True, ""
+    return False, powody[0]
