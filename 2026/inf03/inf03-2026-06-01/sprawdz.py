@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-06-01", baza="islandia")
+start("inf03-2026-06-01", baza="islandia", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy islandia udokumentowany w pliku import.jpg (cały ekran z paskiem zadań)")
@@ -12,20 +12,36 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: idObiekt, plik, nazwa dla Islandii (9 rekordów o id 46-54)",
-    zapytanie(
-        1,
-        wierszy=9,
-        kolumn=3,
-        warunek_wierszy=lambda w: (
-            sorted(int(r[0]) for r in w) == list(range(46, 55)),
-            f"oczekiwano idObiekt 46-54, otrzymano {sorted(r[0] for r in w)}",
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=9,
+            kolumn=3,
+            warunek_wierszy=lambda w: (
+                sorted(int(r[0]) for r in w) == list(range(46, 55)),
+                f"oczekiwano idObiekt 46-54, otrzymano {sorted(r[0] for r in w)}",
+            ),
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT idObiekt, plik, nazwa FROM obiekty WHERE panstwo = 'Islandia'",
+            # zmienione państwa - sprawdza warunek na polu panstwo, a nie na numerach id
+            przed="UPDATE obiekty SET panstwo = 'Islandia' WHERE idObiekt = 42;"
+                  "UPDATE obiekty SET panstwo = 'Polska' WHERE idObiekt = 54",
         ),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: plik, nazwa, nazwaCechy, wartoscCechy, opis, rodzaj dla obiektu 46 (1 rekord - Strokkur)",
-    zapytanie(2, wierszy=1, kolumn=6, warunek_wierszy=lambda w: (w[0][1] == "Strokkur", f"nazwa to {w[0][1]!r}")),
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=6, warunek_wierszy=lambda w: (w[0][1] == "Strokkur", f"nazwa to {w[0][1]!r}")),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT plik, nazwa, nazwaCechy, wartoscCechy, opis, rodzaj FROM obiekty "
+            "JOIN rodzaje ON obiekty.idRodzaj = rodzaje.idRodzaj WHERE idObiekt = 46",
+        ),
+    ),
 )
 kryterium(
     "R.1.5",
@@ -56,14 +72,24 @@ kryterium(
 
 # Strony
 s_isl = pobierz_php("islandia.php")
-s_obi = pobierz_php("obiekty.php", get={"id": 46})
+_linki_obiekty = s_isl.soup.select("a[href^='obiekty.php?']")
+
+
+def _parametr_get(link):
+    """Nazwa i wartość jedynego parametru GET z odnośnika do obiekty.php (nazwa nie jest narzucona)."""
+    parametry = urllib.parse.parse_qsl(urllib.parse.urlparse(link["href"]).query)
+    return parametry[0] if len(parametry) == 1 else (None, None)
+
+
+_nazwa_parametru = (_parametr_get(_linki_obiekty[0])[0] if _linki_obiekty else None) or "id"
+s_obi = pobierz_php("obiekty.php", get={_nazwa_parametru: 46})
+s_obi2 = pobierz_php("obiekty.php", get={_nazwa_parametru: 51})
 b_header = blok(s_isl, selektor="header")
 b_aside = blok(s_isl, selektor="aside")
 b_main = blok(s_isl, selektor="main")
 b_section = blok(s_isl, selektor="main section")
 b_footer = blok(s_isl, selektor="footer")
 b_main_o = blok(s_obi, selektor="main")
-b_section_o = blok(s_obi, selektor="main section")
 
 # R.2 Zawartość witryny internetowej
 kryterium(
@@ -98,7 +124,7 @@ kryterium(
         html_tekst(b_aside, "h3", "Do zwiedzania"),
         html_tekst(b_main, "h2", "Galeria"),
         html_tekst(b_main_o, "h2", "Opis miejsca"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Autor:"),
     ),
 )
 kryterium(
@@ -106,6 +132,7 @@ kryterium(
     "W bloku bocznym jedna lista <ul> z elementami 'Wodospady:' i 'Siedliska zwierząt:'",
     wszystkie(
         html_element(b_aside, "ul", dokladnie=1),
+        html_element(b_aside, "ul > li", dokladnie=2),
         html_tekst(b_aside, "ul > li", ["Wodospady:", "Siedliska zwierząt:"]),
     ),
 )
@@ -159,21 +186,18 @@ kryterium(
         html_link(blok(s_obi, selektor="header"), href="islandia.php"),
     ),
 )
-_linki_obiekty = s_isl.soup.select("a[href^='obiekty.php?']")
 kryterium(
     "R.3.4",
     "Na islandia.php odnośnik do obiekty.php z jednym parametrem GET",
     (
-        bool(_linki_obiekty) and "&" not in _linki_obiekty[0]["href"],
+        any(_parametr_get(a)[0] for a in _linki_obiekty),
         "brak odnośnika do obiekty.php?param lub więcej niż jeden parametr",
     ),
 )
 kryterium(
     "R.3.5",
     "Przynajmniej jeden obraz z islandia.php ma klasę miniatury i atrybut title",
-    wszystkie(
-        html_element(s_isl, "img[class*='miniatur'][title]"),
-    ),
+    html_znacznik(s_isl, "img.miniatury", {"title": None}),
 )
 
 # R.4 Styl CSS witryny internetowej
@@ -204,11 +228,11 @@ kryterium(
 )
 kryterium(
     "R.4.4",
-    "Padding: nagłówkowy 2%, stopka padding-top 10px; margin sekcji: górny i dolny 10px, pozostałe 50px",
+    "Padding: nagłówkowy 2%, stopka jedynie padding-top 10px; margin sekcji: górny i dolny 10px, pozostałe 50px",
     wszystkie(
         css_dla("styl.css", b_header, "padding", "2%"),
-        css_dla("styl.css", b_footer, "padding-top", "10px"),
-        css_dla("styl.css", b_section, "margin", ["10px 50px", "10px 50px 10px 50px"]),
+        css_jedynie("styl.css", b_footer, "padding", {"top": "10px"}),
+        css_jedynie("styl.css", b_section, "margin", {"top": "10px", "right": "50px", "bottom": "10px", "left": "50px"}),
     ),
 )
 kryterium(
@@ -279,44 +303,66 @@ kryterium(
 )
 kryterium(
     "R.5.4",
-    "Skrypty 1 i 2 wyświetlają nazwy jako elementy listy",
-    wszystkie(
-        html_tekst(b_aside, "ol li", ["Skogafoss", "Seljalandsfoss", "Godafoss", "Dettifoss"]),
-        html_element(b_aside, "ol li", min_ile=5),
+    "Skrypt 1 lub skrypt 2 wyświetla wszystkie zwrócone nazwy jako elementy listy",
+    ktorykolwiek(
+        *(
+            html_wartosci(
+                b_aside,
+                f"ul > li:nth-of-type({nr}) > ol > li",
+                [r[0] for r in sql_wiersze(f"SELECT nazwa FROM obiekty WHERE idRodzaj = {rodzaj} AND panstwo = 'Islandia'")],
+                kolejnosc=False,
+            )
+            for nr, rodzaj in ((1, 10), (2, 14))
+        )
     ),
 )
+_obiekty_islandii = sql_wiersze("SELECT idObiekt, plik, nazwa FROM obiekty WHERE panstwo = 'Islandia'")
 kryterium(
     "R.5.5",
     "Skrypt 3: dla każdego wiersza odnośnik z idObiekt jako parametr GET (9 odnośników, id 46-54)",
     wszystkie(
         html_element(b_section, "a[href^='obiekty.php?']", dokladnie=9),
         (
-            all(any(str(i) in a["href"] for a in b_section.tag.select("a[href^='obiekty.php?']")) for i in range(46, 55))
-            if b_section.tag is not None else False,
-            "odnośniki nie zawierają identyfikatorów 46-54",
+            sorted(_parametr_get(a)[1] or "" for a in _linki_obiekty) == sorted(str(r[0]) for r in _obiekty_islandii),
+            "wartości parametru w odnośnikach to nie identyfikatory 46-54",
         ),
     ),
 )
 kryterium(
     "R.5.6",
-    "Skrypt 3: obraz o źródle z pola plik i tekstem alternatywnym z pola nazwa",
+    "Skrypt 3: każdy odnośnik jest obrazem o źródle z pola plik, alt i title z pola nazwa",
     wszystkie(
         html_element(b_section, "a img", dokladnie=9),
-        html_atrybut(b_section, "img", "src", "Strokkur.jpg"),
-        html_atrybut(b_section, "img", "alt", "Strokkur"),
-        html_atrybut(b_section, "img", "title", "Strokkur"),
+        *(
+            html_znacznik(b_section, f"a[href$='={id_obiektu}'] img", {"src": plik, "alt": nazwa, "title": nazwa})
+            for id_obiektu, plik, nazwa in _obiekty_islandii
+        ),
     ),
 )
+
+
+def _dane_obiektu(podstrona, id_obiektu):
+    """Sprawdza, czy skrypt 4 wyświetla obraz i dane obiektu o podanym id."""
+    dane = sql_wiersze(
+        "SELECT plik, nazwa, rodzaj, nazwaCechy, wartoscCechy, opis FROM obiekty "
+        f"JOIN rodzaje ON obiekty.idRodzaj = rodzaje.idRodzaj WHERE idObiekt = {id_obiektu}"
+    )
+    if not dane:
+        return False, f"w bazie brak obiektu o id {id_obiektu}"
+    plik, nazwa, rodzaj, cecha, wartosc, opis = dane[0]
+    sekcja = blok(podstrona, selektor="main section")
+    return wszystkie(
+        html_znacznik(sekcja, "img", {"src": plik, "alt": nazwa}),
+        html_tekst(sekcja, "h2", nazwa),
+        html_tekst(sekcja, "h3", rodzaj),
+        html_tekst(sekcja, "p", [f"{cecha}: {wartosc}", opis]),
+    )
+
+
 kryterium(
     "R.5.7",
-    "Skrypt 4: obraz, nazwa (h2), rodzaj (h3), cecha i opis dla przekazanego id",
-    wszystkie(
-        html_atrybut(b_section_o, "img", "src", "Strokkur.jpg"),
-        html_atrybut(b_section_o, "img", "alt", "Strokkur"),
-        html_tekst(b_section_o, "h2", "Strokkur"),
-        html_element(b_section_o, "h3"),
-        html_element(b_section_o, "p", min_ile=2),
-    ),
+    "Skrypt 4: obraz, nazwa (h2), rodzaj (h3), '<cecha>: <wartość>' i opis (p) obiektu o przesłanym id (sprawdzone dla 46 i 51)",
+    wszystkie(_dane_obiektu(s_obi, 46), php_ok(s_obi2), _dane_obiektu(s_obi2, 51)),
 )
 
 kryterium("Pliki", "Plik przeglądarka.txt istnieje i nie jest pusty", przegladarka_ok())
