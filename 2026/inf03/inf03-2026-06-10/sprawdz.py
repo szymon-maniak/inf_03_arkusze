@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-06-10", baza="laboratorium")
+start("inf03-2026-06-10", baza="laboratorium", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy laboratorium udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -12,35 +12,54 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: imię i nazwisko diagnosty, malejąco po nazwisku (10 rekordów)",
-    zapytanie(
-        1,
-        wierszy=10,
-        kolumn=2,
-        sql_zawiera=r"ORDER\s+BY\s+`?nazwisko`?\s+DESC",
-        warunek_wierszy=lambda w: ([r[1] for r in w] == sorted((r[1] for r in w), reverse=True), "wiersze nie są posortowane malejąco po nazwisku"),
+    wszystkie(
+        zapytanie(1, wierszy=10, kolumn=2),
+        zapytanie_jak_wzor(1, "SELECT imie, nazwisko FROM Diagnosta ORDER BY nazwisko DESC"),
     ),
 )
-kryterium("R.1.4", "Zapytanie 2: liczba zleceń pogrupowanych po datach (6 rekordów)", zapytanie(2, wierszy=6, kolumn=2, sql_zawiera=r"GROUP\s+BY"))
-kryterium("R.1.5", "Zapytanie 3: daty zleceń pacjenta Nowicki (2 rekordy)", zapytanie(3, wierszy=2, kolumn=1))
+kryterium(
+    "R.1.4",
+    "Zapytanie 2: liczba zleceń pogrupowanych po datach bez godziny (6 rekordów)",
+    wszystkie(
+        zapytanie(2, wierszy=6, kolumn=2, sql_zawiera=r"GROUP\s+BY"),
+        zapytanie_jak_wzor(2, "SELECT DATE(data), COUNT(*) FROM Zlecenie GROUP BY DATE(data)"),
+    ),
+)
+kryterium(
+    "R.1.5",
+    "Zapytanie 3: daty zleceń pacjenta Nowicki (2 rekordy)",
+    wszystkie(
+        zapytanie(3, wierszy=2, kolumn=1),
+        zapytanie_jak_wzor(
+            3, "SELECT data FROM Zlecenie JOIN Pacjent ON Pacjent.id = idPacjenta WHERE nazwisko = 'Nowicki'"
+        ),
+    ),
+)
+_ZAPYTANIE_4 = (
+    "SELECT imie, nazwisko, pesel, Zlecenie.data, Wynik.data, plik FROM Pacjent "
+    "JOIN Zlecenie ON idPacjenta = Pacjent.id LEFT JOIN Wynik ON Zlecenie.id = idZlecenia"
+)
 kryterium(
     "R.1.6",
     "Zapytanie 4: imię, nazwisko, pesel, data zlecenia, data wyniku, plik; wszystkie zlecenia (12 rekordów, LEFT JOIN)",
-    zapytanie(4, wierszy=12, kolumn=6, sql_zawiera=r"LEFT\s+(OUTER\s+)?JOIN"),
+    wszystkie(zapytanie(4, wierszy=12, kolumn=6), zapytanie_jak_wzor(4, _ZAPYTANIE_4)),
 )
 
 # Strony (logowanie sesją PHP)
 wlacz_sesje()
 s_login = pobierz_php("login.php")
 s_bez_sesji = pobierz_php("wyniki.php")  # bez zalogowania: oczekiwane przekierowanie do logowania
-s_zle = wyslij_formularz("login.php", wartosci={"login": "admin", "haslo": "zleHaslo"})
+# Dane logowania w kolejności pól formularza (atrybuty name nie są narzucone)
+s_zle_haslo = wyslij_formularz("login.php", wartosci=["admin", "zleHaslo"])
+s_zly_login = wyslij_formularz("login.php", wartosci=["gosc", "TajneHaslo321*"])
+s_po_zlym = pobierz_php("wyniki.php")  # po błędnych próbach nadal bez dostępu
 wlacz_sesje()
-s_wyniki = wyslij_formularz("login.php", wartosci={"login": "admin", "haslo": "TajneHaslo321*"})
+s_wyniki = wyslij_formularz("login.php", wartosci=["admin", "TajneHaslo321*"])
 b_header_l = blok(s_login, selektor="header")
 b_main_l = blok(s_login, selektor="main")
 b_footer_l = blok(s_login, selektor="footer")
 b_header_w = blok(s_wyniki, selektor="header")
 b_main_w = blok(s_wyniki, selektor="main")
-b_footer_w = blok(s_wyniki, selektor="footer")
 b_tabela = blok(s_wyniki, selektor="table")
 b_blok_tabeli = rodzic(b_tabela)
 
@@ -74,7 +93,7 @@ kryterium(
     "h1 'Portal laboratorium' w nagłówku, p w stopce, h2 'Zaloguj się do systemu' (logowanie) i 'Wyniki pacjentów' (wyniki)",
     wszystkie(
         html_tekst(b_header_l, "h1", "Portal laboratorium"),
-        html_element(b_footer_l, "p"),
+        html_podpis(b_footer_l, "p", "Wykonał:"),
         html_tekst(b_main_l, "h2", "Zaloguj się do systemu"),
         html_tekst(b_main_w, "h2", "Wyniki pacjentów"),
     ),
@@ -126,7 +145,7 @@ kryterium(
 kryterium("R.3.3", "Formularz wysyła dane metodą POST do tego samego pliku", html_formularz(s_login, metoda="post", ten_sam_plik=True, plik_strony="login.php"))
 kryterium("R.3.4", "Przycisk realizuje funkcję wysłania danych (submit)", html_przycisk_submit(s_login))
 kryterium("R.3.5", "Pole z hasłem jest typu password", html_element(s_login, "form input[type=password]"))
-kryterium("R.3.6", "Odnośnik 'Wyloguj' otwiera stronę wylogowania", html_link(s_wyniki, tekst="Wyloguj"))
+kryterium("R.3.6", "Odnośnik 'Wyloguj' otwiera stronę wylogowania (wyloguj.php)", html_link(s_wyniki, href="wyloguj.php", tekst="Wyloguj"))
 kryterium(
     "R.3.7",
     "Tabela zawiera odnośnik do pliku PDF otwierany w nowej karcie",
@@ -236,7 +255,8 @@ kryterium(
     "R.5.3",
     "login.php: dla loginu admin i hasła TajneHaslo321* ustawiana zmienna $_SESSION z nazwą użytkownika",
     wszystkie(
-        kod_php("login.php", r"\$_SESSION\s*\[[^\]]+\]\s*="),
+        php_ok(s_login),
+        kod_php("login.php", r"\$_SESSION\s*\[[^\]]+\]\s*=(?!=)"),
         kod_php("login.php", r"admin"),
         kod_php("login.php", r"TajneHaslo321\*"),
         kod_php("login.php", r"\$_POST|\$_REQUEST"),
@@ -251,9 +271,13 @@ kryterium(
             "Wyniki pacjentów" in s_wyniki.soup.get_text() or "wyniki pacjentow" in normalizuj_tekst(s_wyniki.soup.get_text()),
             "po zalogowaniu (admin / TajneHaslo321*) nie wyświetlono strony z wynikami",
         ),
-        (
-            "wyniki pacjentow" not in normalizuj_tekst(s_zle.soup.get_text()),
-            "przy błędnym haśle wyświetlono stronę z wynikami",
+        *(
+            ("wyniki pacjentow" not in normalizuj_tekst(s.soup.get_text()), f"{kiedy} wyświetlono stronę z wynikami")
+            for s, kiedy in (
+                (s_zle_haslo, "przy błędnym haśle"),
+                (s_zly_login, "przy błędnym loginie"),
+                (s_po_zlym, "po błędnym logowaniu"),
+            )
         ),
     ),
 )
@@ -263,8 +287,7 @@ kryterium(
     wszystkie(
         kod_php("wyniki.php", r"isset\s*\(\s*\$_SESSION|empty\s*\(\s*\$_SESSION|!\s*\$_SESSION"),
         ("zaloguj sie do systemu" in normalizuj_tekst(s_bez_sesji.soup.get_text()), "bez sesji wyniki.php nie przekierowuje do strony logowania"),
-        html_tekst(b_header_w, None, "Witaj"),
-        html_tekst(b_header_w, None, "admin"),
+        html_tekst(b_header_w, None, re.compile(r"Witaj\W*admin", re.I)),
     ),
 )
 kryterium(
@@ -272,34 +295,25 @@ kryterium(
     "wyniki.php wysyła do bazy zapytanie 4 (Pacjent, Zlecenie, LEFT JOIN Wynik)",
     wszystkie(
         php_ok(s_wyniki),
-        kod_php("wyniki.php", r"SELECT\s+.+FROM\s+`?Pacjent`?\s+.*JOIN\s+`?Zlecenie`?.*LEFT\s+(OUTER\s+)?JOIN\s+`?Wynik`?"),
+        *(kod_php("wyniki.php", rf"SELECT\b[^;]*\bFROM\b[^;]*\b{tabela}\b") for tabela in ("Pacjent", "Zlecenie", "Wynik")),
+        kod_php("wyniki.php", r"SELECT\b[^;]*\b(LEFT|RIGHT)\s+(OUTER\s+)?JOIN\b"),
     ),
 )
+_zlecenia = sql_wiersze(_ZAPYTANIE_4)
 kryterium(
     "R.5.7",
-    "Dla każdego rekordu nowy wiersz tabeli z danymi z bazy (12 wierszy danych)",
+    "Dla każdego rekordu nowy wiersz tabeli z danymi z bazy w odpowiednich kolumnach (12 wierszy danych)",
     wszystkie(
         html_element(b_tabela, "tr", dokladnie=13),
-        (
-            b_tabela.tag is not None and all(len(tr.find_all("td")) == 6 for tr in b_tabela.tag.find_all("tr")[1:]),
-            "nie każdy wiersz danych ma 6 komórek",
-        ),
-        html_tekst(b_tabela, "td", ["Nowicki"]),
+        html_wiersze_tabeli(s_wyniki, [(*zlecenie[:5], None) for zlecenie in _zlecenia], kolejnosc=False),
     ),
 )
 kryterium(
     "R.5.8",
-    "W ostatniej kolumnie odnośnik do pliku z bazy tylko gdy nazwa pliku niepusta",
+    "W ostatniej kolumnie odnośnik 'wynik' do pliku o nazwie z bazy, tylko gdy nazwa pliku niepusta",
     wszystkie(
-        sql_sprawdz(
-            "SELECT COUNT(*) FROM Pacjent JOIN Zlecenie ON Zlecenie.idPacjenta = Pacjent.id "
-            "LEFT JOIN Wynik ON Wynik.idZlecenia = Zlecenie.id WHERE Wynik.plik IS NOT NULL AND Wynik.plik <> ''",
-            warunek_wierszy=lambda w: (
-                b_tabela.tag is not None
-                and len(b_tabela.tag.select("tr td:last-child a[href]")) == int(w[0][0]),
-                f"liczba odnośników w ostatniej kolumnie nie zgadza się z liczbą niepustych plików ({w[0][0]})",
-            ),
-        ),
+        html_wartosci(b_tabela, "td a", [z[5] for z in _zlecenia if z[5]], atrybut="href", kolejnosc=False),
+        html_wiersze_tabeli(s_wyniki, [(*z[:4], None, "wynik" if z[5] else "") for z in _zlecenia], kolejnosc=False),
     ),
 )
 _po_wylogowaniu = pobierz_php("wyloguj.php")
