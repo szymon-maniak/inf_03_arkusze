@@ -104,7 +104,7 @@ kryterium(
 
 # R.3 Działanie witryny internetowej
 recznie("R.3.1", "Układ bloków w przeglądarce zgodny z obrazem 2 w arkuszu")
-kryterium("R.3.2", "Odnośnik 'Oczyszczanie twarzy' otwiera twarz.html", html_link(G, href="twarz.html", tekst="Oczyszczenie twarzy"))
+kryterium("R.3.2", "Odnośnik 'Oczyszczanie twarzy' otwiera twarz.html", html_link(G, href="twarz.html", tekst="Oczyszczanie twarzy"))
 kryterium("R.3.3", "Odnośnik 'Strona główna' otwiera index.html", html_link(G, href="index.html", tekst="Strona główna"))
 kryterium("R.3.4", "Wybranie przycisku uruchamia funkcję skryptu", html_zdarzenie(T, selektor="button, input[type=button]", zdarzenie="onclick", plik_js="skrypt.js"))
 kryterium("R.3.5", "Działające połączenie z styl7.css, formatowanie jedynie z tego arkusza", ktorykolwiek(html_arkusz_css(G, "styl7.css", tylko_zewnetrzny=True, sprawdz_selektory=True), html_arkusz_css(T, "styl7.css", tylko_zewnetrzny=True, sprawdz_selektory=True)))
