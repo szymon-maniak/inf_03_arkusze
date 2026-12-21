@@ -10,7 +10,7 @@ start("inf03-2026-06-12", baza="rowery")
 
 
 def _obrocony_1jpg():
-    """1.jpg obrócony wzdłuż osi pionowej (odbicie lustrzane) i przeskalowany do 400x306 px."""
+    """1.jpg odbity w pionie (góra-dół, jak na ilustracji 2 – rower stoi na kołach) i przeskalowany do 400x306 px."""
     ok, powod = plik_istnieje("1.jpg")
     if not ok:
         return False, powod
@@ -24,10 +24,10 @@ def _obrocony_1jpg():
         d = ImageChops.difference(a.resize((64, 48)), b.resize((64, 48)))
         return ImageStat.Stat(d).mean[0]
 
-    r_lustro = roznica(wynik_im, ImageOps.mirror(wzor))
-    r_zwykly = roznica(wynik_im, wzor)
-    if r_lustro >= r_zwykly:
-        return False, "1.jpg nie jest obrócony wzdłuż osi pionowej (odbity lustrzanie)"
+    r_pion = roznica(wynik_im, ImageOps.flip(wzor))
+    inne = [wzor, ImageOps.mirror(wzor), wzor.rotate(180)]
+    if r_pion >= min(roznica(wynik_im, i) for i in inne):
+        return False, "1.jpg nie jest odbity w pionie (rower ma stać na kołach jak na ilustracji 2)"
     return True, ""
 
 
