@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-06-04", baza="wyprawy")
+start("inf03-2026-06-04", baza="wyprawy", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy wyprawy udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -14,16 +14,33 @@ kryterium(
     "Zapytanie 1: imiona i nazwiska osób z wyżywieniem 3 (Anna, Jan, Judyta, Jolanta)",
     zapytanie(
         1,
-        wierszy=4,
-        kolumn=2,
-        warunek_wierszy=lambda w: (
-            {r[0] for r in w} == {"Anna", "Jan", "Judyta", "Jolanta"},
-            f"imiona: {[r[0] for r in w]}, oczekiwano Anna, Jan, Judyta, Jolanta",
+        wszystkie_wiersze=[("Anna", "Nowakowska"), ("Jan", "Konieczny"), ("Judyta", "Kowalewska"), ("Jolanta", "Kowal")],
+        kolejnosc=False,
+    ),
+)
+kryterium(
+    "R.1.4",
+    "Zapytanie 2: liczba rezerwacji wycieczki 2 z wylotem z Warszawy (wartość 2)",
+    wszystkie(
+        zapytanie(2, wartosc=2),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT COUNT(*) FROM rezerwacje WHERE Wycieczki_id = 2 AND wylot = 'Warszawa'",
+            # w danych z arkusza z Krakowa też są 2 rezerwacje wycieczki 2
+            przed="UPDATE rezerwacje SET wylot = 'Warszawa' WHERE id = 4",
         ),
     ),
 )
-kryterium("R.1.4", "Zapytanie 2: liczba rezerwacji wycieczki 2 z wylotem z Warszawy (wartość 2)", zapytanie(2, wartosc=2))
-kryterium("R.1.5", "Zapytanie 3: miejsce, imię, nazwisko (relacja), 10 rekordów", zapytanie(3, wierszy=10, kolumn=3))
+kryterium(
+    "R.1.5",
+    "Zapytanie 3: miejsce, imię, nazwisko (relacja), 10 rekordów",
+    wszystkie(
+        zapytanie(3, wierszy=10, kolumn=3),
+        zapytanie_jak_wzor(
+            3, "SELECT miejsce, imie, nazwisko FROM wycieczki JOIN rezerwacje ON wycieczki.id = Wycieczki_id"
+        ),
+    ),
+)
 kryterium(
     "R.1.6",
     "Zapytanie 4: miejsce i suma osób: Barcelona 5, Londyn 4, Rzym 10",
@@ -77,15 +94,15 @@ kryterium(
         html_tekst(b_sek1, "h2", "Dane Klienta"),
         html_tekst(b_sek2, "h2", "Dane rezerwacji"),
         html_tekst(b_sek2, "h4", "Barcelona"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Autor strony:"),
     ),
 )
 kryterium(
     "R.2.6",
     "W bloku nawigacyjnym dwa przyciski 'Uczestnik' i 'Rezerwacja'",
-    wszystkie(
-        html_element(b_nav, "button, input[type=button], input[type=submit]", min_ile=2),
-        html_tekst(b_nav, "button", ["Uczestnik", "Rezerwacja"]),
+    ktorykolwiek(
+        html_wartosci(b_nav, "button", ["Uczestnik", "Rezerwacja"]),
+        html_wartosci(b_nav, "input", ["Uczestnik", "Rezerwacja"], atrybut="value"),
     ),
 )
 kryterium(
@@ -122,7 +139,7 @@ kryterium(
     "Dwa znaczniki <span> ze znakami « i »",
     wszystkie(html_tekst(REZ, "span", ["«", "»"]), html_element(REZ, "span", min_ile=2)),
 )
-kryterium("R.2.10", "Numer zdającego w znaczniku <em>", html_element(b_footer, "em"))
+kryterium("R.2.10", "Numer zdającego w znaczniku <em>", html_podpis(b_footer, None, "Autor strony:", "em"))
 
 # R.3 Działanie witryny internetowej
 recznie("R.3.1", "Układ bloków w przeglądarce zgodny z ilustracją 3 w arkuszu")
@@ -134,22 +151,16 @@ kryterium(
 kryterium(
     "R.3.3",
     "Dla przynajmniej jednego przycisku zdarzenie kliknięcia uruchamia funkcję skryptu",
-    html_zdarzenie(REZ, selektor="button", zdarzenie="onclick", plik_js="skrypt.js"),
+    html_zdarzenie(REZ, selektor="button", zdarzenie="onclick", plik_js="skrypt.js", istnieje_funkcja=True),
 )
 kryterium("R.3.4", "Odnośnik 'Do strony głównej' prowadzi do wycieczki.html", html_link(REZ, href="wycieczki.html", tekst="Do strony głównej"))
+s_start = uruchom_js(REZ)
 kryterium(
     "R.3.5",
-    "Pola z drugiego bloku sekcji są nieaktywne (stan początkowy)",
+    "Wszystkie pola z drugiego bloku sekcji są nieaktywne (stan początkowy, w HTML lub ustawiony skryptem)",
     ktorykolwiek(
-        wszystkie(
-            html_atrybut(b_sek2, "input[type=number]", "disabled"),
-            html_atrybut(b_sek2, "select", "disabled"),
-            html_atrybut(b_sek2, "input[type=radio]", "disabled"),
-        ),
-        wszystkie(
-            js_zawiera("skrypt.js", r"\.disabled\s*=\s*true", regex=True),
-            html_zdarzenie(REZ, selektor="body", zdarzenie="onload", plik_js="skrypt.js"),
-        ),
+        html_atrybut(b_sek2, "input, select", "disabled", wszystkie=True),
+        html_atrybut(blok(s_start, selektor="main section", indeks=1), "input, select", "disabled", wszystkie=True),
     ),
 )
 kryterium(
@@ -181,19 +192,19 @@ kryterium(
         css("styl.css", "body", "background-color", "AliceBlue"),
         css_dla("styl.css", b_header, "background-color", "SkyBlue"),
         css_dla("styl.css", b_footer, "background-color", "SkyBlue"),
-        css_dla("styl.css", REZ, "background-color", "SkyBlue", selektor_html="button"),
+        css_dla("styl.css", REZ, "background-color", "SkyBlue", selektor_html="button", wszystkie=True),
     ),
 )
 kryterium(
     "R.4.3",
-    "Szerokość: nav 90%, sekcje 45%, aside 10%, obraz w aside 100%, przyciski 45%",
+    "Szerokość: nav 90%, sekcje 45%, aside 10%, obraz jedynie w aside 100%, przyciski 45%",
     wszystkie(
         css_dla("styl.css", b_nav, "width", "90%", akceptuj_flex_grid=True),
         css_dla("styl.css", b_sek1, "width", "45%", akceptuj_flex_grid=True),
         css_dla("styl.css", b_sek2, "width", "45%", akceptuj_flex_grid=True),
         css_dla("styl.css", b_aside, "width", "10%", akceptuj_flex_grid=True),
-        css_dla("styl.css", b_aside, "width", "100%", selektor_html="img"),
-        css_dla("styl.css", REZ, "width", "45%", selektor_html="button"),
+        css_tylko_dla("styl.css", b_aside, "width", "100%", selektor_html="img"),
+        css_dla("styl.css", REZ, "width", "45%", selektor_html="button", wszystkie=True),
     ),
 )
 kryterium(
@@ -220,18 +231,15 @@ kryterium(
     wszystkie(
         css_dla("styl.css", b_header, "padding", "1px"),
         css_dla("styl.css", b_footer, "padding", "1px"),
-        css_dla("styl.css", REZ, "padding", ["15px 40px", "15px 40px 15px 40px"], selektor_html="button"),
+        css_dla("styl.css", REZ, "padding", ["15px 40px", "15px 40px 15px 40px"], selektor_html="button", wszystkie=True),
     ),
 )
 kryterium(
     "R.4.7",
     "Margin: kontrolki 3px; przyciski górny/dolny 3px, pozostałe 2%",
     wszystkie(
-        css_dla("styl.css", REZ, "margin", "3px", selektor_html="input[type=text]"),
-        css_dla("styl.css", REZ, "margin", "3px", selektor_html="input[type=number]"),
-        css_dla("styl.css", REZ, "margin", "3px", selektor_html="select"),
-        css_dla("styl.css", REZ, "margin", "3px", selektor_html="input[type=radio]"),
-        css_dla("styl.css", REZ, "margin", ["3px 2%", "3px 2% 3px 2%"], selektor_html="button"),
+        css_dla("styl.css", REZ, "margin", "3px", selektor_html="section input, section select", wszystkie=True),
+        css_dla("styl.css", REZ, "margin", ["3px 2%", "3px 2% 3px 2%"], selektor_html="button", wszystkie=True),
     ),
 )
 kryterium(
@@ -240,7 +248,7 @@ kryterium(
     wszystkie(
         css_dla("styl.css", b_header, "border-radius", "15px"),
         css_dla("styl.css", b_footer, "border-radius", "15px"),
-        css_dla("styl.css", REZ, "border-radius", "15px", selektor_html="button"),
+        css_dla("styl.css", REZ, "border-radius", "15px", selektor_html="button", wszystkie=True),
     ),
 )
 kryterium(
@@ -265,43 +273,83 @@ kryterium(
     "Odwołania do elementów DOM (getElementById / querySelector) zapisane zgodnie ze składnią",
     js_zawiera("skrypt.js", r"document\.(getElementById|querySelector(All)?|getElementsBy\w+)\s*\(", regex=True),
 )
+
+# Działanie przycisków sprawdzone w przeglądarce
+_PRZYCISK = "nav button, nav input"
+s_rezerwacja = uruchom_js(REZ, [("klik", _PRZYCISK, "Rezerwacja")])
+s_uczestnik = uruchom_js(REZ, [("klik", _PRZYCISK, "Rezerwacja"), ("klik", _PRZYCISK, "Uczestnik")])
+
+
+def _tla_przyciskow(s, uczestnik, rezerwacja):
+    """Sprawdza kolory tła przycisków Uczestnik i Rezerwacja po działaniu skryptu."""
+    return wszystkie(
+        js_bez_bledow(s),
+        js_styl(blok(s, selektor=_PRZYCISK, indeks=0), None, "background-color", uczestnik),
+        js_styl(blok(s, selektor=_PRZYCISK, indeks=1), None, "background-color", rezerwacja),
+    )
+
+
+def _kontrolki(s, aktywna, nieaktywna):
+    """Sprawdza, czy wszystkie kontrolki jednej sekcji są aktywne, a drugiej nieaktywne (indeksy sekcji)."""
+    if s.blad:
+        return False, s.blad
+    sekcje = s.soup.select("main section")
+    if len(sekcje) < 2:
+        return False, "brak dwóch bloków sekcji"
+    wylaczone = [[k.has_attr("disabled") for k in sek.select("input, select")] for sek in sekcje[:2]]
+    if not all(wylaczone):
+        return False, "w bloku sekcji brak kontrolek"
+    return wszystkie(
+        (not any(wylaczone[aktywna]), f"w sekcji {aktywna + 1} są nieaktywne kontrolki"),
+        (all(wylaczone[nieaktywna]), f"w sekcji {nieaktywna + 1} są aktywne kontrolki"),
+    )
+
+
 kryterium(
     "R.5.4",
-    "Kliknięcie przycisku ustawia jego tło na DodgerBlue, drugiego na SkyBlue; stan początkowy DodgerBlue",
+    "Kliknięcie przycisku ustawia jego tło na DodgerBlue, a drugiego na SkyBlue (sprawdzone dla obu przycisków)",
     wszystkie(
-        js_zawiera("skrypt.js", r"style\.background(Color)?\s*=\s*['\"]DodgerBlue['\"]", regex=True, bez_wielkosci=True),
-        js_zawiera("skrypt.js", r"style\.background(Color)?\s*=\s*['\"]SkyBlue['\"]", regex=True, bez_wielkosci=True),
-        html_zdarzenie(REZ, selektor="nav button", zdarzenie="onclick", plik_js="skrypt.js"),
+        _tla_przyciskow(s_rezerwacja, "SkyBlue", "DodgerBlue"),
+        _tla_przyciskow(s_uczestnik, "DodgerBlue", "SkyBlue"),
     ),
 )
 kryterium(
     "R.5.5",
     "Kliknięcie przycisku aktywuje kontrolki odpowiedniej sekcji i dezaktywuje sąsiedniej (disabled)",
-    wszystkie(
-        js_zawiera("skrypt.js", r"\.disabled\s*=|setAttribute\(\s*['\"]disabled|removeAttribute\(\s*['\"]disabled", regex=True),
-        js_zawiera("skrypt.js", r"getElementById\(\s*['\"](imie|nazwisko)['\"]\s*\)[^;]*disabled|querySelector[^;]*(imie|nazwisko|input)[^;]*disabled", regex=True, bez_wielkosci=True),
-        html_zdarzenie(REZ, selektor="nav button", zdarzenie="onclick", plik_js="skrypt.js"),
-    ),
+    wszystkie(_kontrolki(s_rezerwacja, 1, 0), _kontrolki(s_uczestnik, 0, 1)),
 )
+
+
+def _przewijanie(znak, oczekiwane):
+    """Klika 3 razy znak « lub » i porównuje kolejne obrazy oraz nazwy miejsc."""
+    zapisz = (
+        "js",
+        "(() => { const s = document.querySelectorAll('main section')[1], b = document.body.dataset;"
+        " b.slad = (b.slad || '') + s.querySelector('img').src.split('/').pop() + ' '"
+        " + s.querySelector('h4').textContent.trim() + '|'; })()",
+    )
+    s = uruchom_js(REZ, [("klik", "main section span", znak), zapisz] * 3)
+    if s.blad:
+        return False, s.blad
+    kolejne = s.soup.body.get("data-slad", "").strip("|").split("|")
+    return wszystkie(
+        js_bez_bledow(s),
+        (
+            [normalizuj_tekst(k) for k in kolejne] == [normalizuj_tekst(o) for o in oczekiwane],
+            f"po kliknięciach {znak} kolejno: {', '.join(kolejne)}; oczekiwano: {', '.join(oczekiwane)}",
+        ),
+    )
+
+
 kryterium(
     "R.5.6",
-    "Znak « zmienia obraz na poprzedni z zawinięciem: Barcelona -> Londyn -> Rzym -> Barcelona",
-    wszystkie(
-        html_zdarzenie(REZ, selektor="span", zdarzenie="onclick", plik_js="skrypt.js"),
-        js_zawiera("skrypt.js", "Barcelona"),
-        js_zawiera("skrypt.js", "Londyn"),
-        js_zawiera("skrypt.js", "Rzym"),
-        js_zawiera("skrypt.js", r"--|-=\s*1|-\s*1|\.pop\(|\.length", regex=True),
-    ),
+    "Znak « zmienia obraz i miejsce na poprzednie z zawinięciem: Barcelona -> Londyn -> Rzym -> Barcelona",
+    _przewijanie("«", ["3.jpg Londyn", "2.jpg Rzym", "1.jpg Barcelona"]),
 )
 kryterium(
     "R.5.7",
-    "Znak » zmienia obraz na następny z zawinięciem: Barcelona -> Rzym -> Londyn -> Barcelona",
-    wszystkie(
-        html_zdarzenie(REZ, selektor="span", zdarzenie="onclick", plik_js="skrypt.js"),
-        js_zawiera("skrypt.js", r"\+\+|\+=\s*1|\+\s*1|%", regex=True),
-        js_zawiera("skrypt.js", r"\.src\s*=|setAttribute\(\s*['\"]src['\"]", regex=True),
-    ),
+    "Znak » zmienia obraz i miejsce na następne z zawinięciem: Barcelona -> Rzym -> Londyn -> Barcelona",
+    _przewijanie("»", ["2.jpg Rzym", "3.jpg Londyn", "1.jpg Barcelona"]),
 )
 
 kryterium("Pliki", "Plik przeglądarka.txt istnieje i nie jest pusty", przegladarka_ok())
