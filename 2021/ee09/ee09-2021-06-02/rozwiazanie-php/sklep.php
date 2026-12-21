@@ -15,7 +15,7 @@
             <ol>
                 <li>warzywa</li>
                 <li>owoce</li>
-                <li><a href="http://terapiasokami.pl/" target="_blank">soki</a></li>
+                <li><a href="https://terapiasokami.pl/" target="_blank">soki</a></li>
             </ol>
         </section>
     </header>

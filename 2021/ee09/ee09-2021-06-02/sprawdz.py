@@ -158,7 +158,7 @@ kryterium(
     "R.3.2",
     "Odnośnik do https://terapiasokami.pl/ otwierany w nowym oknie (target='_blank')",
     wszystkie(
-        html_element(s, "a[href*='terapiasokami.pl']"),
+        html_element(s, "a[href^='https://terapiasokami.pl']"),
         html_atrybut(s, "a[href*='terapiasokami.pl']", "target", "_blank"),
     ),
 )
