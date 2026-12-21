@@ -72,12 +72,12 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `zamowienia` WRITE;
 ALTER TABLE `zamowienia` DISABLE KEYS;
 INSERT INTO `zamowienia` VALUES
-(1,1,'2017-01-16','rÃ³Å¼a',250),
+(1,1,'2017-01-16','róża',250),
 (2,1,'2017-01-10','gerbera',120),
-(3,2,'2017-01-06','rÃ³Å¼a',200),
-(4,2,'2017-01-09','goÅºdzik',170),
-(5,1,'2017-01-07','rÃ³Å¼a',125),
-(6,1,'2017-01-11','rÃ³Å¼a',75);
+(3,2,'2017-01-06','róża',200),
+(4,2,'2017-01-09','goździk',170),
+(5,1,'2017-01-07','róża',125),
+(6,1,'2017-01-11','róża',75);
 ALTER TABLE `zamowienia` ENABLE KEYS;
 UNLOCK TABLES;
 COMMIT;
