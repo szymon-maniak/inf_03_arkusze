@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2026-06-02", baza="wodospady")
+start("inf03-2026-06-02", baza="wodospady", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy wodospady udokumentowany w pliku import.jpg (cały ekran z paskiem zadań)")
@@ -12,40 +12,44 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: identyfikatory i nazwy wszystkich kontynentów (id 1-7)",
-    zapytanie(
-        1,
-        wierszy=7,
-        min_wierszy=7,
-        warunek_wierszy=lambda w: (
-            sorted(int(r[0]) for r in w) == list(range(1, 8)),
-            f"oczekiwano idKontynent 1-7, otrzymano {sorted(r[0] for r in w)}",
-        ),
-    ),
+    wszystkie(zapytanie(1, wierszy=7), zapytanie_jak_wzor(1, "SELECT idKontynent, nazwa FROM kontynenty")),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwa, wartoscCechy, plik dla wodospadów z Polski (4 rekordy)",
-    zapytanie(
-        2,
-        wierszy=4,
-        kolumn=3,
-        sql_zawiera=r"idRodzaj\s*=\s*10|rodzaj",
-        warunek_wierszy=lambda w: (
-            {r[0] for r in w} == {"Kamieńczyk", "Mała Siklawa", "Wielka Siklawa", "Wilczki"},
-            f"oczekiwano Kamieńczyk, Mała Siklawa, Wielka Siklawa, Wilczki; otrzymano {[r[0] for r in w]}",
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=4,
+            kolumn=3,
+            warunek_wierszy=lambda w: (
+                {r[0] for r in w} == {"Kamieńczyk", "Mała Siklawa", "Wielka Siklawa", "Wilczki"},
+                f"oczekiwano Kamieńczyk, Mała Siklawa, Wielka Siklawa, Wilczki; otrzymano {[r[0] for r in w]}",
+            ),
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT nazwa, wartoscCechy, plik FROM obiekty WHERE idRodzaj = 10 AND panstwo = 'Polska'",
+            # szczyt w Polsce - sprawdza warunek, że obiekt jest wodospadem
+            przed="UPDATE obiekty SET panstwo = 'Polska', plik = 'szczyt.jpg' WHERE idObiekt = 30",
         ),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: idObiekt, panstwo, nazwa, wartoscCechy dla idRodzaj=10 i idKontynent=6 (8 rekordów: 42-45, 47, 48, 53, 54)",
-    zapytanie(
-        3,
-        wierszy=8,
-        kolumn=4,
-        warunek_wierszy=lambda w: (
-            sorted(int(r[0]) for r in w) == [42, 43, 44, 45, 47, 48, 53, 54],
-            f"oczekiwano id 42, 43, 44, 45, 47, 48, 53, 54, otrzymano {sorted(r[0] for r in w)}",
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=8,
+            kolumn=4,
+            warunek_wierszy=lambda w: (
+                sorted(int(r[0]) for r in w) == [42, 43, 44, 45, 47, 48, 53, 54],
+                f"oczekiwano id 42, 43, 44, 45, 47, 48, 53, 54, otrzymano {sorted(r[0] for r in w)}",
+            ),
+        ),
+        zapytanie_jak_wzor(
+            3, "SELECT idObiekt, panstwo, nazwa, wartoscCechy FROM obiekty WHERE idRodzaj = 10 AND idKontynent = 6"
         ),
     ),
 )
@@ -55,23 +59,37 @@ kryterium(
     wszystkie(
         zapytanie(4, sql_zawiera=r"INSERT\s+INTO\s+`?osiagniecia`?"),
         sql_sprawdz("SELECT idObiekt, idTurysta FROM osiagniecia", zawiera_wiersz=(34, 2)),
+        zapytanie_jak_wzor(
+            4,
+            "INSERT INTO osiagniecia (idObiekt, idTurysta) VALUES (34, 2)",
+            # w tabeli są już rekordy - klucz wpisany na stałe da błąd albo inny numer niż automatyczny
+            przed="INSERT INTO osiagniecia (idObiekt, idTurysta) VALUES (28, 1), (29, 1)",
+        ),
     ),
 )
 kryterium(
     "R.1.7",
     "Zapytanie 5: idTurysta i nick z tabeli turysci (13 rekordów)",
-    zapytanie(5, wierszy=13, kolumn=2),
+    wszystkie(zapytanie(5, wierszy=13), zapytanie_jak_wzor(5, "SELECT idTurysta, nick FROM turysci")),
 )
 
 # Strony
 s_idx = pobierz_php("index.php")
-s_kont = pobierz_php("index.php", get={"kontynent": 1})
 b_header = blok(s_idx, selektor="header")
 b_main = blok(s_idx, selektor="main")
 b_aside = blok(s_idx, selektor="main aside")
 b_section = blok(s_idx, selektor="main section")
 b_article = blok(s_idx, selektor="article")
 b_footer = blok(s_idx, selektor="footer")
+
+# Odnośniki do index.php w bloku bocznym: {nazwa kontynentu: parametry GET} (nazwa parametru nie jest narzucona)
+_kontynenty = {
+    a.get_text(" ", strip=True): dict(urllib.parse.parse_qsl(urllib.parse.urlparse(a["href"]).query))
+    for a in s_idx.soup.select("main aside a[href]")
+    if urllib.parse.urlparse(a["href"]).path.removeprefix("./") in ("index.php", "")
+}
+s_azja = pobierz_php("index.php", get=_kontynenty.get("Azja"))
+s_afryka = pobierz_php("index.php", get=_kontynenty.get("Afryka"))
 
 # R.2 Zawartość witryny internetowej
 kryterium("R.2.1", "Grafika siklawica.jpg ma wymiary 133x200 px (±5 px)", obraz("siklawica.jpg", 133, 200, tolerancja=5))
@@ -101,7 +119,7 @@ kryterium(
         html_tekst(b_header, "h2", "Łowcy wodospadów"),
         html_tekst(b_section, "h4", "Wpisz osiągnięcie do bazy"),
         html_tekst(b_article, "h3", "Wodospady w Polsce"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Autor:"),
     ),
 )
 kryterium("R.2.6", "W bloku sekcji tabela o czterech kolumnach", html_tabela(b_section, kolumn=4, wymagaj_td=True))
@@ -157,8 +175,8 @@ kryterium(
     "R.3.3",
     "Przynajmniej jeden odnośnik z nazwą kontynentu prowadzi do index.php",
     (
-        b_aside.tag is not None and any((a.get("href") or "").startswith("index.php") for a in b_aside.tag.find_all("a")),
-        "brak odnośnika do index.php w bloku bocznym",
+        any(r[0] in _kontynenty for r in sql_wiersze("SELECT nazwa FROM kontynenty")),
+        "w bloku bocznym brak odnośnika do index.php, którego treścią jest nazwa kontynentu",
     ),
 )
 kryterium(
@@ -269,57 +287,75 @@ kryterium(
         ),
     ),
 )
+
+
+def _tabela_kontynentu(podstrona, id_kontynentu):
+    """Sprawdza, czy tabela zawiera wiersz nagłówkowy i dokładnie wodospady wybranego kontynentu."""
+    dane = sql_wiersze(
+        f"SELECT idObiekt, panstwo, nazwa, wartoscCechy FROM obiekty WHERE idRodzaj = 10 AND idKontynent = {id_kontynentu}"
+    )
+    return wszystkie(
+        php_ok(podstrona),
+        html_tabela(podstrona, "section table", wierszy=len(dane) + 1),
+        html_wiersze_tabeli(podstrona, dane, "section table", kolejnosc=False),
+    )
+
+
 kryterium(
     "R.5.4",
     "Skrypt 1: odnośniki do index.php z id kontynentu (GET) i nazwą jako treścią (7 odnośników); zmiana tabeli po kliknięciu",
     wszystkie(
-        html_element(b_aside, "a[href^='index.php?']", dokladnie=7),
-        html_tekst(b_aside, "a", ["Europa", "Azja"]),
-        (
-            [tr.get_text("|", strip=True) for tr in s_idx.soup.select("section table tr")[1:]]
-            != [tr.get_text("|", strip=True) for tr in s_kont.soup.select("section table tr")[1:]],
-            "zawartość tabeli nie zmienia się po wybraniu kontynentu",
+        html_element(b_aside, "a", dokladnie=7),
+        *(
+            (
+                list(_kontynenty.get(nazwa, {}).values()) == [str(id_kontynentu)],
+                f"brak odnośnika {nazwa!r} przesyłającego id {id_kontynentu}",
+            )
+            for id_kontynentu, nazwa in sql_wiersze("SELECT idKontynent, nazwa FROM kontynenty")
         ),
+        _tabela_kontynentu(s_azja, 1),
+        _tabela_kontynentu(s_afryka, 2),
     ),
 )
 kryterium(
     "R.5.5",
     "Skrypt 2: zapytanie 3 z identyfikatorem kontynentu z $_GET (gdy istnieje)",
-    kod_php("index.php", r"\$_GET\s*\[.+?\]"),
+    wszystkie(
+        kod_php("index.php", r"\$_GET\s*\[.+?\]"),
+        kod_php("index.php", r"SELECT\b[^;]*\bobiekty\b[^;]*\bidKontynent`?\s*=[\s'\"{.(]*[$?:]"),
+        php_ok(s_idx),
+        php_ok(s_azja),
+    ),
 )
 kryterium(
     "R.5.6",
-    "Skrypt 2: wszystkie rekordy zapytania 3 jako wiersze tabeli (8 wierszy dla kontynentu 6, 4 komórki w wierszu)",
-    wszystkie(
-        php_ok(s_idx),
-        (
-            len(s_idx.soup.select("section table tr")) == 9
-            and all(len(tr.find_all("td")) == 4 for tr in s_idx.soup.select("section table tr")[1:]),
-            f"tabela ma {len(s_idx.soup.select('section table tr'))} wierszy (oczekiwano 9 z nagłówkiem), 4 komórki td w każdym wierszu danych",
-        ),
-    ),
+    "Skrypt 2: wszystkie rekordy zapytania 3 jako wiersze tabeli, pola w odpowiednich komórkach (8 wierszy dla kontynentu 6)",
+    _tabela_kontynentu(s_idx, 6),
 )
+_turysci = sql_wiersze("SELECT idTurysta, nick FROM turysci")
 kryterium(
     "R.5.7",
     "Skrypt 3: nicki turystów jako opcje listy rozwijanej (13), id w atrybucie value",
     wszystkie(
         html_element(b_section, "select option", dokladnie=13),
-        (
-            all((o.get("value") or "").strip().isdigit() for o in s_idx.soup.select("select option")),
-            "atrybuty value opcji nie są identyfikatorami",
-        ),
+        *(html_znacznik(b_section, f"select option[value='{id_turysty}']", tekst=nick) for id_turysty, nick in _turysci),
     ),
-)
-kryterium(
-    "R.5.8",
-    "Skrypt 4 działa tylko po wysłaniu danych z formularza (isset / !empty / $_POST)",
-    kod_php("index.php", r"(isset|empty)\s*\(\s*\$_POST|\$_SERVER\s*\[\s*['\"]REQUEST_METHOD['\"]\s*\]"),
 )
 _el_id = s_idx.soup.select_one("section form input[type='number']")
 _el_tur = s_idx.soup.select_one("section form select")
 _pole_id = _el_id.get("name") if _el_id else "idWodospadu"
 _pole_tur = _el_tur.get("name") if _el_tur else "turysta"
 wykonaj_sql("DELETE FROM osiagniecia")
+_bez_formularza = pobierz_php("index.php")
+kryterium(
+    "R.5.8",
+    "Skrypt 4 działa tylko po wysłaniu danych z formularza (isset / !empty / $_POST)",
+    wszystkie(
+        kod_php("index.php", r"(isset|empty)\s*\(\s*\$_POST|\$_SERVER\s*\[\s*['\"]REQUEST_METHOD['\"]\s*\]"),
+        php_ok(_bez_formularza),
+        sql_sprawdz("SELECT * FROM osiagniecia", wierszy=0),
+    ),
+)
 _p1 = wyslij_formularz("index.php", wartosci={_pole_id: 42, _pole_tur: 3})
 _p2 = wyslij_formularz("index.php", wartosci={_pole_id: 45, _pole_tur: 5})
 kryterium(
