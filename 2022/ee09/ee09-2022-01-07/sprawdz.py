@@ -154,8 +154,8 @@ kryterium(
     "R.3.2",
     "Odnośnik 'Odkryj więcej zdjęć' prowadzący do https://pixabay.com",
     wszystkie(
-        html_tekst(b_prawy, "a[href*='pixabay.com']", "Odkryj więcej zdjęć"),
-        html_element(b_prawy, "a[href*='pixabay.com']"),
+        html_tekst(b_prawy, "a[href^='https://pixabay.com']", "Odkryj więcej zdjęć"),
+        html_element(b_prawy, "a[href^='https://pixabay.com']"),
     ),
 )
 
