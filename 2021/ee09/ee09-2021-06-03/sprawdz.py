@@ -2,9 +2,32 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import sprawdzarka
 from sprawdzarka import *
+from PIL import ImageStat
 
 start("ee09-2021-06-03", baza="dane3", import_sql="dane.sql")
+
+
+def _skadrowany(nazwa):
+    """Obraz ma być fragmentem oryginału (skadrowany w pionie), a nie całym obrazem ściśniętym."""
+    ok, powod = plik_istnieje(nazwa)
+    if not ok:
+        return False, powod
+    oryginal = sprawdzarka._stan.folder_materialow / nazwa
+    if not oryginal.is_file():
+        return False, f"brak oryginału materialy/{nazwa} do porównania"
+    im = Image.open(sprawdzarka._stan.folder_rozwiazania / nazwa).convert("L")
+    wzor = Image.open(oryginal).convert("L")
+
+    def roznica(a):
+        return ImageStat.Stat(ImageChops.difference(im, a)).mean[0]
+
+    kadr = min((roznica(wzor.crop((0, y, im.width, y + im.height))) for y in range(wzor.height - im.height + 1)), default=255)
+    if kadr >= roznica(wzor.resize(im.size)):
+        return False, f"{nazwa} jest ściśnięty zamiast skadrowany"
+    return True, ""
+
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -94,7 +117,10 @@ b_kontener = rodzic(b_stopka, "kontener całej strony")
 kryterium(
     "R.2.1",
     "Plik koralowa_wyspa.jpg skadrowany do 226×150 px (dokładnie), JPEG",
-    obraz("koralowa_wyspa.jpg", szerokosc=226, wysokosc=150, tolerancja=0, format="JPEG"),
+    wszystkie(
+        obraz("koralowa_wyspa.jpg", szerokosc=226, wysokosc=150, tolerancja=0, format="JPEG"),
+        _skadrowany("koralowa_wyspa.jpg"),
+    ),
 )
 
 kryterium("R.2.2", "Witrynę zapisano w pliku video.php", plik_istnieje("video.php"))
