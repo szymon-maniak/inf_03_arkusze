@@ -21,15 +21,17 @@
     <section id="sekcja1">
         <!-- skrypt 3 -->
         <?php
-            $id = $_GET['id'];
-            $imie = $_GET['imie'];
-            $nazwisko = $_GET['nazwisko'];
-            echo "<h2>$imie $nazwisko</h2>";
-            $zapytanie = "SELECT rok, sesja, przedmiot, punkty FROM arkusz JOIN wynik ON arkusz.symbol = wynik.symbol WHERE maturzysta_id = $id;";
-            $odpowiedz = mysqli_query($polaczenie, $zapytanie);
-            while($egzamin = mysqli_fetch_array($odpowiedz)){
-                echo "<h3>$egzamin[rok] $egzamin[sesja]</h3>";
-                echo "<p>$egzamin[przedmiot]: $egzamin[punkty]</p>";
+            if(isset($_GET['id']) && isset($_GET['imie']) && isset($_GET['nazwisko'])){
+                $id = $_GET['id'];
+                $imie = $_GET['imie'];
+                $nazwisko = $_GET['nazwisko'];
+                echo "<h2>$imie $nazwisko</h2>";
+                $zapytanie = "SELECT rok, sesja, przedmiot, punkty FROM arkusz JOIN wynik ON arkusz.symbol = wynik.symbol WHERE maturzysta_id = $id;";
+                $odpowiedz = mysqli_query($polaczenie, $zapytanie);
+                while($egzamin = mysqli_fetch_array($odpowiedz)){
+                    echo "<h3>$egzamin[rok] $egzamin[sesja]</h3>";
+                    echo "<p>$egzamin[przedmiot]: $egzamin[punkty]</p>";
+                }
             }
         ?>
     </section>
