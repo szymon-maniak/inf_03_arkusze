@@ -1,3 +1,4 @@
+import base64
 import sys
 from pathlib import Path
 
@@ -5,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2026-06-06", baza="recepty", uzytkownicy=["Lekarz"])
+start("inf03-2026-06-06", baza="recepty", uzytkownicy=["Lekarz"], bez_komentarzy=True)
 
 
 def _kolory_recepty(nazwa):
@@ -33,11 +34,27 @@ def _kolory_recepty(nazwa):
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy recepty udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
 kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQL", kwerendy_istnieja(1))
-kryterium("R.1.3", "Zapytanie 1: nazwy i ilości leków w sztukach (5 rekordów)", zapytanie(1, wierszy=5, kolumn=2, sql_zawiera=r"szt"))
+kryterium(
+    "R.1.3",
+    "Zapytanie 1: nazwy i ilości leków w sztukach (5 rekordów)",
+    wszystkie(
+        zapytanie(1, wierszy=5, kolumn=2),
+        zapytanie_jak_wzor(1, "SELECT nazwa, ilosc FROM leki WHERE jednostka = 'szt.'"),
+    ),
+)
 kryterium(
     "R.1.4",
     "Zapytanie 2: pacjenci urodzeni po 2000 z imieniem na 'a' (1 rekord: Anna Kowalska 2001)",
-    zapytanie(2, wierszy=1, kolumn=3, pierwszy_wiersz=("Anna", "Kowalska", 2001)),
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=3, pierwszy_wiersz=("Anna", "Kowalska", 2001)),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT imie, nazwisko, rokUr FROM pacjenci WHERE imie LIKE '%a' AND rokUr > 2000",
+            # rok 2000 (nie "po 2000") i imię z literą a w środku
+            przed="INSERT INTO pacjenci (imie, nazwisko, rokUr) VALUES ('Ewa', 'Nowak', 2000), ('Marek', 'Nowak', 2005),"
+                  " ('Julia', 'Nowak', 2010)",
+        ),
+    ),
 )
 kryterium(
     "R.1.5",
@@ -54,7 +71,7 @@ kryterium(
 kryterium(
     "R.1.6",
     "Zapytanie 4: użytkownik Lekarz na localhost z hasłem Lek@rz",
-    wszystkie(zapytanie(4, sql_zawiera=r"Lek@rz"), sql_uzytkownik("Lekarz", host="localhost")),
+    wszystkie(zapytanie(4), sql_haslo("Lekarz", "Lek@rz", host="localhost")),
 )
 
 # Strony
@@ -70,6 +87,58 @@ _wolne = [
 ]
 b_prawa2 = ElementRef(b_main.strona, _wolne[0] if _wolne else None, "blok sekcji prawa2 (bez obrazu)")
 b_footer = blok(S, selektor="footer")
+
+# Strona po działaniu skryptu - kryteria 5.5-5.9 nie zależą od sposobu tworzenia elementów (createElement lub innerHTML)
+s_po = uruchom_js(S)
+
+
+def _blok_prawa2(s):
+    """Blok sekcji prawa2 (bez obrazu) na stronie po działaniu skryptu."""
+    if s.blad:
+        return ElementRef(s, None, "blok sekcji prawa2")
+    wolne = [x for x in s.soup.select("main section:not(.recepty):not(.recepty section)") if not x.find("img")]
+    return ElementRef(s, wolne[0] if wolne else None, "blok sekcji prawa2 (bez obrazu)")
+
+
+b_recepty = _blok_prawa2(s_po)
+_json = (Path(__file__).resolve().parent / "materialy/dane.json").read_text(encoding="utf-8")
+_dane = json.loads(_json[_json.index("{"):_json.rindex("}") + 1])
+
+
+def _leki(recepta):
+    return [recepta[pole] for pole in ("lek1", "lek2", "lek3") if recepta[pole]]
+
+
+def _z_dodatkowa_recepta(recepta):
+    """Uruchamia stronę ze skryptem, w którym do tablicy recepty dopisano nowy element (plik zdającego się nie zmienia)."""
+    kod, blad = sprawdzarka._wczytaj_js("skrypt.js")
+    if blad:
+        return Strona(S, "", blad=blad)
+    nowy, ile = re.subn(
+        r"""(\brecepty["']?\s*[:=]\s*\[)""", lambda m: m.group(1) + json.dumps(recepta, ensure_ascii=False) + ",", kod, count=1
+    )
+    if not ile:
+        return Strona(S, "", blad="w skrypcie brak tablicy recepty")
+    adres = "data:text/javascript;charset=utf-8;base64," + base64.b64encode(nowy.encode("utf-8")).decode()
+    html = re.sub(
+        r"""(<script\b[^>]*\bsrc\s*=\s*["']?)(?:\./)?skrypt\.js""", lambda m: m.group(1) + adres, b_main.strona.html
+    ) if b_main.strona is not None else ""
+    return uruchom_js(Strona(S, html))
+
+
+def _bloki_recept(b_sekcja, recepty):
+    """Porównuje bloki .recepty z danymi: data w p, niepuste leki w ol, kod w h4."""
+    warunki = [html_element(b_sekcja, ".recepty", dokladnie=len(recepty))]
+    if warunki[0][0]:
+        for el, recepta in zip(b_sekcja.tag.select(".recepty"), recepty):
+            b = ElementRef(b_sekcja.strona, el, f"blok recepty {recepta['kod']}")
+            warunki += [
+                html_tekst(b, "p", f"Data wystawienia: {recepta['data']}"),
+                html_wartosci(b, "ol li", _leki(recepta)),
+                html_tekst(b, "h4", f"Kod: {recepta['kod']}"),
+            ]
+    return wszystkie(*warunki)
+
 
 # R.2 Zawartość witryny internetowej
 kryterium("R.2.1", "Grafika recepta.png ma przezroczyste tło i wymiary 100x100 px", obraz("recepta.png", 100, 100, przezroczyste=True))
@@ -104,7 +173,7 @@ kryterium(
         html_element(b_lewa2, "p", dokladnie=2),
         html_tekst(b_lewa1, "p", ["Agnieszka", "Nowak"]),
         html_tekst(b_lewa2, "p", ["lek. Marian Kowal", "numer PWZ: 4387203"]),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Autor strony:"),
     ),
 )
 kryterium(
@@ -120,10 +189,10 @@ kryterium(
     "R.2.8",
     "W bloku sekcji prawa2 blok z paragrafem i nagłówkiem h4 (w HTML lub skrypcie)",
     ktorykolwiek(
-        wszystkie(html_element(b_prawa2, "div p"), html_element(b_prawa2, "div h4")),
+        html_element(b_recepty, ":is(div, article, section):has(p):has(h4)"),
         wszystkie(
-            js_zawiera("skrypt.js", r"createElement\(\s*['\"]p['\"]", regex=True),
-            js_zawiera("skrypt.js", r"createElement\(\s*['\"]h4['\"]", regex=True),
+            js_zawiera("skrypt.js", r"createElement\(\s*['\"]p['\"]|<p\b", regex=True),
+            js_zawiera("skrypt.js", r"createElement\(\s*['\"]h4['\"]|<h4\b", regex=True),
         ),
     ),
 )
@@ -131,14 +200,14 @@ kryterium(
     "R.2.9",
     "Lista numerowana z przynajmniej jednym elementem (HTML lub skrypt)",
     ktorykolwiek(
-        html_element(S, "ol li"),
+        html_element(s_po, "ol li"),
         wszystkie(
-            js_zawiera("skrypt.js", r"createElement\(\s*['\"]ol['\"]", regex=True),
-            js_zawiera("skrypt.js", r"createElement\(\s*['\"]li['\"]", regex=True),
+            js_zawiera("skrypt.js", r"createElement\(\s*['\"]ol['\"]|<ol\b", regex=True),
+            js_zawiera("skrypt.js", r"createElement\(\s*['\"]li['\"]|<li\b", regex=True),
         ),
     ),
 )
-kryterium("R.2.10", "Numer zdającego w znaczniku <em>", html_element(b_footer, "em"))
+kryterium("R.2.10", "Numer zdającego w znaczniku <em>", html_podpis(b_footer, None, "Autor strony:", "em"))
 
 # R.3 Działanie witryny internetowej
 recznie("R.3.1", "Układ bloków w przeglądarce zgodny z ilustracją 4 w arkuszu")
@@ -242,77 +311,49 @@ kryterium(
     "R.5.3",
     "Dane ze struktury z dane.json (pełna struktura, odwołanie do tablicy recepty)",
     wszystkie(
-        js_zawiera("skrypt.js", r"recepty\s*[:\"']*\s*\[", regex=True),
-        js_zawiera("skrypt.js", "wystawca"),
-        js_zawiera("skrypt.js", r"recepty\s*\[\s*\w+\s*\]|recepty\.(length|forEach|map)|of\s+\w*\.?recepty", regex=True),
-        ktorykolwiek(
-            js_zawiera("skrypt.js", r"lek1"),
-            js_zawiera("skrypt.js", r"\[\s*['\"]lek"),
+        *(
+            js_zawiera("skrypt.js", rf"""["'`]{re.escape(wartosc)}["'`]""", regex=True)
+            for wartosc in [w for w in _dane.values() if isinstance(w, str)]
+            + [w for recepta in _dane["recepty"] for w in recepta.values() if w]
         ),
+        js_zawiera("skrypt.js", r"\w\.recepty\b|\brecepty['\"]?\s*\]|\brecepty\s*\[\s*\w+\s*\]", regex=True),
     ),
 )
+_nowa_recepta = {"id": "4", "data": "7.11.2025", "kod": "9876", "lek1": "Magnez", "lek2": "", "lek3": "Rutinoscorbin"}
+s_nowa = _z_dodatkowa_recepta(_nowa_recepta)
 kryterium(
     "R.5.4",
-    "Pętla po wszystkich elementach tablicy recepty (uniwersalnie, np. recepty.length)",
-    ktorykolwiek(
-        js_zawiera("skrypt.js", r"for\s*\([^)]*\.recepty\.length", regex=True),
-        js_zawiera("skrypt.js", r"for\s*\(\s*(let|const|var)\s+\w+\s+of\s+\w*\.?recepty", regex=True),
-        js_zawiera("skrypt.js", r"recepty\.(forEach|map)\s*\(", regex=True),
+    "Pętla po wszystkich elementach tablicy recepty (sprawdzone także po dopisaniu do tablicy nowej recepty)",
+    wszystkie(
+        js_zawiera("skrypt.js", r"\b(for|while)\s*\(|\.(forEach|map)\s*\(", regex=True),
+        html_element(_blok_prawa2(s_nowa), ".recepty", dokladnie=len(_dane["recepty"]) + 1),
     ),
 )
 kryterium(
     "R.5.5",
-    "Skrypt tworzy bloki (div) z klasą recepty i dołącza je do bloku sekcji prawej (appendChild)",
-    wszystkie(
-        js_zawiera("skrypt.js", r"createElement\(\s*['\"]div['\"]\s*\)", regex=True),
-        js_zawiera("skrypt.js", r"setAttribute\(\s*['\"]class['\"]\s*,\s*['\"]recepty['\"]|className\s*=\s*['\"]recepty['\"]|classList\.add\(\s*['\"]recepty['\"]|class=['\"]recepty['\"]", regex=True),
-        js_zawiera("skrypt.js", r"getElementById\(\s*['\"]prawa2['\"]\s*\)|querySelector\([^)]*prawa2", regex=True),
-        js_zawiera("skrypt.js", r"appendChild\(|innerHTML\s*\+=|insertAdjacentHTML", regex=True),
-    ),
+    "Skrypt tworzy bloki (np. div) z klasą recepty w bloku sekcji prawej",
+    wszystkie(js_bez_bledow(s_po), html_element(b_recepty, ".recepty")),
 )
-kryterium(
-    "R.5.6",
-    "Skrypt tworzy w bloku element <p> lub <h4>",
-    ktorykolwiek(
-        js_zawiera("skrypt.js", r"createElement\(\s*['\"](p|h4)['\"]\s*\)", regex=True),
-        js_zawiera("skrypt.js", r"<(p|h4)>", regex=True),
-    ),
-)
+kryterium("R.5.6", "Skrypt tworzy w bloku element <p> lub <h4>", html_element(b_recepty, ".recepty p, .recepty h4"))
 kryterium(
     "R.5.7",
-    "Skrypt tworzy listę <ol> z elementami <li> tylko dla niepustych pól lek1, lek2, lek3",
+    "Skrypt tworzy w bloku listę <ol> z elementami <li> tylko dla niepustych pól lek1, lek2, lek3",
     wszystkie(
-        ktorykolwiek(
-            js_zawiera("skrypt.js", r"createElement\(\s*['\"]ol['\"]\s*\)", regex=True),
-            js_zawiera("skrypt.js", r"<ol>", regex=True),
-        ),
-        ktorykolwiek(
-            js_zawiera("skrypt.js", r"createElement\(\s*['\"]li['\"]\s*\)", regex=True),
-            js_zawiera("skrypt.js", r"<li>", regex=True),
-        ),
-        js_zawiera("skrypt.js", r"lek2", bez_wielkosci=True),
-        js_zawiera("skrypt.js", r"lek3", bez_wielkosci=True),
-        js_zawiera("skrypt.js", r"(if\s*\(|!=\s*['\"]{2}|!==\s*['\"]{2}|\.length|\?)", regex=True),
+        html_element(b_recepty, ".recepty ol", dokladnie=len(_dane["recepty"])),
+        html_wartosci(b_recepty, ".recepty ol li", [lek for recepta in _dane["recepty"] for lek in _leki(recepta)]),
     ),
 )
 kryterium(
     "R.5.8",
-    "Na stronie tyle bloków, ile elementów w tablicy recepty (pętla), każdy z klasą recepty",
-    wszystkie(
-        js_zawiera("skrypt.js", r"(for|forEach|map)\b", regex=True),
-        js_zawiera("skrypt.js", r"recepty['\"]\)?|\.recepty\b|class=['\"]recepty", regex=True),
-        html_zdarzenie(S, selektor="body", zdarzenie="onload", plik_js="skrypt.js"),
-    ),
+    "Na stronie tyle bloków z klasą recepty, ile elementów w tablicy recepty (4)",
+    html_element(b_recepty, ".recepty", dokladnie=len(_dane["recepty"])),
 )
 kryterium(
     "R.5.9",
     "Każdy blok zawiera paragraf z datą, listę n-elementową i nagłówek h4 'Kod: '",
     wszystkie(
-        js_zawiera("skrypt.js", r"Data wystawienia", bez_wielkosci=True),
-        js_zawiera("skrypt.js", r"\.data\b|\[\s*['\"]data['\"]\s*\]", regex=True),
-        js_zawiera("skrypt.js", r"Kod:", bez_wielkosci=True),
-        js_zawiera("skrypt.js", r"\.kod\b|\[\s*['\"]kod['\"]\s*\]", regex=True),
-        js_zawiera("skrypt.js", r"createElement\(\s*['\"]h4['\"]\s*\)|<h4>", regex=True),
+        _bloki_recept(b_recepty, _dane["recepty"]),
+        _bloki_recept(_blok_prawa2(s_nowa), [_nowa_recepta, *_dane["recepty"]]),
     ),
 )
 
