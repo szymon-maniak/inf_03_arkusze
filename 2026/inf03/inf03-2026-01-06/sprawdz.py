@@ -3,8 +3,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
+from sprawdzarka import _parsuj_css
 
-start("inf03-2026-01-06", baza="choroby")
+start("inf03-2026-01-06", baza="choroby", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy choroby udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -67,6 +68,7 @@ kryterium(
 
 strona_get = pobierz_php("zdrowie.php")
 strona_post = wyslij_formularz("zdrowie.php", "5")
+strona_post_odra = wyslij_formularz("zdrowie.php", "6")
 
 b_header = blok(strona_get, selektor="header")
 b_nav = blok(strona_get, selektor="nav")
@@ -74,6 +76,7 @@ b_lewa = blok(strona_get, selektor="main > section", indeks=0)
 b_prawa = blok(strona_get, selektor="main > section", indeks=1)
 b_footer = blok(strona_get, selektor="footer")
 b_objawy_post = blok(strona_post, zawiera_selektor="span")
+b_objawy_odra = blok(strona_post_odra, zawiera_selektor="span")
 
 # R.2 Zawartość witryny internetowej
 kryterium(
@@ -104,18 +107,18 @@ kryterium(
 )
 kryterium(
     "R.2.5",
-    "h1 'Informacja o chorobach w Polsce', h2 'Choroby zakaźne' i 'Objawy chorób', <p> w stopce",
+    "h1 'Informacja o chorobach w Polsce', h2 'Choroby zakaźne' i 'Objawy chorób', <p> z numerem zdającego w stopce",
     wszystkie(
         html_tekst(b_header, "h1", "Informacja o chorobach w Polsce"),
         html_tekst(b_lewa, "h2", "Choroby zakaźne"),
         html_tekst(b_prawa, "h2", "Objawy chorób"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Stronę opracował:"),
     ),
 )
 kryterium(
     "R.2.6",
     "Grafika zdrowia.png z tekstem alternatywnym 'Życzymy zdrowia!'",
-    html_atrybut(strona_get, "img", "alt", "Życzymy zdrowia!", tolerancyjnie=True),
+    html_znacznik(strona_get, "img", {"src": "zdrowia.png", "alt": "Życzymy zdrowia!"}),
 )
 kryterium(
     "R.2.7",
@@ -228,7 +231,7 @@ kryterium(
 )
 kryterium(
     "R.4.6",
-    "padding 10px (header/nav/footer), blok skryptu 3: padding 30px, margin 50px 180px 0 50px; a: margin-left 70px",
+    "padding 10px (header/nav/footer), blok skryptu 3: padding 30px, margin 50px 180px 0 50px; a: jedynie margin-left 70px",
     wszystkie(
         css_dla("styl.css", b_header, "padding", "10px"),
         css_dla("styl.css", b_nav, "padding", "10px"),
@@ -236,6 +239,7 @@ kryterium(
         css_dla("styl.css", b_objawy_post, "padding", "30px"),
         css_dla("styl.css", b_objawy_post, "margin", "50px 180px 0 50px"),
         css("styl.css", "a", "margin-left", "70px"),
+        css_jedynie("styl.css", strona_get, "margin", {"left": "70px"}, "a", wszystkie=True),
     ),
 )
 kryterium(
@@ -243,14 +247,24 @@ kryterium(
     "Blok ze skryptem 3: border 1px dotted black",
     css_dla("styl.css", b_objawy_post, "border", "1px dotted black"),
 )
+
+
+def _obraz_na_wierzchu():
+    reguly, _, blad = _parsuj_css("styl.css")
+    if blad:
+        return False, blad
+    z_index = reguly.get("img", {}).get("z-index", "")
+    return bool(re.fullmatch(r"\+?0*[1-9]\d*", z_index)), f"w styl.css z-index obrazu to {z_index!r}, oczekiwano liczby większej od 0"
+
+
 kryterium(
     "R.4.8",
-    "img: position absolute, left 100px, top 500px, z-index",
+    "img: position absolute, left 100px, top 500px, zawsze na wierzchu (z-index większy od 0)",
     wszystkie(
         css("styl.css", "img", "position", "absolute"),
         css("styl.css", "img", "left", "100px"),
         css("styl.css", "img", "top", "500px"),
-        css("styl.css", "img", "z-index", None),
+        _obraz_na_wierzchu(),
     ),
 )
 kryterium(
@@ -285,17 +299,17 @@ kryterium("R.5.3", "Wysłane przynajmniej jedno zapytanie do bazy", kod_php("zdr
 kryterium(
     "R.5.4",
     "Skrypt 1 wyświetla 7 chorób zakaźnych w <ol><li>",
-    wszystkie(
-        html_element(b_lewa, "ol li", dokladnie=7),
-        html_tekst(b_lewa, "ol li", ["angina", "COVID-19", "grypa", "świnka"]),
-    ),
+    html_wartosci(b_lewa, "ol li", ["angina", "COVID-19", "grypa", "odra", "ospa", "różyczka", "świnka"]),
 )
 kryterium(
     "R.5.5",
     "Skrypt 2 wypełnia <select> 16 opcjami chorób (value=id, tekst=nazwa)",
     wszystkie(
         html_element(b_prawa, "select option", dokladnie=16),
-        html_atrybut(b_prawa, "select option", "value", "5"),
+        *(
+            html_znacznik(b_prawa, f"select option[value='{id_choroby}']", tekst=nazwa)
+            for id_choroby, nazwa in sql_wiersze("SELECT id, nazwa FROM choroby")
+        ),
     ),
 )
 kryterium(
@@ -308,16 +322,27 @@ kryterium(
 )
 kryterium(
     "R.5.7",
-    "Skrypt 3 wysyła zmodyfikowane zapytanie 3 dla wybranej choroby (id=5 -> 6 objawów)",
+    "Skrypt 3 wysyła zmodyfikowane zapytanie 3 dla wybranej choroby (id=5 -> 6 objawów, id=6 -> 4 objawy)",
     wszystkie(
         kod_php("zdrowie.php", r"id_choroby"),
         html_element(b_objawy_post, "span", dokladnie=6),
+        html_element(b_objawy_odra, "span", dokladnie=4),
     ),
 )
+
+objawy = ["ból głowy", "gorączka", "mdłości", "rozwolnienie", "wymioty", "drgawki"]
+
+
+def _spacje_przy_objawach():
+    tekst = b_objawy_post.tag.get_text() if b_objawy_post.tag else ""
+    sklejone = [o for o in objawy if not re.search(rf"(?<!\S){re.escape(o)}(?!\S)", tekst, re.I)]
+    return not sklejone, f"brak spacji przed lub po objawie: {', '.join(sklejone)}"
+
+
 kryterium(
     "R.5.8",
-    "Skrypt 3 wyświetla objawy w <span> (dla id=5: ból głowy, gorączka, mdłości, rozwolnienie, wymioty, drgawki)",
-    html_tekst(b_objawy_post, "span", ["ból głowy", "gorączka", "mdłości", "rozwolnienie", "wymioty", "drgawki"]),
+    f"Skrypt 3 wyświetla objawy w <span>, ze spacją przed i po (dla id=5: {', '.join(objawy)})",
+    wszystkie(html_wartosci(b_objawy_post, "span", objawy, kolejnosc=False), _spacje_przy_objawach()),
 )
 recznie("R.5.9", "Zastosowana zmienna oraz nazwy wszystkich zmiennych znaczące (PL lub EN)")
 
