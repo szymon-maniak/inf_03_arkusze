@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2024-06-01", baza="psy", import_sql=False, uruchom_kwerendy=False)
+start("ee09-2024-06-01", baza="psy", import_sql=False, uruchom_kwerendy=False, bez_komentarzy=True)
 
 
 def _uruchom_kwerende(nr):
@@ -137,7 +137,15 @@ kryterium(
 kryterium(
     "R.1.5",
     "Zapytanie 3: wybór jedynie pola login z tabeli uzytkownicy (min. 11 rekordów)",
-    zapytanie(3, min_wierszy=11, kolumn=1, nazwy_kolumn=["login"]),
+    zapytanie(
+        3,
+        min_wierszy=11,
+        kolumn=1,
+        nazwy_kolumn=["login"],
+        # wszystkie loginy z tabeli
+        wszystkie_wiersze=sql_wiersze("SELECT login FROM uzytkownicy"),
+        kolejnosc=False,
+    ),
 )
 
 kryterium(
@@ -159,6 +167,7 @@ kryterium(
 
 s = pobierz_php("logowanie.php")
 s_puste = wyslij_formularz("logowanie.php", ["", "abc", "abc"])
+s_puste_hasla = [wyslij_formularz("logowanie.php", ["PustyTest", h1, h2]) for h1, h2 in (("", "abc"), ("abc", ""), ("", ""))]
 s_istnieje = wyslij_formularz("logowanie.php", ["Ewa", "abc", "abc"])
 s_rozne = wyslij_formularz("logowanie.php", ["InnyTest", "abc", "xyz"])
 s_dodane = wyslij_formularz("logowanie.php", ["NowyTest", "tajne123", "tajne123"])
@@ -252,7 +261,11 @@ kryterium(
     ),
 )
 
-kryterium("R.2.10", "W stopce napis 'Stronę wykonał: ...'", html_tekst(b_stopka, None, "Stronę wykonał:"))
+kryterium(
+    "R.2.10",
+    "W stopce napis 'Stronę wykonał: ' i numer zdającego",
+    html_podpis(b_stopka, None, "Stronę wykonał:"),
+)
 
 # ---------------------------------------------------------------------------
 # R.3 Działanie witryny internetowej
@@ -365,7 +378,14 @@ kryterium(
                 css_dla("styl4.css", b_prawy1, "padding-right", "30px", selektor_html="form"),
             ),
         ),
-        css_dla("styl4.css", b_prawy1, "margin", "5px", selektor_html="form input[type='password']"),
+        css_dla(
+            "styl4.css",
+            b_prawy1,
+            "margin",
+            "5px",
+            selektor_html="form input:not([type='submit']):not([type='button']):not([type='reset'])",
+            wszystkie=True,
+        ),
     ),
 )
 
@@ -395,6 +415,7 @@ kryterium(
     wszystkie(
         php_ok(s),
         php_ok(s_puste),
+        *(php_ok(s_p) for s_p in s_puste_hasla),
         php_ok(s_istnieje),
         php_ok(s_rozne),
         php_ok(s_dodane),
@@ -419,6 +440,7 @@ kryterium(
     wszystkie(
         (s_puste.kod_http == 200, "strona PHP nie działa"),
         html_tekst(b_prawy1_puste, None, "wypełnij wszystkie pola"),
+        *(html_tekst(blok(s_p, zawiera_tekst="Zapisz się"), None, "wypełnij wszystkie pola") for s_p in s_puste_hasla),
         nie_(html_tekst(b_prawy1_dodane, None, "wypełnij wszystkie pola"), "komunikat wyświetla się także dla pełnych danych"),
     ),
 )
