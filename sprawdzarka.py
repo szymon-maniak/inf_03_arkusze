@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -28,6 +29,15 @@ DB_HOST = "localhost"
 DB_PORT = 3306
 DB_USER = "root"
 DB_PASS = ""
+
+# Kopie baz istniejących przed testem (na czas testu) i foldery z mysqldump / mysql, gdy nie ma ich w PATH
+KOPIE = Path.home() / ".sprawdzarka_kopie"
+_FOLDERY_MYSQL = (
+    [r"C:\xampp\mysql\bin", r"D:\xampp\mysql\bin"] if os.name == "nt" else
+    ["/Applications/XAMPP/xamppfiles/bin", "/opt/lampp/bin", "/usr/local/mysql/bin"]
+    + [f"{brew}/{f}" for brew in ("/opt/homebrew", "/usr/local")
+       for f in ("bin", "opt/mariadb/bin", "opt/mysql/bin", "opt/mysql-client/bin")]
+)
 
 # Kolory w terminalu
 _KOLORY = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
@@ -163,7 +173,8 @@ class _Stan:
         self.bez_komentarzy = False
         self.pliki_sql = []
         self.czysc_tabele = []
-        self.baza_testowa = None
+        self.conn_kopii = None  # połączenie z blokadą „sprawdzarka”, używane do kopii i przywracania
+        self.plik_stanu = None  # opis tego, co trzeba przywrócić po teście
         self.kopia_po = None  # zapytania wykonane na niezmienionej kopii bazy (None = kopię trzeba utworzyć)
         self.tabela_jak_baza = False
 
@@ -171,7 +182,30 @@ class _Stan:
 _stan = _Stan()
 
 
+# Ctrl+C, a w Windows także Ctrl+Break (tak przerywa test repo.py)
+_SYGNALY = [signal.SIGINT] + ([signal.SIGBREAK] if os.name == "nt" else [])
+if os.name == "nt":
+    signal.signal(signal.SIGBREAK, signal.default_int_handler)
+
+
 def _posprzataj():
+    """Zatrzymuje serwer PHP i przywraca bazę oraz konta sprzed testu. Zwraca False, gdy to się nie udało."""
+    poprzednie = [signal.signal(s, signal.SIG_IGN) for s in _SYGNALY]  # kolejne Ctrl+C nie przerwie przywracania
+    try:
+        _zatrzymaj_php()
+        if _stan.conn is not None:
+            try:
+                _stan.conn.close()
+            except Exception:
+                pass
+            _stan.conn = None
+        return _zakoncz_kopie()
+    finally:
+        for s, obsluga in zip(_SYGNALY, poprzednie):
+            signal.signal(s, obsluga)
+
+
+def _zatrzymaj_php():
     if _stan.php_proc is not None:
         try:
             _stan.php_proc.terminate()
@@ -183,19 +217,6 @@ def _posprzataj():
                 pass
         _stan.php_proc = None
         _stan.php_port = None
-    if _stan.conn is not None:
-        if _stan.baza_testowa:
-            try:
-                with _stan.conn.cursor() as cur:
-                    cur.execute(f"DROP DATABASE IF EXISTS `{_stan.baza_testowa}`")
-            except Exception:
-                pass
-            _stan.baza_testowa = None
-        try:
-            _stan.conn.close()
-        except Exception:
-            pass
-        _stan.conn = None
 
 
 atexit.register(_posprzataj)
@@ -428,7 +449,8 @@ def wynik():
             kryterium("PHP", "PHP: brak błędów i ostrzeżeń na stronach", (False, lista))
         else:
             kryterium("PHP", "PHP: brak błędów i ostrzeżeń na stronach", True)
-    _posprzataj()
+    if not _posprzataj():
+        sys.exit(1)
     print("-" * 60)
     print(
         f"Podsumowanie: "
@@ -578,19 +600,311 @@ def _podziel_sql(tekst):
     return instrukcje
 
 
+# ---------------------------------------------------------------------------
+# Kopia i przywracanie baz oraz kont, które istniały przed testem
+#
+# Przed pierwszym DROP w folderze KOPIE powstaje kopia bazy (.sql) i plik stanu (.json): co było przed testem
+# i co trzeba przywrócić. Plik stanu znika dopiero po udanym przywróceniu, więc gdy skrypt zostanie zabity,
+# dokończy to następne uruchomienie. Blokada GET_LOCK pilnuje, żeby naraz działał jeden test.
+# ---------------------------------------------------------------------------
+
+class _BladKopii(Exception):
+    pass
+
+
+def _komunikat(tekst):
+    try:
+        print("Sprawdzarka:", " ".join(tekst.split()), file=sys.stderr, flush=True)
+    except (OSError, ValueError):  # np. zamknięty terminal – przywracanie ma działać dalej
+        pass
+
+
+def _polacz():
+    return pymysql.connect(host=DB_HOST, port=DB_PORT, user=DB_USER, password=DB_PASS, charset="utf8mb4", autocommit=True)
+
+
+def _polacz_do_kopii():
+    conn = _polacz()
+    with conn.cursor() as cur:
+        cur.execute("SET SESSION foreign_key_checks = 0, lock_wait_timeout = 5")
+        try:
+            cur.execute("SET SESSION print_identified_with_as_hex = ON")  # MySQL 8: skrót hasła bez znaków binarnych
+        except pymysql.MySQLError:
+            pass
+        cur.execute("SELECT GET_LOCK('sprawdzarka', 15)")
+        if cur.fetchone()[0] != 1:
+            conn.close()
+            raise _BladKopii("inny test używa teraz tego serwera MySQL – poczekaj, aż się skończy")
+    return conn
+
+
+def _znajdz_mysql(nazwa):
+    """Ścieżka programu mysqldump albo mysql (mysql najlepiej z tego samego folderu co mysqldump)."""
+    foldery = os.pathsep.join(_FOLDERY_MYSQL)
+    dump = shutil.which("mysqldump") or shutil.which("mysqldump", path=foldery)
+    if nazwa == "mysqldump":
+        return dump
+    return (dump and shutil.which(nazwa, path=os.path.dirname(dump))) or shutil.which(nazwa) \
+        or shutil.which(nazwa, path=foldery)
+
+
+def _uruchom_mysql(nazwa, *argumenty, stdin=subprocess.DEVNULL):
+    program = _znajdz_mysql(nazwa)
+    if not program:
+        raise _BladKopii(f"nie znaleziono programu {nazwa} (szukam w PATH oraz w folderach XAMPP i Homebrew)")
+    # Osobna grupa procesów: Ctrl+C w terminalu nie może przerwać wczytywania kopii
+    grupa = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    w = subprocess.run(
+        [program, "--no-defaults", "--protocol=TCP", f"--host={DB_HOST}", f"--port={DB_PORT}", f"--user={DB_USER}",
+         "--loose-skip-ssl", "--default-character-set=utf8mb4", "--max-allowed-packet=1G", *argumenty],
+        cwd=KOPIE, env={**os.environ, "MYSQL_PWD": DB_PASS}, stdin=stdin, stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE, **grupa,
+    )
+    if w.returncode != 0:
+        raise _BladKopii(f"{nazwa} zakończył się błędem: {w.stderr.decode('utf-8', 'replace').strip()}")
+
+
+def _kopia_kompletna(plik):
+    """Czy plik istnieje, jest niepusty i kończy się linią „-- Dump completed” (mysqldump dopisuje ją na końcu)."""
+    if not plik.is_file() or plik.stat().st_size == 0:
+        return False
+    with plik.open("rb+") as f:
+        os.fsync(f.fileno())
+        f.seek(max(plik.stat().st_size - 300, 0))
+        return f.read().rstrip().rpartition(b"\n")[2].startswith(b"-- Dump completed")
+
+
+def _zrob_kopie(baza, plik):
+    if plik.exists():
+        raise _BladKopii(f"plik {plik} już istnieje")
+    try:
+        _uruchom_mysql("mysqldump", "--routines", "--triggers", "--events", "--hex-blob", "--comments",
+                       f"--result-file={plik.name}", baza)
+        if not _kopia_kompletna(plik):
+            raise _BladKopii("mysqldump utworzył niepełny plik")
+    except BaseException as e:
+        plik.unlink(missing_ok=True)
+        if isinstance(e, _BladKopii):
+            raise _BladKopii(f"nie udało się zrobić kopii bazy „{baza}”, więc baza nie została skasowana: {e}")
+        raise
+
+
+def _znajdz_baze(cur, baza):
+    """Nazwa istniejącej bazy (macOS i Windows nie rozróżniają w niej wielkości liter) albo None."""
+    cur.execute("SELECT @@lower_case_table_names")
+    bez_wielkosci = cur.fetchone()[0] != 0
+    cur.execute("SHOW DATABASES")
+    return next((n for (n,) in cur.fetchall() if n == baza or bez_wielkosci and n.lower() == baza.lower()), None)
+
+
+def _utworzenie_bazy(cur, baza):
+    """Instrukcja CREATE DATABASE z kodowaniem i porównaniem bazy."""
+    cur.execute(f"SHOW CREATE DATABASE `{baza}`")
+    return cur.fetchone()[1]
+
+
+def _konta(cur):
+    """{(nazwa, host): [CREATE USER ..., GRANT ..., ...]} dla wszystkich kont (bez ról MariaDB, które nie mają hosta)."""
+    konta = {}
+    cur.execute("SELECT User, Host FROM mysql.user WHERE Host <> ''")
+    for konto in cur.fetchall():
+        cur.execute("SHOW CREATE USER %s@%s", konto)
+        polecenia = [cur.fetchone()[0]]
+        cur.execute("SHOW GRANTS FOR %s@%s", konto)
+        konta[konto] = polecenia + [r[0] for r in cur.fetchall()]
+    return konta
+
+
+def _nadaj(cur, grant):
+    try:
+        cur.execute(grant)
+    except pymysql.MySQLError as e:
+        # Uprawnienia do tabeli, której już nie ma, da się nadać tylko razem z CREATE
+        m = re.match(r"GRANT (.+?) ON (.+?) TO (\S+)", grant)
+        if e.args[0] != 1146 or not m:
+            raise
+        cur.execute(grant.replace("GRANT ", "GRANT CREATE, ", 1))
+        cur.execute(f"REVOKE CREATE ON {m.group(2)} FROM {m.group(3)}")
+
+
+def _przywroc_konta(cur, konta, nazwy_testu):
+    """Przywraca zmienione lub usunięte konta i usuwa nowe, ale tylko o nazwach używanych w teście."""
+    przed = {(nazwa, host): polecenia for nazwa, host, polecenia in konta}
+    teraz = _konta(cur)
+    for konto, polecenia in przed.items():
+        if sorted(teraz.get(konto, [])) == sorted(polecenia):
+            continue
+        if konto[0] == DB_USER:
+            raise _BladKopii(f"test zmienił konto {DB_USER}@{konto[1]}, na którym działa sprawdzarka – popraw je ręcznie")
+        cur.execute("DROP USER IF EXISTS %s@%s", konto)
+        cur.execute(polecenia[0])
+        for grant in polecenia[1:]:
+            _nadaj(cur, grant)
+    for konto in teraz.keys() - przed.keys():
+        if konto[0] in nazwy_testu:
+            cur.execute("DROP USER IF EXISTS %s@%s", konto)
+    teraz = _konta(cur)
+    zle = [f"{n}@{h}" for (n, h), p in przed.items() if sorted(teraz.get((n, h), [])) != sorted(p)]
+    if zle:
+        raise _BladKopii(f"konta MySQL różnią się od tych sprzed testu: {', '.join(zle)}")
+
+
+def _zapisz_stan(plik, stan):
+    tymczasowy = plik.with_suffix(".tmp")
+    with tymczasowy.open("w", encoding="utf-8") as f:
+        json.dump(stan, f, ensure_ascii=False, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tymczasowy, plik)
+
+
+def _rozlacz_innych(cur, bazy):
+    """Kończy połączenia z podanymi bazami: przerwane zapytanie dalej działa na serwerze i blokowałoby DROP."""
+    cur.execute("SELECT CONNECTION_ID()")
+    moje = cur.fetchone()[0]
+    cur.execute("SHOW PROCESSLIST")
+    for nr, _, _, baza, *_ in cur.fetchall():
+        if nr != moje and baza and baza.lower() in bazy:
+            try:
+                cur.execute(f"KILL {nr}")
+            except pymysql.MySQLError:  # już się zakończyło
+                pass
+
+
+def _usun_baze(cur, baza):
+    """DROP DATABASE po teście. KILL wysłany na samym początku zapytania bywa pomijany, stąd kolejne próby."""
+    for zostalo in range(9, -1, -1):
+        _rozlacz_innych(cur, {baza.lower()})
+        try:
+            cur.execute(f"DROP DATABASE IF EXISTS `{baza}`")
+            return
+        except pymysql.MySQLError as e:
+            if e.args[0] != 1205 or not zostalo:  # 1205 = baza zablokowana przez inne połączenie
+                raise
+
+
+def _przywroc(conn, plik_stanu, po_przerwaniu=False):
+    """Przywraca bazę i konta opisane w pliku stanu, a po udanym przywróceniu usuwa kopię."""
+    stan = json.loads(plik_stanu.read_text(encoding="utf-8"))
+    with conn.cursor() as cur:
+        _usun_baze(cur, stan["baza_testowa"])
+        if stan["baza"]:
+            baza = stan["baza"]
+            kopia = KOPIE / stan["kopia"] if stan["kopia"] else None
+            if kopia and not _kopia_kompletna(kopia):
+                raise _BladKopii(f"brakuje pliku {kopia} albo jest niepełny")
+            if po_przerwaniu and _znajdz_baze(cur, baza):
+                # Od przerwania testu ktoś mógł zacząć używać tej bazy, więc jej zawartość też zostaje w pliku
+                _rozlacz_innych(cur, {baza.lower()})
+                zastapiona = KOPIE / f"{baza}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-zastapiona.sql"
+                _zrob_kopie(baza, zastapiona)
+                _komunikat(f"to, co było w bazie „{baza}” po przerwanym teście, zapisano w {zastapiona}")
+            _usun_baze(cur, baza)
+            if kopia:
+                cur.execute(stan["utworz"])
+                with kopia.open("rb") as f:
+                    _uruchom_mysql("mysql", "--binary-mode", baza, stdin=f)
+                if _utworzenie_bazy(cur, baza) != stan["utworz"]:
+                    raise _BladKopii(f"baza „{baza}” ma inne kodowanie niż przed testem")
+            stan["baza"] = stan["kopia"] = None
+            _zapisz_stan(plik_stanu, stan)
+            if kopia:
+                kopia.unlink()
+        _przywroc_konta(cur, stan["konta"], stan["nazwy_kont"])
+    plik_stanu.unlink()
+
+
+def _zabezpiecz_baze(baza, nazwy_kont):
+    """Kończy przywracanie po przerwanych testach, zapisuje kopię bazy i kont, a potem usuwa bazę."""
+    KOPIE.mkdir(mode=0o700, exist_ok=True)
+    conn = _stan.conn_kopii = _polacz_do_kopii()
+    with conn.cursor() as cur:
+        cur.execute("SELECT @@port, @@datadir")
+        serwer = "{} {}".format(*cur.fetchone())
+        for plik in sorted(KOPIE.glob("*.json")):
+            if json.loads(plik.read_text(encoding="utf-8"))["serwer"] != serwer:
+                _komunikat(f"pomijam {plik} – to kopia z innego serwera MySQL")
+                continue
+            _komunikat(f"poprzedni test został przerwany – przywracam bazę i konta według {plik}")
+            try:
+                _przywroc(conn, plik, po_przerwaniu=True)
+            except (_BladKopii, OSError, pymysql.MySQLError, KeyError) as e:
+                raise _BladKopii(f"nie udało się dokończyć przywracania według {plik}: {e}")
+
+        nazwa = f"{baza}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
+        stan = {"serwer": serwer, "baza": baza, "kopia": None, "utworz": None,
+                "baza_testowa": f"sprawdzarka_test_{os.getpid()}", "nazwy_kont": sorted(nazwy_kont),
+                "konta": [[*konto, polecenia] for konto, polecenia in _konta(cur).items()]}
+        istniejaca = _znajdz_baze(cur, baza)
+        if istniejaca:
+            brak = [n for n in ("mysqldump", "mysql") if not _znajdz_mysql(n)]
+            if brak:
+                raise _BladKopii(f"baza „{baza}” już istnieje, a bez programu {' i '.join(brak)} nie da się zrobić i "
+                                 "przywrócić jej kopii, więc nie została skasowana (szukano w PATH, XAMPP i Homebrew)")
+            stan.update(baza=istniejaca, kopia=f"{nazwa}.sql", utworz=_utworzenie_bazy(cur, istniejaca))
+            _zrob_kopie(istniejaca, KOPIE / stan["kopia"])
+        _stan.plik_stanu = KOPIE / f"{nazwa}.json"
+        _zapisz_stan(_stan.plik_stanu, stan)
+        try:
+            cur.execute(f"DROP DATABASE IF EXISTS `{stan['baza']}`")
+        except pymysql.MySQLError as e:
+            if e.args[0] == 1205:  # nic nie zostało usunięte, więc nie ma czego przywracać
+                _stan.plik_stanu.unlink()
+                if istniejaca:
+                    (KOPIE / stan["kopia"]).unlink()
+                raise _BladKopii(f"baza „{baza}” jest teraz używana przez inne połączenie i nie została zmieniona")
+            raise
+
+
+def _zakoncz_kopie():
+    """Po teście przywraca bazę i konta. Zwraca False, gdy się nie udało (kopia zostaje na dysku)."""
+    plik, conn = _stan.plik_stanu, _stan.conn_kopii
+    _stan.plik_stanu = _stan.conn_kopii = None
+    ok = True
+    try:
+        if plik is not None and plik.exists():
+            try:
+                conn.ping(reconnect=False)
+            except Exception:  # np. Ctrl+C w trakcie zapytania zamyka połączenie
+                conn = _polacz_do_kopii()
+            if plik.exists():
+                _przywroc(conn, plik)
+    except Exception as e:
+        ok = False
+        _komunikat(f"NIE UDAŁO SIĘ przywrócić bazy i kont sprzed testu: {e}. "
+                   f"Kopia zostaje w {KOPIE} ({plik.stem}) – następne uruchomienie spróbuje ponownie.")
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return ok
+
+
+def _nazwy_kont_testu(uzytkownicy):
+    """Nazwy kont z parametru uzytkownicy oraz tworzonych w pliku z kwerendami."""
+    lista = [uzytkownicy] if isinstance(uzytkownicy, str) else list(uzytkownicy or [])
+    nazwy = {u.split("@", 1)[0] for u in lista}
+    pliki = [_stan.plik_kwerend] if isinstance(_stan.plik_kwerend, str) else list(_stan.plik_kwerend)
+    for n in pliki:
+        if _sciezka_rozwiazania(n).is_file():
+            nazwy.update(re.findall(r"\b(?:USER(?:\s+IF\s+NOT\s+EXISTS)?|TO)\s+['\"`]?([^\s'\"`@;,]+)",
+                                    _czytaj_tekst(_sciezka_rozwiazania(n)), re.I))
+    return nazwy
+
+
 def _przygotuj_baze(baza, import_sql, uzytkownicy, czysc_tabele):
     try:
-        conn = pymysql.connect(
-            host=DB_HOST,
-            port=DB_PORT,
-            user=DB_USER,
-            password=DB_PASS,
-            charset="utf8mb4",
-            autocommit=True,
-        )
+        conn = _polacz()
     except Exception as e:
         _stan.blad_bazy = f"brak połączenia z MySQL ({DB_USER}@{DB_HOST}:{DB_PORT}): {e}"
         return
+    try:
+        _zabezpiecz_baze(baza, _nazwy_kont_testu(uzytkownicy))
+    except (_BladKopii, OSError, ValueError, pymysql.MySQLError) as e:
+        conn.close()
+        _komunikat(f"test nie został uruchomiony – {e}")
+        sys.exit(1)
 
     _stan.conn = conn
     with conn.cursor() as cur:
@@ -611,7 +925,6 @@ def _przygotuj_baze(baza, import_sql, uzytkownicy, czysc_tabele):
                     cur.execute("DROP USER IF EXISTS %s@'localhost'", (u,))
                     cur.execute("DROP USER IF EXISTS %s@'%%'", (u,))
 
-        cur.execute(f"DROP DATABASE IF EXISTS `{baza}`")
         cur.execute(f"CREATE DATABASE `{baza}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
         cur.execute(f"USE `{baza}`")
 
@@ -1014,7 +1327,6 @@ def _przygotuj_kopie(cur, po):
     cur.execute(f"SHOW TABLES FROM `{_stan.baza}`")
     _stan.tabela_jak_baza = _stan.baza.lower() in {r[0].lower() for r in cur.fetchall()}
     _stan.kopia_po = None
-    _stan.baza_testowa = nazwa
     cur.execute(f"DROP DATABASE IF EXISTS `{nazwa}`")
     cur.execute(f"CREATE DATABASE `{nazwa}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
     cur.execute(f"USE `{nazwa}`")

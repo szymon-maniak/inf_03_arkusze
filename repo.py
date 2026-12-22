@@ -19,6 +19,7 @@ POMOC = """Zarządzanie repo z arkuszami:
   python3 repo.py pomoc                 ta lista"""
 
 LIMIT_CZASU = 180  # sekundy na jeden egzamin (wszystkie wersje rozwiązania razem) w poleceniu „sprawdz”
+LIMIT_PRZYWRACANIA = 120  # tyle po przerwaniu testu sprawdzarka ma na przywrócenie bazy użytkownika
 
 
 # ---------------------------------------------------------------------------
@@ -347,35 +348,49 @@ def sprawdz_srodowisko():
 
 
 def zatrzymaj(proces):
-    """Przerywa sprawdz.py razem z uruchomionym przez niego serwerem PHP i przeglądarką."""
-    if os.name == "nt":
+    """Przerywa sprawdz.py razem z uruchomionym przez niego serwerem PHP i przeglądarką. Zwraca uwagi o bazie."""
+    windows = os.name == "nt"
+    bledy = ""
+    try:
+        # sprawdzarka po przerwaniu przywraca bazę, która istniała przed testem
+        proces.send_signal(signal.CTRL_BREAK_EVENT if windows else signal.SIGINT)
+        bledy = proces.communicate(timeout=LIMIT_PRZYWRACANIA)[1]
+    except subprocess.TimeoutExpired:
+        bledy = f"Sprawdzarka: baza nie została przywrócona w {LIMIT_PRZYWRACANIA} s – zrobi to następne uruchomienie"
+    except OSError:
+        pass
+    if windows:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(proces.pid)], capture_output=True)
     else:
-        proces.send_signal(signal.SIGINT)  # sprawdzarka zdąży usunąć testową bazę
-        try:
-            proces.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
         try:
             os.killpg(proces.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass
     proces.communicate()
+    return uwagi_o_bazie(bledy)
+
+
+def uwagi_o_bazie(bledy):
+    """Komunikaty sprawdzarki o kopii i przywracaniu bazy."""
+    return "\n".join(li for li in bledy.splitlines() if li.startswith("Sprawdzarka:"))
 
 
 def uruchom_sprawdz(folder, wersja, limit):
     """Zwraca (wyjście, błędy, kod wyjścia); kod None = przekroczony limit czasu."""
+    grupa = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
     proces = subprocess.Popen([sys.executable, "sprawdz.py", wersja], cwd=folder, text=True, encoding="utf-8",
                               errors="replace", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              env={**os.environ, "PYTHONIOENCODING": "utf-8"}, start_new_session=True)
+                              env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **grupa)
     try:
         wyjscie, bledy = proces.communicate(timeout=limit)
         return wyjscie, bledy, proces.returncode
     except subprocess.TimeoutExpired:
-        zatrzymaj(proces)
-        return "", "", None
+        return "", zatrzymaj(proces), None
     except KeyboardInterrupt:
-        zatrzymaj(proces)
+        print("\nPrzerywam test i przywracam bazę…", flush=True)
+        uwagi = zatrzymaj(proces)
+        if uwagi:
+            print(uwagi)
         raise
 
 
@@ -404,7 +419,7 @@ def polecenie_sprawdz(wybor=None):
             niespelnione += [f"{nazwa}: {li}" for li in zle]
             blad = None
             if kod is None:
-                blad = f"przekroczony limit {LIMIT_CZASU} s na egzamin"
+                blad = f"przekroczony limit {LIMIT_CZASU} s na egzamin" + (f"\n{bledy}" if bledy else "")
             elif "Traceback" in bledy or not any(li.startswith("Podsumowanie:") for li in linie):
                 blad = bledy.strip() or f"skrypt przerwany (kod {kod})"
             elif not any(ile.values()):
@@ -413,6 +428,8 @@ def polecenie_sprawdz(wybor=None):
                 bledy_skryptow.append(f"{nazwa}: " + blad.replace("\n", "\n      "))
             elif not zle:
                 bez_bledow += 1
+            if not blad and uwagi_o_bazie(bledy):
+                print(uwagi_o_bazie(bledy))
             print(f"{nazwa:<42} ✓ {ile['✓']:<3} ✗ {ile['✗']:<3} ? {ile['?']:<3} "
                   f"{time.monotonic() - poczatek:5.1f} s{'   BŁĄD SKRYPTU' if blad else ''}", flush=True)
 
@@ -632,6 +649,8 @@ def polecenie_nowy(egz):
 
 def main():
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    # Program uruchomiony w tle (&) ignoruje SIGINT i przekazałby to sprawdz.py, którego nie dałoby się przerwać
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     for strumien in (sys.stdout, sys.stderr):
         strumien.reconfigure(encoding="utf-8")
     polecenie, *argumenty = sys.argv[1:] or ["pomoc"]

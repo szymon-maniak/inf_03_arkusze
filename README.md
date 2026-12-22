@@ -60,6 +60,8 @@ python3 sprawdz.py rozwiazanie-2    # sprawdza inną wersję rozwiązania
 python3 sprawdz.py moje             # sprawdza Twoje rozwiązanie
 ```
 
+Jeśli masz już bazę o tej samej nazwie co baza z arkusza (np. `sklep`), na czas testu jest ona zapisywana przez `mysqldump`, a potem przywracana – także po błędzie i Ctrl+C. Tak samo wracają konta MySQL. Kopie leżą w `~/.sprawdzarka_kopie/` i znikają po udanym przywróceniu. Gdy skrypt zostanie zabity w trakcie, bazę przywróci następne uruchomienie dowolnego testu z bazą, a to, co było w niej w tym momencie, zostawi w pliku `…-zastapiona.sql`. Bez programów `mysqldump` i `mysql` (są w XAMPP i Homebrew) istniejąca baza nie jest ruszana, a test się nie uruchomi.
+
 Wynik to lista kryteriów: ✓ spełnione, ✗ niespełnione (z powodem), ? do sprawdzenia ręcznie. Opis funkcji do pisania własnych `sprawdz.py` jest w pliku [SPRAWDZARKA.md](SPRAWDZARKA.md).
 
 ## 🛠️ Zarządzanie repo
