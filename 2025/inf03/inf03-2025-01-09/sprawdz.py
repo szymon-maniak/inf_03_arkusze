@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2025-01-09", baza="zdobywcy")
+start("inf03-2025-01-09", baza="zdobywcy", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabeli do bazy zdobywcy udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -13,39 +13,59 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: pasmo, nazwa_gory, wysokosc - 10 rekordów malejąco po wysokości",
-    zapytanie(
-        1,
-        wierszy=10,
-        kolumn=3,
-        sql_zawiera=[r"ORDER\s+BY\s+`?wysokosc`?\s+DESC", r"LIMIT\s+10"],
-        warunek_wierszy=lambda w: ([int(r[2]) for r in w] == sorted((int(r[2]) for r in w), reverse=True), "wiersze nie są posortowane malejąco po wysokości"),
+    wszystkie(
+        zapytanie(1, wierszy=10, kolumn=3),
+        # wysokości bez powtórzeń, żeby kolejność była jednoznaczna
+        zapytanie_jak_wzor(
+            1,
+            "SELECT pasmo, nazwa_gory, wysokosc FROM gory ORDER BY wysokosc DESC LIMIT 10",
+            przed="UPDATE gory SET wysokosc = wysokosc * 1000 + id_gory",
+        ),
     ),
 )
-kryterium("R.1.4", "Zapytanie 2: nazwisko, imie, funkcja, email z tabeli osoby (min. 15 rekordów)", zapytanie(2, min_wierszy=15, kolumn=4, nazwy_kolumn=["nazwisko", "imie", "funkcja", "email"]))
+kryterium(
+    "R.1.4",
+    "Zapytanie 2: nazwisko, imie, funkcja, email z tabeli osoby (min. 15 rekordów)",
+    wszystkie(
+        zapytanie(2, min_wierszy=15, kolumn=4), zapytanie_jak_wzor(2, "SELECT nazwisko, imie, funkcja, email FROM osoby")
+    ),
+)
 kryterium(
     "R.1.5",
-    "Zapytanie 3: wstawienie osiągnięcia - góra 'Łysica - Skała Agaty' (182) zdobyta przez B. Urszula (4) w dniu 2024-06-08",
+    "Zapytanie 3: wstawienie osiągnięcia - góra 'Łysica - Skała Agaty' (182) zdobyta przez B. Urszula (4) w dniu 2024-06-08 (klucz nadany automatycznie)",
     wszystkie(
         zapytanie(3, sql_zawiera=r"INSERT\s+INTO\s+`?osiagniecia`?"),
         sql_sprawdz("SELECT gora_id, osoba_id, data_zdobycia FROM osiagniecia", zawiera_wiersz=(182, 4, '2024-06-08')),
+        # po dodaniu innego osiągnięcia klucz ma nadać baza, a nie liczba wpisana w zapytaniu
+        zapytanie_jak_wzor(
+            3,
+            "INSERT INTO osiagniecia (gora_id, osoba_id, data_zdobycia) VALUES (182, 4, '2024-06-08')",
+            przed="INSERT INTO osiagniecia (gora_id, osoba_id, data_zdobycia) VALUES (1, 1, '2024-01-01')",
+        ),
     ),
 )
 kryterium(
     "R.1.6",
-    "Zapytanie 4: wstawienie osoby M. Miłosz, uczestnik, m.milosz@zdobywcyxyz.pl",
+    "Zapytanie 4: wstawienie osoby M. Miłosz, uczestnik, m.milosz@zdobywcyxyz.pl (klucz nadany automatycznie)",
     wszystkie(
         zapytanie(4, sql_zawiera=r"INSERT\s+INTO\s+`?osoby`?"),
         sql_sprawdz("SELECT nazwisko, imie, funkcja, email FROM osoby WHERE email = 'm.milosz@zdobywcyxyz.pl'", zawiera_wiersz=("M.", "Miłosz", "uczestnik", "m.milosz@zdobywcyxyz.pl")),
+        zapytanie_jak_wzor(
+            4,
+            "INSERT INTO osoby (nazwisko, imie, funkcja, email) VALUES ('M.', 'Miłosz', 'uczestnik', 'm.milosz@zdobywcyxyz.pl')",
+            przed="INSERT INTO osoby (nazwisko, imie, funkcja, email) VALUES ('T.', 'Test', 'uczestnik', 't.test@example.com')",
+        ),
     ),
 )
 
 # Strona zdobywcy.php
 S = "zdobywcy.php"
 s_get = pobierz_php(S)
+OSOBY = [tuple(w) for w in sql_wiersze("SELECT nazwisko, imie, funkcja, email FROM osoby")]  # dane w tabeli na stronie s_get
 b_header = blok(s_get, selektor="header")
 b_nav = blok(s_get, selektor="nav")
-b_lewy = blok(s_get, selektor="aside")
-b_prawy = blok(s_get, selektor="section")
+b_lewy = blok(s_get, zawiera_selektor="h3")
+b_prawy = blok(s_get, zawiera_selektor="h2")
 b_footer = blok(s_get, selektor="footer")
 
 # R.2 Zawartość witryny internetowej
@@ -101,22 +121,28 @@ kryterium(
     "Działające połączenie z styles.css, formatowanie jedynie z tego arkusza",
     html_arkusz_css(s_get, "styles.css", tylko_zewnetrzny=True, sprawdz_selektory=True),
 )
-_linki_kw = [
-    a for a in s_get.soup.select("nav a") if re.fullmatch(r"kwerenda[1-4]", normalizuj_tekst(a.get_text()))
-]
-kryterium(
-    "R.3.3",
-    "Cztery odnośniki kwerenda1-kwerenda4; po wybraniu przynajmniej jednego otwiera/pobiera się plik graficzny",
-    (
-        len({normalizuj_tekst(a.get_text()) for a in _linki_kw}) == 4
-        and any(
-            (a.get("href") or "").lower().endswith((".png", ".jpg", ".jpeg", ".gif")) and plik_istnieje(a["href"].lstrip("./"))[0]
-            for a in _linki_kw
-        ),
-        "brak czterech odnośników kwerenda1-4 albo żaden nie prowadzi do istniejącego pliku graficznego"
-        + "".join(f" ({a['href']}: brak pliku)" for a in _linki_kw[:1] if a.get("href") and not plik_istnieje(a["href"].lstrip("./"))[0]),
-    ),
-)
+
+
+def _odnosniki_do_zrzutow():
+    """R.3.3: odnośniki kwerenda1-4 do plików graficznych. Otwarcie pliku zostaje do sprawdzenia ręcznego, gdy nie ma zrzutów."""
+    opis = "Cztery odnośniki kwerenda1-kwerenda4; po wybraniu przynajmniej jednego otwiera/pobiera się plik graficzny"
+    odnosniki = {
+        normalizuj_tekst(a.get_text()).replace(" ", ""): (a.get("href") or "").strip().removeprefix("./")
+        for a in s_get.soup.select("nav a")
+    }
+    pliki = [odnosniki.get(f"kwerenda{nr}") for nr in range(1, 5)]
+    graficzne = [p for p in pliki if p and re.search(r"\.(png|jpe?g|gif|bmp|webp)$", p, re.I)]
+    if None in pliki:
+        kryterium("R.3.3", opis, (False, "w bloku nawigacji brak czterech odnośników kwerenda1-kwerenda4"))
+    elif not graficzne:
+        kryterium("R.3.3", opis, (False, f"żaden odnośnik nie prowadzi do pliku graficznego: {', '.join(pliki)}"))
+    elif any(plik_istnieje(p)[0] for p in graficzne):
+        kryterium("R.3.3", opis, True)
+    else:
+        recznie("R.3.3", f"{opis} (odnośniki poprawne, brak plików ze zrzutami: {', '.join(graficzne)})")
+
+
+_odnosniki_do_zrzutow()
 kryterium("R.3.4", "Formularz wysyła dane metodą POST do tego samego pliku", html_formularz(b_prawy, metoda="post", ten_sam_plik=True, plik_strony=S))
 kryterium("R.3.5", "Przycisk realizuje funkcję wysłania danych (submit)", html_przycisk_submit(b_prawy))
 kryterium("R.3.6", "Pole adresu email jest typu email", html_element(b_prawy, "form input[type=email]"))
@@ -171,13 +197,16 @@ kryterium(
 kryterium(
     "R.4.7",
     "ul: list-style-type square; li: text-align left",
-    wszystkie(css("styles.css", "ul", "list-style-type", "square"), css("styles.css", "li", "text-align", "left")),
+    wszystkie(ktorykolwiek(css("styles.css", "ul", "list-style-type", "square"), css("styles.css", "ul", "list-style", "square")), css("styles.css", "li", "text-align", "left")),
 )
 kryterium("R.4.8", "Blok nawigacji: word-spacing 30px", css_dla("styles.css", b_nav, "word-spacing", "30px"))
 kryterium(
     "R.4.9",
-    "Tabela i komórki tabeli: obramowanie 1px solid black",
-    wszystkie(css("styles.css", "table", "border", "1px solid black"), css("styles.css", "td", "border", "1px solid black")),
+    "Tabela i wszystkie komórki tabeli (td, th): obramowanie 1px solid black",
+    wszystkie(
+        css("styles.css", "table", "border", "1px solid black"),
+        css_dla("styles.css", b_prawy, "border", "1px solid black", selektor_html="td, th", wszystkie=True),
+    ),
 )
 kryterium(
     "R.4.10",
@@ -187,18 +216,7 @@ kryterium(
 
 # R.5 Skrypty PHP
 wykonaj_sql("DELETE FROM osoby WHERE email = 'test.anna@example.com'")
-s_bez_danych = pobierz_php(S)
-s_z_danymi = wyslij_formularz(
-    S,
-    wartosci={
-        k: v
-        for k, v in zip(
-            [e.get("name") for e in s_get.soup.select("form input:not([type=submit]), form select")],
-            ["Testowa", "Anna", "uczestnik", "test.anna@example.com"],
-        )
-        if k
-    },
-)
+s_z_danymi = wyslij_formularz(S, ["Testowa", "Anna", "ratownik", "test.anna@example.com"])
 kryterium("R.5.1", "Skrypt PHP działa bez błędów i zawiera instrukcje zgodne z treścią zadania", wszystkie(php_ok(s_get), php_ok(s_z_danymi), kod_php(S, r"mysqli_query|->query\(|->prepare\(")))
 kryterium("R.5.2", "Połączenie z serwerem i wybór bazy zdobywcy", php_polaczenie(S, "zdobywcy"))
 kryterium("R.5.3", "Ostatnią operacją na bazie jest jej zamknięcie", php_zamkniecie(S))
@@ -207,11 +225,8 @@ kryterium(
     "R.5.5",
     "Skrypt 1 wyświetla w wierszach tabeli dane zwrócone zapytaniem (po 4 pola w odpowiednich komórkach)",
     wszystkie(
-        html_element(b_prawy, "table tr td", min_ile=4 * 15),
-        (
-            all(len(tr.find_all("td")) == 4 for tr in s_bez_danych.soup.select("section table tr")[1:]),
-            "nie każdy wiersz danych ma 4 komórki",
-        ),
+        html_tabela(b_prawy, wierszy=len(OSOBY) + 1, kolumn=4),
+        html_wiersze_tabeli(b_prawy, OSOBY, kolejnosc=False),
     ),
 )
 kryterium(
@@ -220,12 +235,12 @@ kryterium(
     sql_sprawdz(
         "SELECT nazwisko, imie, funkcja, email FROM osoby WHERE email = 'test.anna@example.com'",
         wierszy=1,
-        zawiera_wiersz=("Testowa", "Anna", "uczestnik", "test.anna@example.com"),
+        zawiera_wiersz=("Testowa", "Anna", "ratownik", "test.anna@example.com"),
     ),
 )
 kryterium(
     "R.5.7",
-    "Skrypt 2 pobiera dane z tablicy globalnej ($_POST/$_GET/$_REQUEST) i jest zabezpieczony na wypadek braku danych (brak wstawienia przy pustym wysłaniu)",
+    "Skrypt 2 pobiera dane z tablicy globalnej ($_POST/$_GET/$_REQUEST) i jest zabezpieczony na wypadek braku danych (otwarcie strony bez wysłania formularza nie wstawia osoby)",
     wszystkie(
         kod_php(S, r"\$_(POST|GET|REQUEST)\s*\["),
         kod_php(S, r"isset\s*\(|!\s*empty\s*\(|\$_SERVER\s*\[\s*['\"]REQUEST_METHOD['\"]\s*\]|==\s*['\"]POST['\"]|if\s*\(\s*\$_(POST|GET|REQUEST)\b"),
