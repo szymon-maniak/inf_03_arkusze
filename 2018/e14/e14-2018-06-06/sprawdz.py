@@ -1,12 +1,13 @@
 """Sprawdzarka e14-2018-06-06."""
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2018-06-06")
+start("e14-2018-06-06", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Rezultat 1: Grafika
@@ -130,10 +131,7 @@ kryterium(
 kryterium(
     "R.2.7",
     "W panelu prawym lista numerowana ol z 3 elementami: Pizza, Lasagne, Sałatki",
-    wszystkie(
-        html_element(b_prawy, "ol li", dokladnie=3),
-        html_tekst(b_prawy, "ol li", ["Pizza", "Lasagne", "Sałatki"]),
-    ),
+    html_wartosci(b_prawy, "ol li", [["Pizza", "Pizze"], "Lasagne", "Sałatki"]),
 )
 
 kryterium(
@@ -168,18 +166,20 @@ kryterium(
 
 
 def _sprawdz_stopke():
-    if b_stopka.tag is None:
-        return False, "nie znaleziono stopki"
-    txt = b_stopka.tag.get_text(" ", strip=True)
-    if normalizuj_tekst("Stronę internetową opracował:") not in normalizuj_tekst(txt):
-        return False, f"w stopce brak napisu 'Stronę internetową opracował:' (jest: {txt!r})"
-    po = txt.split(":", 1)[1].strip() if ":" in txt else ""
-    if not po:
-        return False, "w stopce brak numeru PESEL / danych autora"
-    ma_pogrubienie = bool(b_stopka.tag.find(["b", "strong"])) or css_dla("styl6.css", b_stopka, "font-weight", "bold")[0]
-    if not ma_pogrubienie:
-        return False, "numer PESEL w stopce nie jest pogrubiony (<b> / <strong> / font-weight: bold)"
-    return True, ""
+    """Czy tekst zaraz po "Stronę internetową opracował:" (numer zdającego, a nie dowolne słowo stopki) jest pogrubiony?"""
+    ok, powod = html_podpis(b_stopka, None, "Stronę internetową opracował:")
+    if not ok:
+        return False, powod
+    etykieta, przed = re.sub(r"\W", "", normalizuj_tekst("Stronę internetową opracował:")), ""
+    for tekst in b_stopka.tag.find_all(string=True):
+        nowy = przed + re.sub(r"\W", "", normalizuj_tekst(tekst))
+        if etykieta in nowy and not nowy.endswith(etykieta):
+            for el in tekst.parents:
+                if el.name in ("b", "strong") or css_dla("styl6.css", ElementRef(b_stopka.strona, el), "font-weight", ["bold", "700"])[0]:
+                    return True, ""
+            return False, "numer zdającego w stopce nie jest pogrubiony"
+        przed = nowy
+    return False, "w stopce brak numeru zdającego"
 
 
 kryterium(
@@ -269,6 +269,10 @@ kryterium(
             "styl odsyłacza zmienia także tło linku w panelu lewym",
         ),
         nie_(
+            css_dla("styl6.css", b_lewy, "color", _ZIELONE, selektor_html="a"),
+            "styl odsyłacza zmienia także kolor linku w panelu lewym",
+        ),
+        nie_(
             css_dla("styl6.css", b_lewy, "padding", "15px", selektor_html="a"),
             "styl odsyłacza zmienia także padding linku w panelu lewym",
         ),
@@ -290,8 +294,35 @@ kryterium(
 )
 
 # ---------------------------------------------------------------------------
-# R.4 Rezultat 4: Skrypt (JavaScript)
+# R.4 Rezultat 4: Skrypt (JavaScript, uruchamiany w przeglądarce)
 # ---------------------------------------------------------------------------
+
+SEL_PRZYCISK = "button, input[type='button'], input[type='submit']"
+ZA_DARMO = re.compile(r"Dowieziemy Twoj[ąa] pizz[ęe] za darmo", re.I)
+
+
+def _oblicz(km, z_zielonej_gory):
+    """Strona po wpisaniu liczby kilometrów, ustawieniu pola checkbox i wciśnięciu przycisku."""
+    return uruchom_js("pizzeria.html", [
+        ("wpisz", "input[type='number']", km),
+        ("zaznacz" if z_zielonej_gory else "odznacz", "input[type='checkbox']"),
+        ("klik", SEL_PRZYCISK),
+    ])
+
+
+def _dowoz(koszt=r"\d+"):
+    return re.compile(rf"Dow[óo]z b[ęe]dzie Ci[ęe] kosztowa[łl]:? ?{koszt}(?:[.,]0+)? ?z[łl]otych", re.I)
+
+
+def _nie_wysyla(strona):
+    if strona.blad:
+        return False, strona.blad
+    return not strona.wyslano, "przycisk wysyła formularz, więc strona się przeładowuje i wynik znika"
+
+
+s_darmo = _oblicz(5, True)
+s_5km = _oblicz(5, False)
+s_8km = _oblicz(8, False)
 
 kryterium(
     "R.4.1",
@@ -304,7 +335,7 @@ kryterium(
     "Obsługa zdarzenia kliknięcia przycisku przypisująca funkcję zdefiniowaną w skrypcie",
     wszystkie(
         js_funkcja("pizzeria.html"),
-        html_zdarzenie("pizzeria.html", "button, input[type='button'], input[type='submit']", "onclick"),
+        html_zdarzenie("pizzeria.html", SEL_PRZYCISK, "onclick", istnieje_funkcja=True),
     ),
 )
 
@@ -324,9 +355,9 @@ kryterium(
     "R.4.5",
     "Zaznaczony checkbox: pod przyciskiem tekst 'Dowieziemy Twoją pizzę za darmo'",
     wszystkie(
-        js_zawiera("pizzeria.html", r"(innerHTML|textContent|innerText)", regex=True),
-        js_zawiera("pizzeria.html", r"Dowieziemy Twoj[ąa] pizz[ęe] za darmo", regex=True, bez_wielkosci=True),
-        html_kolejnosc(b_dolny, ["button, input[type='button'], input[type='submit']", "p"]),
+        html_tekst_po(s_darmo, SEL_PRZYCISK, ZA_DARMO),
+        nie_(html_tekst_po(s_darmo, SEL_PRZYCISK, _dowoz()), "przy zaznaczonym polu wypisano też koszt dowozu"),
+        _nie_wysyla(s_darmo),
     ),
 )
 
@@ -334,9 +365,10 @@ kryterium(
     "R.4.6",
     "Odznaczony checkbox: koszt dowozu 2 zł za km (1 zł za km w obie strony), 'Dowóz będzie Cię kosztował … złotych'",
     wszystkie(
-        js_zawiera("pizzeria.html", r"(\*\s*2\b|\b2\s*\*|\+\s*\w+\s*\)|\b\w+\s*\+\s*\w+)", regex=True),
-        js_zawiera("pizzeria.html", r"Dow[óo]z b[ęe]dzie Ci[ęe] kosztowa[łl]", regex=True, bez_wielkosci=True),
-        js_zawiera("pizzeria.html", r"z[łl]otych", regex=True, bez_wielkosci=True),
+        html_tekst_po(s_5km, SEL_PRZYCISK, _dowoz(10)),
+        html_tekst_po(s_8km, SEL_PRZYCISK, _dowoz(16)),
+        nie_(html_tekst_po(s_5km, SEL_PRZYCISK, ZA_DARMO), "przy odznaczonym polu wypisano darmowy dowóz"),
+        _nie_wysyla(s_5km),
     ),
 )
 
