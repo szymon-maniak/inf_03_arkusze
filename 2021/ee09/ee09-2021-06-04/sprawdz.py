@@ -4,9 +4,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2021-06-04", baza="dane4", import_sql="dane.sql")
+start("ee09-2021-06-04", baza="dane4", import_sql="dane.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -23,25 +24,41 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: id, imie, nazwisko, rok_urodzenia, zdjecie z tabeli osoby, pierwsze 30 wierszy (LIMIT 30)",
-    zapytanie(
-        1,
-        wierszy=30,
-        kolumn=5,
-        nazwy_kolumn=["id", "imie", "nazwisko", "rok_urodzenia", "zdjecie"],
-        sql_zawiera=r"\bLIMIT\b",
-        pierwszy_wiersz=(2, "Monika", "Kowalska", 1976, "osoba1.jpg"),
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=30,
+            kolumn=5,
+            nazwy_kolumn=["id", "imie", "nazwisko", "rok_urodzenia", "zdjecie"],
+            sql_zawiera=r"\bLIMIT\b",
+            pierwszy_wiersz=(2, "Monika", "Kowalska", 1976, "osoba1.jpg"),
+        ),
+        # 30 wierszy także wtedy, gdy w tabeli brakuje niektórych id
+        zapytanie_jak_wzor(
+            1,
+            "SELECT id, imie, nazwisko, rok_urodzenia, zdjecie FROM osoby LIMIT 30",
+            przed="DELETE FROM osoby WHERE id IN (2, 12)",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: imie, nazwisko, rok_urodzenia, opis, zdjecie z osoby i nazwa z hobby dla id = 10 (Roksana Rybnik)",
-    zapytanie(
-        2,
-        wierszy=1,
-        kolumn=6,
-        nazwy_kolumn=["imie", "nazwisko", "rok_urodzenia", "opis", "zdjecie", "nazwa"],
-        pierwszy_wiersz=("Roksana", "Rybnik", 1995, "pozdrawiam", "osoba3.jpg", "biegi"),
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=1,
+            kolumn=6,
+            nazwy_kolumn=["imie", "nazwisko", "rok_urodzenia", "opis", "zdjecie", "nazwa"],
+            pierwszy_wiersz=("Roksana", "Rybnik", 1995, "pozdrawiam", "osoba3.jpg", "biegi"),
+        ),
+        # osoba o id 10 ma inne hobby
+        zapytanie_jak_wzor(
+            2,
+            "SELECT imie, nazwisko, rok_urodzenia, opis, zdjecie, nazwa FROM osoby JOIN hobby ON osoby.Hobby_id = hobby.id WHERE osoby.id = 10",
+            przed="UPDATE osoby SET Hobby_id = 8 WHERE id = 10",
+        ),
     ),
 )
 
@@ -59,6 +76,18 @@ kryterium(
     ),
 )
 
+def _tylko_hobby_4():
+    """Zapytanie 4 zmienia opis (na dowolny) wszystkich osób z Hobby_id = 4 i nikogo więcej."""
+    opisy = sql_wiersze("SELECT opis FROM osoby WHERE Hobby_id = 4")
+    if not opisy or opisy[0][0] is None:
+        return False, "pole opis dla Hobby_id = 4 jest puste (NULL)"
+    return zapytanie_jak_wzor(
+        4,
+        f"UPDATE osoby SET opis = {sprawdzarka._stan.conn.escape(opisy[0][0])} WHERE Hobby_id = 4",
+        przed="UPDATE osoby SET Hobby_id = 4 WHERE id IN (3, 9); UPDATE osoby SET Hobby_id = 2 WHERE id = 25",
+    )
+
+
 kryterium(
     "R.1.6",
     "Zapytanie 4: aktualizacja pola opis w tabeli osoby dla Hobby_id = 4",
@@ -72,7 +101,7 @@ kryterium(
                 "pole opis dla Hobby_id = 4 nie zostało zaktualizowane",
             ),
         ),
-        sql_sprawdz("SELECT opis FROM osoby WHERE id = 5", wartosc="Rzym jest cudny!"),
+        _tylko_hobby_4(),
     ),
 )
 
@@ -93,10 +122,31 @@ b_kontener = rodzic(b_stopka, "kontener całej strony")
 b_prawy_10 = blok(s_10, zawiera_tekst="Podaj id użytkownika")
 b_prawy_17 = blok(s_17, zawiera_tekst="Podaj id użytkownika")
 
+def _widoczna_twarz(plik):
+    """Czy plik to kwadratowy (nieściśnięty) kadr oryginału z materialy/ zawierający całą twarz osoby?"""
+    lewo, gora, prawo, dol = 107, 52, 165, 118  # twarz na oryginale 300×200 px
+    try:
+        im = Image.open(sprawdzarka._sciezka_rozwiazania(plik)).convert("L").resize((32, 32), Image.Resampling.BOX)
+        oryginal = Image.open(sprawdzarka._stan.folder_materialow / plik).convert("L")
+    except OSError as e:
+        return False, f"nie można porównać {plik} z oryginałem: {e}"
+    roznica = min(
+        ImageStat.Stat(ImageChops.difference(im, oryginal.resize((32, 32), Image.Resampling.BOX, box=(x, y, x + bok, y + bok)))).mean[0]
+        for bok in range(70, oryginal.height + 1, 5)
+        for x in range(max(0, prawo - bok), min(lewo, oryginal.width - bok) + 1, 3)
+        for y in range(max(0, dol - bok), min(gora, oryginal.height - bok) + 1, 3)
+    )
+    # poprawne kadry mają różnicę poniżej 10, a obraz ściśnięty, odbity albo z uciętą twarzą - powyżej 25
+    return roznica <= 15, f"{plik} nie jest kadrem 1:1 z widoczną twarzą (obraz ściśnięty albo wykadrowany inny fragment)"
+
+
 kryterium(
     "R.2.1",
-    "Plik osoba1.jpg skadrowany i przeskalowany dokładnie do 100×100 px (JPEG)",
-    obraz("osoba1.jpg", szerokosc=100, wysokosc=100, tolerancja=0, format="JPEG"),
+    "Plik osoba1.jpg skadrowany tak, że widać twarz osoby, rozmiar dokładnie 100×100 px (JPEG)",
+    wszystkie(
+        obraz("osoba1.jpg", szerokosc=100, wysokosc=100, tolerancja=0, format="JPEG"),
+        _widoczna_twarz("osoba1.jpg"),
+    ),
 )
 
 kryterium("R.2.2", "Witrynę zapisano w pliku users.php", plik_istnieje("users.php"))
@@ -146,8 +196,8 @@ kryterium(
 
 kryterium(
     "R.2.8",
-    "W stopce napis 'Stronę wykonał: ...'",
-    html_tekst(b_stopka, None, "Stronę wykonał:"),
+    "W stopce napis 'Stronę wykonał: ' i numer PESEL zdającego",
+    html_podpis(b_stopka, None, "Stronę wykonał:"),
 )
 
 # ---------------------------------------------------------------------------
@@ -291,46 +341,60 @@ kryterium(
         kod_php("users.php", r"SELECT.+id.+imie.+nazwisko.+rok_urodzenia.+zdjecie.+FROM\s+`?osoby`?.+LIMIT\s+30"),
         kod_php(
             "users.php",
-            r"SELECT.+imie.+nazwisko.+rok_urodzenia.+opis.+zdjecie.+nazwa.+FROM\s+`?osoby`?.+id\s*=\s*(?:['\"]?\s*\.?\s*\{?\$|\?|:\w+)",
+            r"SELECT.+imie.+nazwisko.+rok_urodzenia.+opis.+zdjecie.+nazwa.+FROM\s+`?osoby`?.+id\s*=\s*(?:['\"\s.{]*\$|\?|:\w+)",
         ),
     ),
 )
 
 
-def _sprawdz_wiek():
+OSOBY = sql_wiersze("SELECT id, imie, nazwisko, rok_urodzenia FROM osoby LIMIT 30")
+
+
+def _linie_lewego():
+    """Tekst bloku lewego podzielony na linie tak, jak w przeglądarce (<br>, akapity, elementy listy...)."""
     if b_lewy.tag is None:
-        return False, "brak bloku lewego"
-    txt = b_lewy.tag.get_text(" ", strip=True)
-    m1 = re.search(r"2\.\s*Monika\s+Kowalska\s*,?\s*(\d+)", txt, re.I)
-    m2 = re.search(r"3\.\s*Jan\s+Kowalski\s*,?\s*(\d+)", txt, re.I)
-    if not (m1 and m2):
-        return False, "brak obliczonego wieku przy wpisach użytkowników w bloku lewym"
-    w1, w2 = int(m1.group(1)), int(m2.group(1))
-    dozwolone_lata = {datetime.date.today().year, 2019, 2021} | set(range(2019, datetime.date.today().year + 1))
-    if (w1 - w2) != (2002 - 1976) or (1976 + w1) not in dozwolone_lata:
-        return False, f"nieprawidłowo obliczony wiek (Monika 1976 -> {w1}, Jan 2002 -> {w2})"
+        return []
+    kod = re.sub(r"\s+", " ", str(b_lewy.tag))
+    kod = re.sub(r"<br[^>]*>|</?(?:p|div|li|tr|h\d|section|article)\b[^>]*>", "\n", kod)
+    return [normalizuj_tekst(re.sub(r"<[^>]+>", "", linia)) for linia in kod.split("\n")]
+
+
+def _linia_osoby(nr, imie, nazwisko):
+    """Dalszy ciąg linii '<id>. <imie> <nazwisko>' (np. ', 26 lat') albo None, gdy nie ma takiej linii."""
+    wzor = normalizuj_tekst(f"{nr}. {imie} {nazwisko}")
+    return next((linia[len(wzor):] for linia in _linie_lewego() if linia.startswith(wzor)), None)
+
+
+def _sprawdz_wiek():
+    lata = set()
+    for nr, imie, nazwisko, rok in OSOBY:
+        m = re.search(r"\d+", _linia_osoby(nr, imie, nazwisko) or "")
+        if not m:
+            return False, f"brak obliczonego wieku w linii '{nr}. {imie} {nazwisko}'"
+        lata.add(int(rok) + int(m.group()))
+    # bieżący rok z date('Y') albo rok 2019 lub 2021 (tak dopuszczają zasady)
+    if len(lata) != 1 or not lata <= {datetime.date.today().year, 2019, 2021}:
+        return False, f"nieprawidłowo obliczony wiek: rok urodzenia + wiek daje {sorted(lata)}"
     return True, ""
+
+
+def _sprawdz_linie():
+    brak = [f"{nr}. {imie} {nazwisko}" for nr, imie, nazwisko, _ in OSOBY if _linia_osoby(nr, imie, nazwisko) is None]
+    return len(OSOBY) == 30 and not brak, f"brak osobnych linii: {', '.join(brak[:3])} (razem {len(brak)} z {len(OSOBY)})"
 
 
 kryterium(
     "R.5.4",
     "Skrypt 1 oblicza wiek osoby na podstawie jej roku urodzenia",
-    wszystkie(
-        kod_php("users.php", r"(?:date\s*\(\s*['\"]Y['\"]\s*\)|\b20\d{2}\b)\s*-"),
-        _sprawdz_wiek(),
-    ),
+    _sprawdz_wiek(),
 )
 
 kryterium(
     "R.5.5",
     "Skrypt 1 wyświetla każdy z 30 wierszy w osobnej linii '<id>. <imie> <nazwisko>'",
     wszystkie(
-        html_tekst(b_lewy, None, ["2. Monika Kowalska", "3. Jan Kowalski", "10. Roksana Rybnik", "31. Grzegorz Roh"]),
+        _sprawdz_linie(),
         nie_(html_tekst(b_lewy, None, "32. Monika Kowalewska"), "wyświetlono więcej niż 30 wierszy (widoczny id 32)"),
-        (
-            b_lewy.tag is not None and len(b_lewy.tag.find_all(["br", "p", "div", "li"])) >= 29,
-            "wiersze użytkowników nie są wyświetlane w osobnych liniach",
-        ),
     ),
 )
 
@@ -347,10 +411,8 @@ kryterium(
     "R.5.7",
     "Skrypt 2 wyświetla zdjęcie o nazwie z bazy z tekstem alternatywnym równym id z formularza",
     wszystkie(
-        html_atrybut(b_prawy_10, "img", "src", "osoba3.jpg"),
-        html_atrybut(b_prawy_10, "img", "alt", "10"),
-        html_atrybut(b_prawy_17, "img", "src", "osoba4.jpg"),
-        html_atrybut(b_prawy_17, "img", "alt", "17"),
+        html_znacznik(b_prawy_10, "img", {"src": "osoba3.jpg", "alt": "10"}),
+        html_znacznik(b_prawy_17, "img", {"src": "osoba4.jpg", "alt": "17"}),
     ),
 )
 
@@ -358,10 +420,9 @@ kryterium(
     "R.5.8",
     "Skrypt 2 wyświetla trzy paragrafy z rokiem urodzenia, opisem i hobby z bazy",
     wszystkie(
-        html_element(b_prawy_10, "p", min_ile=3),
-        html_tekst(b_prawy_10, "p", ["1995", "pozdrawiam", "biegi"]),
-        html_element(b_prawy_17, "p", min_ile=3),
-        html_tekst(b_prawy_17, "p", ["1967", "slucham Rocka", "muzyka"]),
+        # każda wartość w osobnym paragrafie
+        html_wartosci(b_prawy_10, "p", ["1995", "pozdrawiam", "biegi"], dokladnie=False, tylko_te=False),
+        html_wartosci(b_prawy_17, "p", ["1967", "slucham Rocka", "muzyka"], dokladnie=False, tylko_te=False),
     ),
 )
 
