@@ -4,13 +4,14 @@ Brak oficjalnych zasad oceniania – kryteria wynikają z treści arkusza (numer
 A.1 operacje na bazie danych, A.2 witryna internetowa, A.3 styl CSS, A.4 skrypt połączenia z bazą.
 """
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2018-01-02", baza="ogloszenia", import_sql="baza.sql", uzytkownicy=["admin"])
+start("e14-2018-01-02", baza="ogloszenia", import_sql="baza.sql", uzytkownicy=["admin"], bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # A.1 Operacje na bazie danych
@@ -27,33 +28,49 @@ kryterium(
 kryterium(
     "A.1.3",
     "Zapytanie 1: id, imie, nazwisko, email z tabeli uzytkownik dla id < 4 (2 rekordy)",
-    zapytanie(
-        1,
-        wierszy=2,
-        kolumn=4,
-        nazwy_kolumn=["id", "imie", "nazwisko", "email"],
-        wszystkie_wiersze=[
-            (1, "Anna", "Kowalska", "anna@poczta.pl"),
-            (2, "Jan", "Nowak", "jan@poczta.pl"),
-        ],
-        kolejnosc=False,
-        sql_zawiera=r"id\s*<\s*4|id\s*<=\s*3",
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=2,
+            kolumn=4,
+            nazwy_kolumn=["id", "imie", "nazwisko", "email"],
+            wszystkie_wiersze=[
+                (1, "Anna", "Kowalska", "anna@poczta.pl"),
+                (2, "Jan", "Nowak", "jan@poczta.pl"),
+            ],
+            kolejnosc=False,
+        ),
+        # w danych z arkusza jest tylko dwóch użytkowników
+        zapytanie_jak_wzor(
+            1,
+            "SELECT id, imie, nazwisko, email FROM uzytkownik WHERE id < 4",
+            przed="INSERT INTO uzytkownik VALUES (3, 'Ewa', 'Lis', '1', 'e@poczta.pl'), (4, 'Adam', 'Kot', '2', 'a@poczta.pl'), "
+            "(7, 'Iga', 'Sowa', '3', 'i@poczta.pl')",
+        ),
     ),
 )
 
 kryterium(
     "A.1.4",
     "Zapytanie 2: tytul ogłoszeń użytkownika o id 1 (Daniel Craig. Biografia, Selekcja)",
-    zapytanie(
-        2,
-        wierszy=2,
-        kolumn=1,
-        nazwy_kolumn=["tytul"],
-        wszystkie_wiersze=[
-            ("Daniel Craig. Biografia",),
-            ("Selekcja",),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=1,
+            nazwy_kolumn=["tytul"],
+            wszystkie_wiersze=[
+                ("Daniel Craig. Biografia",),
+                ("Selekcja",),
+            ],
+            kolejnosc=False,
+        ),
+        # w danych z arkusza ogłoszenia użytkownika 1 mają id 1 i 2
+        zapytanie_jak_wzor(
+            2,
+            "SELECT tytul FROM ogloszenie WHERE uzytkownik_id = 1",
+            przed="UPDATE ogloszenie SET uzytkownik_id = 2 WHERE id = 1; UPDATE ogloszenie SET uzytkownik_id = 1 WHERE id = 5",
+        ),
     ),
 )
 
@@ -63,6 +80,7 @@ kryterium(
     wszystkie(
         zapytanie(3, sql_zawiera=[r"CREATE\s+USER", r"admin", r"zaq1@"]),
         sql_uzytkownik("admin", host="localhost"),
+        sql_haslo("admin", "zaq1@"),
     ),
 )
 
@@ -157,10 +175,8 @@ kryterium(
     "Panel prawy: h2 'Nasze kategorie', lista ul (Książki, Muzyka, Multimedia), obraz ksiazki.jpg z alt",
     wszystkie(
         html_tekst(b_prawy, "h2", "Nasze kategorie"),
-        html_element(b_prawy, "ul li", dokladnie=3),
-        html_tekst(b_prawy, "ul li", ["Książki", "Muzyka", "Multimedia"]),
-        html_atrybut(b_prawy, "img", "src", "ksiazki.jpg"),
-        html_atrybut(b_prawy, "img", "alt", "uwolnij swoją książkę", tolerancyjnie=True),
+        html_wartosci(b_prawy, "ul li", ["Książki", "Muzyka", "Multimedia"]),
+        html_znacznik(b_prawy, "img", {"src": "ksiazki.jpg", "alt": "uwolnij swoją książkę"}),
     ),
 )
 
@@ -180,27 +196,24 @@ def _sprawdz_tabele_prawa():
     scalone = tab.find(["td", "th"], attrs={"rowspan": "2"})
     if not scalone:
         return False, "brak komórki ze scalonymi 2 wierszami (rowspan='2')"
-    ocz_teksty = [
-        "Ile?",
-        "Koszt",
-        "Promocja",
-        "1 - 40",
-        "1,20 PLN",
-        "41 i więcej",
-        "0,70 PLN",
-        "Subskrybuj newsletter upust 0,30 PLN na ogłoszenie",
-    ]
-    cala = normalizuj_tekst(tab.get_text(" ", strip=True))
-    braki = [t for t in ocz_teksty if normalizuj_tekst(t) not in cala]
-    if braki:
-        return False, f"w tabeli brak tekstów: {', '.join(braki)}"
     return True, ""
 
 
 kryterium(
     "A.2.10",
     "Panel prawy: tabela 3x3 ze scalonymi 2 wierszami w ostatniej kolumnie (Tabela 1)",
-    _sprawdz_tabele_prawa(),
+    wszystkie(
+        _sprawdz_tabele_prawa(),
+        html_wiersze_tabeli(
+            b_prawy,
+            [
+                ("Ile?", "Koszt", "Promocja"),
+                (re.compile(r"^1 ?[-–] ?40$"), "1,20 PLN", "Subskrybuj newsletter upust 0,30 PLN na ogłoszenie"),
+                ("41 i więcej", "0,70 PLN"),
+            ],
+            tylko_te=True,
+        ),
+    ),
 )
 
 
@@ -318,42 +331,46 @@ kryterium(
 )
 
 
-def _sprawdz_wynik_skryptu():
-    if b_lewy.tag is None:
+# Ta sama strona po zmianie danych: użytkownicy i ogłoszenia mają pochodzić z bazy
+wykonaj_sql(
+    "UPDATE ogloszenie SET uzytkownik_id = 2 WHERE id = 1; UPDATE uzytkownik SET email = 'nowak@poczta.pl' WHERE id = 2; "
+    "INSERT INTO uzytkownik VALUES (4, 'Adam', 'Kot', '700700700', 'adam@poczta.pl')"
+)
+s2 = pobierz_php("portal.php")
+wykonaj_sql(
+    "UPDATE ogloszenie SET uzytkownik_id = 1 WHERE id = 1; UPDATE uzytkownik SET email = 'jan@poczta.pl' WHERE id = 2; "
+    "DELETE FROM uzytkownik WHERE id = 4"
+)
+b_lewy2 = blok(s2, zawiera_tekst="Ogłoszeniodawcy")
+
+OGLOSZENIODAWCY = [
+    ("1 Anna Kowalska", "anna@poczta.pl", "Daniel Craig. Biografia"),
+    ("2 Jan Nowak", "jan@poczta.pl", "Buick"),
+]
+OGLOSZENIODAWCY2 = [
+    ("1 Anna Kowalska", "anna@poczta.pl", "Selekcja"),
+    ("2 Jan Nowak", "nowak@poczta.pl", "Daniel Craig. Biografia"),
+]
+
+
+def _ma_ogloszeniodawcow(b, osoby):
+    """Czy w panelu są kolejno, dla każdej osoby: h3 (id imie nazwisko), p (email), p (pierwsze ogłoszenie) - i nic więcej?"""
+    znaczniki, teksty = [], []
+    for osoba, email, tytul in osoby:
+        znaczniki += ["h3", "p", "p"]
+        teksty += [osoba, email, re.compile(rf"^Og[lł]oszenie: ?{re.escape(tytul)}$", re.I)]
+    if b.tag is None:
         return False, "nie znaleziono panelu lewego"
-    h3_list = b_lewy.tag.select("h3")
-    if len(h3_list) != 2:
-        return False, f"oczekiwano 2 nagłówków h3, znaleziono {len(h3_list)}"
-    p_list = b_lewy.tag.select("p")
-    if len(p_list) < 4:
-        return False, f"oczekiwano min. 4 akapitów p (po 2 na użytkownika), znaleziono {len(p_list)}"
-
-    oczekiwane = [
-        ("1 Anna Kowalska", "anna@poczta.pl", "Ogłoszenie: Daniel Craig. Biografia"),
-        ("2 Jan Nowak", "jan@poczta.pl", "Ogłoszenie: Buick"),
-    ]
-    h3_txt = [normalizuj_tekst(el.get_text(" ", strip=True)) for el in h3_list]
-    p_txt = [normalizuj_tekst(el.get_text(" ", strip=True)) for el in p_list]
-
-    for nagl, mail, ogl in oczekiwane:
-        if normalizuj_tekst(nagl) not in h3_txt:
-            return False, f"brak nagłówka h3 {nagl!r}"
-        if normalizuj_tekst(mail) not in p_txt:
-            return False, f"brak akapitu z emailem {mail!r}"
-        if normalizuj_tekst(ogl) not in p_txt:
-            return False, f"brak akapitu {ogl!r}"
-
-    caly = normalizuj_tekst(b_lewy.tag.get_text(" ", strip=True))
-    for zak in ("selekcja", "tytus", "imagine dragons"):
-        if zak in caly:
-            return False, f"wyświetlono kolejne ogłoszenie użytkownika ({zak}) zamiast tylko pierwszego"
-    return True, ""
+    jest = [el.name for el in b.tag.select("h3, p")]
+    if jest != znaczniki:
+        return False, f"kolejność znaczników w panelu lewym: {', '.join(jest) or 'brak'}, oczekiwano {', '.join(znaczniki)}"
+    return html_wartosci(b, "h3, p", teksty)
 
 
 kryterium(
     "A.4.3",
     "Skrypt wyświetla 2 ogłoszeniodawców: h3 (id imie nazwisko), p (email), p (Ogłoszenie: pierwszy tytuł)",
-    _sprawdz_wynik_skryptu(),
+    wszystkie(_ma_ogloszeniodawcow(b_lewy, OGLOSZENIODAWCY), _ma_ogloszeniodawcow(b_lewy2, OGLOSZENIODAWCY2)),
 )
 
 kryterium(
