@@ -1,10 +1,14 @@
+import re
 import sys
 from pathlib import Path
 
+from PIL import Image
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2023-01-03", baza="kwiaciarnia")
+start("inf03-2023-01-03", baza="kwiaciarnia", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,36 +25,61 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa i ulica kwiaciarni z miasta Malbork",
-    zapytanie(
-        1,
-        wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["nazwa", "ulica"],
-        zawiera_wiersz=("Melisa", "Konopnickiej"),
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["nazwa", "ulica"],
+            zawiera_wiersz=("Melisa", "Konopnickiej"),
+        ),
+        # druga kwiaciarnia w Malborku i Melisa w innym mieście
+        zapytanie_jak_wzor(
+            1,
+            "SELECT nazwa, ulica FROM kwiaciarnie WHERE miasto = 'Malbork'",
+            przed="INSERT INTO kwiaciarnie VALUES (3, 'Lilia', 'Malbork', 'Polna'), (4, 'Melisa', 'Gdynia', 'Konopnickiej')",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id_kwiaciarni i liczba zamówień dla poszczególnych kwiaciarni",
-    zapytanie(
-        2,
-        wierszy=2,
-        kolumn=2,
-        wszystkie_wiersze=[(1, 4), (2, 2)],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=2,
+            wszystkie_wiersze=[(1, 4), (2, 2)],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT id_kwiaciarni, COUNT(*) FROM zamowienia GROUP BY id_kwiaciarni",
+            przed="INSERT INTO zamowienia VALUES (7, 3, '2017-01-06', 'róża', 200), (8, 2, '2017-01-06', 'róża', 200)",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa, miasto i kwiaty dla zamówień z dnia 2017-01-07",
-    zapytanie(
-        3,
-        wierszy=1,
-        kolumn=3,
-        nazwy_kolumn=["nazwa", "miasto", "kwiaty"],
-        zawiera_wiersz=("Astra", "Warszawa", "róża"),
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=1,
+            kolumn=3,
+            nazwy_kolumn=["nazwa", "miasto", "kwiaty"],
+            zawiera_wiersz=("Astra", "Warszawa", "róża"),
+        ),
+        # zamówienie z tego dnia w drugiej kwiaciarni oraz zamówienia z 7 stycznia innego roku i 7 lutego 2017
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nazwa, miasto, kwiaty FROM zamowienia JOIN kwiaciarnie ON zamowienia.id_kwiaciarni = kwiaciarnie.id_kwiaciarni "
+            "WHERE data = '2017-01-07'",
+            przed="UPDATE zamowienia SET data = '2017-01-07' WHERE id_zam = 4; UPDATE zamowienia SET data = '2018-01-07' WHERE id_zam = 3; "
+            "UPDATE zamowienia SET data = '2017-02-07' WHERE id_zam = 6",
+        ),
     ),
 )
 
@@ -94,6 +123,12 @@ s_post_malbork = wyslij_formularz("znajdz.php", "Malbork")
 s_post_warszawa = wyslij_formularz("znajdz.php", "Warszawa")
 
 SEL_PRZYCISK = "button, input[type='button'], input[type='submit']"
+SEL_PRZYCISK_FORM = ", ".join(f"form {sel}" for sel in SEL_PRZYCISK.split(", "))
+
+# Druga kwiaciarnia w Malborku: dane na stronie mają pochodzić z bazy
+wykonaj_sql("INSERT INTO kwiaciarnie VALUES (3, 'Lilia', 'Malbork', 'Polna')")
+s_post_malbork2 = wyslij_formularz("znajdz.php", "Malbork")
+wykonaj_sql("DELETE FROM kwiaciarnie WHERE id_kwiaciarni = 3")
 
 b_baner_i = blok(s_index, zawiera_selektor="h1")
 b_lewy_i = blok(s_index, zawiera_tekst="Menu")
@@ -107,15 +142,76 @@ b_stopka_z = blok(s_znajdz, selektor="footer")
 
 b_prawy_malbork = blok(s_post_malbork, zawiera_selektor="form")
 b_prawy_warszawa = blok(s_post_warszawa, zawiera_selektor="form")
+b_prawy_malbork2 = blok(s_post_malbork2, zawiera_selektor="form")
+
+
+def _roznica_od_wycinka(im, wzor):
+    """Różnica (0-255) między kwadratowym obrazem a najbardziej podobnym kwadratowym wycinkiem oryginału (dowolnej wielkości)."""
+    n = 24  # porównanie na miniaturach 24x24 px
+    mini = im.resize((n, n), Image.Resampling.BOX)
+    caly = min(wzor.size)
+
+    def roznica(bok, x, y):
+        if not (0.4 * caly <= bok <= caly and 0 <= x <= wzor.width - bok and 0 <= y <= wzor.height - bok):
+            return 255
+        return sprawdzarka._roznica_obrazow(mini, wzor.resize((n, n), Image.Resampling.BOX, box=(x, y, x + bok, y + bok)))
+
+    # najpierw siatka wycinków, potem poprawianie najlepszego coraz mniejszymi krokami
+    najlepszy = min(
+        (roznica(bok, x, y), bok, x, y)
+        for bok in range(caly, int(0.4 * caly), -caly // 12)
+        for x in range(0, wzor.width - bok + 1, max(1, bok // 16)) for y in range(0, wzor.height - bok + 1, max(1, bok // 16))
+    )
+    for krok in (16, 8, 4, 2):
+        _, bok, x, y = najlepszy
+        zmiany = [(db, dx, dy) for db in (-krok, 0, krok) for dx in (-krok, 0, krok) for dy in (-krok, 0, krok)]
+        najlepszy = min(najlepszy, *((roznica(bok + db, x + dx, y + dy), bok + db, x + dx, y + dy) for db, dx, dy in zmiany))
+    return najlepszy[0]
+
+
+def _wykadrowany_kwiat():
+    """Czy przynajmniej jeden obraz JPEG 250x250 px jest wycinkiem oryginału, a nie obrazem rozciągniętym?"""
+    powody = []
+    for kwiat in ("roza", "gerbera", "gozdzik"):
+        ok, powod = obraz(f"{kwiat}.jpg", szerokosc=250, wysokosc=250, format="JPEG")
+        if ok:
+            im, wzor = (
+                sprawdzarka._szary_na_bialym(Image.open(plik))
+                for plik in (sprawdzarka._sciezka_rozwiazania(f"{kwiat}.jpg"), sprawdzarka._stan.folder_materialow / f"{kwiat}.png")
+            )
+            roznica = _roznica_od_wycinka(im, wzor)
+            if roznica <= 7:
+                return True, ""
+            powod = f"{kwiat}.jpg: obraz jest rozciągnięty, a nie wykadrowany z oryginału (różnica {roznica:.0f})"
+        powody.append(powod)
+    return False, " lub ".join(powody)
+
+
+def _osobne_bloki(*bloki):
+    return len({id(b.tag) for b in bloki}) == len(bloki), "treść nie jest podzielona na osobne bloki: baner, lewy, prawy i stopka"
+
+
+def _pliki_obrazow():
+    """Czy istnieją pliki wszystkich obrazów z bloku prawego strony głównej?"""
+    obrazy = b_prawy_i.tag.select("img") if b_prawy_i.tag is not None else []
+    return wszystkie(*(plik_istnieje(img.get("src", "").removeprefix("./")) for img in obrazy))
+
+
+def _znalezione(b, *kwiaciarnie):
+    """Czy pod przyciskiem są nagłówki h3 z nazwą i ulicą tych kwiaciarni (i żadnych innych)?"""
+    wzorce = [re.compile(rf"^{nazwa}\W+{ulica}\W*$", re.I) for nazwa, ulica in kwiaciarnie]
+    return wszystkie(
+        html_wartosci(b, "h3", wzorce, kolejnosc=False),
+        *(html_tekst_po(b, SEL_PRZYCISK, nazwa) for nazwa, _ in kwiaciarnie),
+    )
+
+
+MELISA, LILIA, ASTRA = ("Melisa", "Konopnickiej"), ("Lilia", "Polna"), ("Astra", "Sobieskiego")
 
 kryterium(
     "R.2.1",
-    "Przynajmniej jeden obraz z roza, gerbera, gozdzik: 250×250 px, format JPEG",
-    ktorykolwiek(
-        obraz("roza.jpg", szerokosc=250, wysokosc=250, format="JPEG"),
-        obraz("gerbera.jpg", szerokosc=250, wysokosc=250, format="JPEG"),
-        obraz("gozdzik.jpg", szerokosc=250, wysokosc=250, format="JPEG"),
-    ),
+    "Przynajmniej jeden obraz z roza, gerbera, gozdzik: 250×250 px, format JPEG, wykadrowany (nierozciągnięty)",
+    _wykadrowany_kwiat(),
 )
 
 kryterium(
@@ -142,12 +238,14 @@ kryterium(
             html_element(b_lewy_i, "h2"),
             html_element(b_prawy_i, "h2"),
             html_element(b_stopka_i, "p"),
+            _osobne_bloki(b_baner_i, b_lewy_i, b_prawy_i, b_stopka_i),
         ),
         wszystkie(
             html_element(b_baner_z, "h1"),
             html_element(b_lewy_z, "h2"),
             html_element(b_prawy_z, "h2"),
             html_element(b_stopka_z, "p"),
+            _osobne_bloki(b_baner_z, b_lewy_z, b_prawy_z, b_stopka_z),
         ),
     ),
 )
@@ -160,13 +258,13 @@ kryterium(
             html_tekst(b_baner_i, "h1", "Grupa Polskich Kwiaciarni"),
             html_tekst(b_lewy_i, "h2", "Menu"),
             html_tekst(b_prawy_i, "h2", "Strona dla miłośników kwiatów"),
-            html_element(b_stopka_i, "p"),
+            html_tekst(b_stopka_i, "p", re.compile(r"\w")),
         ),
         wszystkie(
             html_tekst(b_baner_z, "h1", "Grupa Polskich Kwiaciarni"),
             html_tekst(b_lewy_z, "h2", "Menu"),
             html_tekst(b_prawy_z, "h2", "Znajdź kwiaciarnię"),
-            html_element(b_stopka_z, "p"),
+            html_tekst(b_stopka_z, "p", re.compile(r"\w")),
         ),
     ),
 )
@@ -194,6 +292,7 @@ kryterium(
         html_atrybut(b_prawy_i, "img[src*='gerbera']", "alt", "gerbera", zawiera=True),
         html_atrybut(b_prawy_i, "img[src*='gozdzik']", "alt", "goździk", zawiera=True),
         html_atrybut(b_prawy_i, "img[src*='roza']", "alt", "róża", zawiera=True),
+        _pliki_obrazow(),
     ),
 )
 
@@ -203,7 +302,7 @@ kryterium(
     wszystkie(
         html_element(b_prawy_z, "form"),
         html_element(b_prawy_z, "form input[type='text'], form input:not([type])"),
-        html_element(b_prawy_z, SEL_PRZYCISK),
+        html_element(b_prawy_z, SEL_PRZYCISK_FORM),
     ),
 )
 
@@ -231,16 +330,9 @@ kryterium(
 kryterium(
     "R.3.3",
     "Odnośnik 'Rozpoznaj kwiaty' do https://www.kwiaty.pl/ w nowym oknie/karcie",
-    ktorykolwiek(
-        wszystkie(
-            html_tekst(s_index, "a[href*='kwiaty.pl']", "Rozpoznaj kwiaty"),
-            html_atrybut(s_index, "a[href*='kwiaty.pl']", "target", "_blank"),
-        ),
-        wszystkie(
-            html_tekst(s_znajdz, "a[href*='kwiaty.pl']", "Rozpoznaj kwiaty"),
-            html_atrybut(s_znajdz, "a[href*='kwiaty.pl']", "target", "_blank"),
-        ),
-    ),
+    ktorykolwiek(*(
+        html_link_zewnetrzny(s, "https://www.kwiaty.pl/", tekst="Rozpoznaj kwiaty", nowa_karta=True) for s in (s_index, s_znajdz)
+    )),
 )
 
 kryterium(
@@ -319,8 +411,8 @@ kryterium(
     wszystkie(
         css_dla("styl3.css", b_baner_i, "padding", "10px"),
         css_dla("styl3.css", b_stopka_i, "padding", "10px"),
-        css_dla("styl3.css", b_lewy_i, "padding-top", "50px"),
-        css_dla("styl3.css", b_prawy_i, "padding-top", "50px"),
+        css_jedynie("styl3.css", b_lewy_i, "padding", {"top": "50px"}),
+        css_jedynie("styl3.css", b_prawy_i, "padding", {"top": "50px"}),
     ),
 )
 
@@ -365,8 +457,11 @@ kryterium(
 
 kryterium(
     "R.4.10",
-    "Pseudoelement li::marker: kolor czcionki Snow",
-    css("styl3.css", ["li::marker", "li:marker"], "color", "Snow"),
+    "Pseudoelement ::marker jedynie dla elementu listy (li): kolor czcionki Snow",
+    wszystkie(
+        css("styl3.css", "li::marker", "color", "Snow"),
+        nie_(css("styl3.css", ["::marker", "*::marker"], "color", "Snow"), "styl ::marker ustawiono dla wszystkich elementów, a nie jedynie dla li"),
+    ),
 )
 
 # ---------------------------------------------------------------------------
@@ -386,16 +481,27 @@ kryterium(
 
 kryterium(
     "R.5.2",
-    "Zamknięcie połączenia z bazą danych",
-    php_zamkniecie("znajdz.php"),
+    "Ostatnią operacją na bazie jest zamknięcie połączenia",
+    wszystkie(
+        php_zamkniecie("znajdz.php"),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php("znajdz.php", r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
 )
 
 kryterium(
     "R.5.3",
     "Skrypt wysyła zmodyfikowane zapytanie 1 z miastem z pola edycyjnego",
-    kod_php(
-        "znajdz.php",
-        r"SELECT\s+`?nazwa`?\s*,\s*`?ulica`?\s+FROM\s+`?kwiaciarnie`?\s+WHERE\s+`?miasto`?\s*(?:=|LIKE)",
+    wszystkie(
+        kod_php(
+            "znajdz.php",
+            r"SELECT\s+`?nazwa`?\s*,\s*`?ulica`?\s+FROM\s+`?kwiaciarnie`?\s+WHERE\s+`?miasto`?\s*(?:=|LIKE)",
+        ),
+        ktorykolwiek(
+            # w miejscu miasta jest zmienna (lub parametr), a nie nazwa miasta wpisana na stałe
+            kod_php("znajdz.php", r"WHERE\s+`?miasto`?\s*(?:=|LIKE)[\s'\"%{.\\]*(?:\$|\?|:\w|\w+\s*\()"),
+            wszystkie(_znalezione(b_prawy_malbork, MELISA), _znalezione(b_prawy_warszawa, ASTRA)),
+        ),
     ),
 )
 
@@ -407,12 +513,12 @@ kryterium(
 
 kryterium(
     "R.5.5",
-    "Skrypt wyświetla zwrócone zapytaniem nazwę i ulicę w nagłówku h3",
+    "Skrypt wyświetla pod przyciskiem zwrócone zapytaniem nazwę i ulicę w nagłówku h3",
     wszystkie(
-        html_tekst(b_prawy_malbork, "h3", "Melisa"),
-        html_tekst(b_prawy_malbork, "h3", "Konopnickiej"),
-        html_tekst(b_prawy_warszawa, "h3", "Astra"),
-        html_tekst(b_prawy_warszawa, "h3", "Sobieskiego"),
+        _znalezione(b_prawy_malbork, MELISA),
+        _znalezione(b_prawy_warszawa, ASTRA),
+        # po dodaniu do bazy drugiej kwiaciarni w Malborku
+        _znalezione(b_prawy_malbork2, MELISA, LILIA),
     ),
 )
 
