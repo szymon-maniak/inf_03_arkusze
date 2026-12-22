@@ -1,11 +1,11 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2025-06-07", baza="wyprawy")
+start("inf03-2025-06-07", baza="wyprawy", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy wyprawy udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -13,26 +13,57 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwy wszystkich miejscowości rosnąco (21 rekordów: pierwszy Brno, ostatni Wiedeń)",
-    zapytanie(1, wierszy=21, kolumn=1, sql_zawiera=r"ORDER\s+BY\s+`?nazwa`?", warunek_wierszy=lambda w: (w[0][0] == "Brno" and w[-1][0] == "Wiedeń", f"pierwszy {w[0][0]}, ostatni {w[-1][0]}")),
+    wszystkie(
+        zapytanie(1, wierszy=21, kolumn=1, warunek_wierszy=lambda w: (w[0][0] == "Brno" and w[-1][0] == "Wiedeń", f"pierwszy {w[0][0]}, ostatni {w[-1][0]}")),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT nazwa FROM miejsca ORDER BY nazwa",
+            przed="INSERT INTO miejsca (nazwa, link_obraz, cena) VALUES ('Zakopane', '22.jpg', 100), ('Ateny', NULL, 30000)",
+        ),
+    ),
 )
-kryterium("R.1.4", "Zapytanie 2: cena wycieczki do Malborka (wartość 2000.00)", zapytanie(2, wierszy=1, kolumn=1, wartosc=2000))
+kryterium(
+    "R.1.4",
+    "Zapytanie 2: cena wycieczki do Malborka (wartość 2000.00)",
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=1, wartosc=2000),
+        zapytanie_jak_wzor(2, "SELECT cena FROM miejsca WHERE nazwa = 'Malbork'", przed="UPDATE miejsca SET cena = 1234.5 WHERE nazwa = 'Malbork'"),
+    ),
+)
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa, cena, link_obraz dla linków zaczynających się od 0 (9 rekordów: pierwszy Malbork 2000 01.jpg, ostatni Olsztyn 660 09.jpg)",
-    zapytanie(
-        3,
-        wierszy=9,
-        kolumn=3,
-        warunek_wierszy=lambda w: (
-            (w[0][0], float(w[0][1]), w[0][2]) == ("Malbork", 2000, "01.jpg") and (w[-1][0], float(w[-1][1]), w[-1][2]) == ("Olsztyn", 660, "09.jpg"),
-            f"pierwszy rekord {w[0]}, ostatni {w[-1]}",
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=9,
+            kolumn=3,
+            warunek_wierszy=lambda w: (
+                (w[0][0], float(w[0][1]), w[0][2]) == ("Malbork", 2000, "01.jpg") and (w[-1][0], float(w[-1][1]), w[-1][2]) == ("Olsztyn", 660, "09.jpg"),
+                f"pierwszy rekord {w[0]}, ostatni {w[-1]}",
+            ),
+        ),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nazwa, cena, link_obraz FROM miejsca WHERE link_obraz LIKE '0%'",
+            przed="INSERT INTO miejsca (nazwa, link_obraz, cena) VALUES ('Zakopane', '0022.png', 100)",
         ),
     ),
 )
 kryterium(
     "R.1.6",
-    "Zapytanie 4: nazwy miejsc i średnia liczba osób dorosłych zaokrąglona do liczby całkowitej (16 rekordów)",
-    zapytanie(4, wierszy=16, kolumn=2, sql_zawiera=[r"GROUP\s+BY", r"\b(ROUND|CEIL|CEILING|FLOOR|TRUNCATE|CAST)\s*\("], warunek_wierszy=lambda w: (all(float(r[1]) == int(float(r[1])) for r in w), "średnia nie jest zaokrąglona do liczby całkowitej")),
+    "Zapytanie 4: nazwy miejsc i średnia (AVG) liczba osób dorosłych zaokrąglona do liczby całkowitej (16 rekordów)",
+    wszystkie(
+        zapytanie(4, wierszy=16, kolumn=2, sql_zawiera=r"GROUP\s+BY"),
+        # zasady dopuszczają dowolną metodę zaokrąglenia do liczby całkowitej
+        zapytanie_jak_wzor(
+            4,
+            [
+                f"SELECT nazwa, {funkcja}(AVG(liczba_doroslych)) FROM miejsca JOIN wycieczki USING(id_miejsca) GROUP BY nazwa"
+                for funkcja in ("ROUND", "CEIL", "FLOOR")
+            ],
+        ),
+    ),
 )
 kryterium(
     "R.1.7",
@@ -58,13 +89,40 @@ kryterium(
 # Strona index.php
 S = "index.php"
 s_get = pobierz_php(S)
-s_sym = wyslij_formularz(S, wartosci={"miejsce": "Malbork", "dorosli": "2", "dzieci": "1", "termin": "2024-07-01"})
 b_nav = blok(s_get, selektor="nav")
 b_main = blok(s_get, selektor="main")
 b_aside = blok(s_get, selektor="main aside")
 b_section = blok(s_get, selektor="main section")
 b_footer = blok(s_get, selektor="footer")
-b_aside_sym = blok(s_sym, selektor="main aside")
+
+
+def _symulacja(miejsce, dorosli, dzieci, termin):
+    """Wysyła formularz z wybranym miejscem (wartość opcji o tej treści) i zwraca stronę z wynikiem skryptu 2."""
+    wartosc = next((o.get("value", miejsce) for o in s_get.soup.select("aside form option") if o.get_text(strip=True) == miejsce), miejsce)
+    return wyslij_formularz(S, [wartosc, dorosli, dzieci, termin])
+
+
+# Malbork 2000 zł: 2 dorosłych i 1 dziecko = 5000 zł; Olsztyn 660 zł: 3 dorosłych i 4 dzieci = 3300 zł
+SYMULACJE = [
+    (_symulacja("Malbork", 2, 1, "2024-07-01"), "5000", "2024-07-01"),
+    (_symulacja("Olsztyn", 3, 4, "2025-12-24"), "3300", "2025-12-24"),
+]
+
+
+def _wynik_symulacji(wzorzec):
+    """Czy po każdej symulacji w bloku bocznym jest tekst zgodny z wzorcem ({koszt}: sama liczba, np. 5000 lub 5000.00)?"""
+    return wszystkie(*(
+        warunek
+        for strona, koszt, termin in SYMULACJE
+        for warunek in (
+            php_ok(strona),
+            html_tekst(
+                blok(strona, selektor="main aside"), None,
+                re.compile(wzorzec.format(koszt=rf"(?<![\d.,]){koszt[0]}\s?{koszt[1:]}([.,]00?)?(?![.,]?\d)", termin=termin), re.I),
+            ),
+        )
+    ))
+
 
 # R.2 Zawartość witryny internetowej
 kryterium("R.2.1", "Grafika 02.jpg: szerokość 200 px, wysokość 134 px (±5 px)", obraz("02.jpg", 200, 134, tolerancja=5))
@@ -78,7 +136,7 @@ kryterium(
         html_tekst(b_aside, "h3", "Twój cel wyprawy"),
         html_tekst(b_aside, "h4", "Koszt wycieczki"),
         html_tekst(b_section, "h3", "Wycieczki"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Autor:"),
     ),
 )
 kryterium("R.2.6", "W bloku nawigacyjnym jedna lista punktowana z trzema elementami", wszystkie(html_element(b_nav, "ul", dokladnie=1), html_element(b_nav, "ul li", dokladnie=3)))
@@ -105,6 +163,7 @@ kryterium(
     "R.3.3",
     "Odnośniki: 'Wczasy' -> wczasy.html, 'Wycieczki' -> wycieczki.html, 'All inclusive' -> allinclusive.html",
     wszystkie(
+        *(plik_istnieje(p) for p in ("wczasy.html", "wycieczki.html", "allinclusive.html")),
         html_link(s_get, href="wczasy.html", tekst="Wczasy"),
         html_link(s_get, href="wycieczki.html", tekst="Wycieczki"),
         html_link(s_get, href="allinclusive.html", tekst="All inclusive"),
@@ -168,6 +227,7 @@ kryterium(
         css_dla("styl.css", b_footer, "padding", "10px"),
         css("styl.css", "img", "margin", "7px"),
         css("styl.css", "a", "margin-left", "50px"),
+        css_jedynie("styl.css", b_nav, "margin", {"left": "50px"}, selektor_html="a"),
     ),
 )
 kryterium("R.4.7", "Obraz: float right, border-radius 30px", wszystkie(css("styl.css", "img", "float", "right"), css("styl.css", "img", "border-radius", "30px")))
@@ -215,17 +275,17 @@ kryterium(
 )
 kryterium(
     "R.5.3",
-    "Skrypt 1 wyświetla kolejne miejsca wycieczki jako elementy listy rozwijanej (21 opcji)",
-    wszystkie(php_ok(s_get), html_element(b_aside, "form select option", dokladnie=21)),
+    "Skrypt 1 wyświetla kolejne miejsca wycieczki jako elementy listy rozwijanej (21 opcji z nazwami rosnąco)",
+    wszystkie(php_ok(s_get), html_wartosci(b_aside, "form select option", [r[0] for r in sql_wiersze("SELECT nazwa FROM miejsca ORDER BY nazwa")])),
 )
-kryterium("R.5.4", "Skrypt 2: zmodyfikowane zapytanie 2 z miejscem wycieczki wysłanym z formularza", kod_php(S, r"SELECT\s+`?cena`?\s+FROM\s+`?miejsca`?\s+WHERE\s+`?nazwa`?\s*=\s*['\"]?\s*[\$']"))
+kryterium("R.5.4", "Skrypt 2: zmodyfikowane zapytanie 2 z miejscem wycieczki wysłanym z formularza", kod_php(S, r"SELECT\s+`?cena`?\s+FROM\s+`?miejsca`?\s+WHERE\s+`?(nazwa|id_miejsca)`?\s*=\s*['\"]?\s*[\$']"))
 kryterium(
     "R.5.5",
-    "Skrypt 2 wylicza wartość wycieczki: dorośli * cena + dzieci * cena / 2 (2 dorosłych + 1 dziecko, Malbork 2000 zł = 5000)",
-    wszystkie(php_ok(s_sym), html_tekst(b_aside_sym, None, "5000 złotych")),
+    "Skrypt 2 wylicza wartość wycieczki: dorośli * cena + dzieci * cena / 2 (Malbork, 2 dorosłych, 1 dziecko = 5000; Olsztyn, 3 dorosłych, 4 dzieci = 3300)",
+    _wynik_symulacji("{koszt}"),
 )
-kryterium("R.5.6", "Skrypt 2 wyświetla tekst 'W dniu: <termin>'", html_tekst(b_aside_sym, None, "W dniu: 2024-07-01"))
-kryterium("R.5.7", "Skrypt 2 wyświetla tekst '<wartość> złotych'", html_tekst(b_aside_sym, None, "5000 złotych"))
+kryterium("R.5.6", "Skrypt 2 wyświetla tekst 'W dniu: <termin>'", _wynik_symulacji(r"W dniu:?\s*{termin}"))
+kryterium("R.5.7", "Skrypt 2 wyświetla tekst '<wartość> złotych'", _wynik_symulacji(r"{koszt}\s*z[łl]otych"))
 kryterium(
     "R.5.8",
     "Skrypt 3: dla każdego zwróconego wiersza blok z miejscem i ceną wycieczki (9 bloków)",
