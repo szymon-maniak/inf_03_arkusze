@@ -50,6 +50,8 @@ W folderze każdego egzaminu jest skrypt `sprawdz.py` (korzysta ze wspólnego mo
 
 Sprawdzarkę (`sprawdzarka.py` i skrypty `sprawdz.py`) napisały modele AI – Claude i Gemini – na podstawie oficjalnych zasad oceniania. Może się mylić, więc w razie wątpliwości decydują zasady oceniania w pliku `…-zasady.pdf`.
 
+> ⚠️ Sprawdzarka jest na razie przygotowana i sprawdzona tylko na **macOS**. Na Windowsie i Linuksie może nie działać poprawnie. Arkusze, materiały i rozwiązania są zwykłymi plikami, więc można z nich korzystać na każdym systemie.
+
 Wymagania:
 - Python 3 oraz pakiety: `pip install pymysql pillow beautifulsoup4`
 - uruchomiony serwer MySQL / MariaDB (`localhost`, użytkownik `root`, bez hasła – ustawienia na górze `sprawdzarka.py`)
