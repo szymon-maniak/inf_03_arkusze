@@ -1,11 +1,12 @@
 import datetime
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2022-01-05", baza="portal", import_sql="baza.sql")
+start("ee09-2022-01-05", baza="portal", import_sql="baza.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -22,30 +23,54 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: haslo z tabeli uzytkownicy dla loginu Justyna",
-    zapytanie(
-        1,
-        wierszy=1,
-        kolumn=1,
-        nazwy_kolumn=["haslo"],
-        wartosc="a056c8d05ae9ac6ca180bc991b93b7ffe37563e0",
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=1,
+            kolumn=1,
+            nazwy_kolumn=["haslo"],
+            wartosc="a056c8d05ae9ac6ca180bc991b93b7ffe37563e0",
+        ),
+        # Justyna ma inny identyfikator: warunek ma dotyczyć loginu
+        zapytanie_jak_wzor(
+            1,
+            "SELECT haslo FROM uzytkownicy WHERE login = 'Justyna'",
+            przed="UPDATE uzytkownicy SET login = 'Ewa' WHERE id = 1; UPDATE uzytkownicy SET login = 'Justyna' WHERE id = 2",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: zliczenie wierszy w tabeli dane (11)",
-    zapytanie(2, wierszy=1, kolumn=1, wartosc=11),
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=1, wartosc=11),
+        # inna liczba wierszy w tabeli dane niż w tabeli uzytkownicy
+        zapytanie_jak_wzor(
+            2,
+            "SELECT COUNT(*) FROM dane",
+            przed="INSERT INTO dane (rok_urodz, przyjaciol, hobby, zdjecie) VALUES (1980, 5, 'szachy', 'o1.jpg'), (1981, 6, 'moda', 'o2.jpg')",
+        ),
+    ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: login, rok_urodz, przyjaciol, hobby, zdjecie dla Justyny (relacja 1..1)",
-    zapytanie(
-        3,
-        wierszy=1,
-        kolumn=5,
-        nazwy_kolumn=["login", "rok_urodz", "przyjaciol", "hobby", "zdjecie"],
-        zawiera_wiersz=("Justyna", 1995, 10, "moda", "o6.jpg"),
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=1,
+            kolumn=5,
+            nazwy_kolumn=["login", "rok_urodz", "przyjaciol", "hobby", "zdjecie"],
+            zawiera_wiersz=("Justyna", 1995, 10, "moda", "o6.jpg"),
+        ),
+        # Justyna ma inny identyfikator: bez relacji dane.id = uzytkownicy.id wynik się nie zgodzi
+        zapytanie_jak_wzor(
+            3,
+            "SELECT login, rok_urodz, przyjaciol, hobby, zdjecie FROM dane JOIN uzytkownicy ON dane.id = uzytkownicy.id WHERE login = 'Justyna'",
+            przed="UPDATE uzytkownicy SET login = 'Dawid' WHERE id = 1; UPDATE uzytkownicy SET login = 'Justyna' WHERE id = 10",
+        ),
     ),
 )
 
@@ -56,12 +81,13 @@ kryterium(
         zapytanie(4),
         sql_sprawdz(
             "SHOW COLUMNS FROM dane",
-            warunek_wierszy=lambda w: any(
-                r[0].lower() == "stanowisko"
-                and any(t in str(r[1]).lower() for t in ("text", "char"))
-                for r in w
+            warunek_wierszy=lambda w: (
+                any(r[0].lower() == "stanowisko" and any(t in str(r[1]).lower() for t in ("text", "char")) for r in w),
+                "brak kolumny stanowisko typu tekstowego",
             ),
         ),
+        # pozostałe kolumny i dane bez zmian
+        sql_sprawdz("SELECT id, rok_urodz, przyjaciol, hobby, zdjecie FROM dane", wierszy=11),
     ),
 )
 
@@ -74,14 +100,24 @@ s_brak = wyslij_formularz("uzytkownicy.php", ["NieMaTakiego", "xxx"])
 s_zle_haslo = wyslij_formularz("uzytkownicy.php", ["Heniek", "zlehaslo"])
 s_ok = wyslij_formularz("uzytkownicy.php", ["Heniek", "iii"])
 
+# Strona po dodaniu do bazy nowego użytkownika: skrypty mają korzystać z danych z bazy
+wykonaj_sql("INSERT IGNORE INTO uzytkownicy (id, login, haslo) VALUES (99, 'NowyTest', SHA1('tajne123'))")
+wykonaj_sql("INSERT IGNORE INTO dane (id, rok_urodz, przyjaciol, hobby, zdjecie) VALUES (99, 1985, 77, 'szachy', 'o5.jpg')")
+s_nowy = wyslij_formularz("uzytkownicy.php", ["NowyTest", "tajne123"])
+wykonaj_sql("DELETE FROM uzytkownicy WHERE id = 99")
+wykonaj_sql("DELETE FROM dane WHERE id = 99")
+
 b_baner_l = blok(s, zawiera_tekst="Nasze osiedle")
 b_baner_p = blok(s, zawiera_tekst="Liczba użytkowników portalu")
 b_lewy = blok(s, zawiera_tekst="Logowanie")
 b_prawy = blok(s, zawiera_tekst="Wizytówka")
 b_stopka = blok(s, selektor="footer")
 
+b_baner_p_nowy = blok(s_nowy, zawiera_tekst="Liczba użytkowników portalu")
+b_lewy_ok = blok(s_ok, zawiera_tekst="Logowanie")
 b_prawy_ok = blok(s_ok, zawiera_tekst="Wizytówka")
 b_wizytowka = blok(s_ok, zawiera_selektor="img[src='icon-on.png']")
+b_wizytowka_nowy = blok(s_nowy, zawiera_selektor="img[src='icon-on.png']")
 b_prawy_brak = blok(s_brak, zawiera_tekst="Wizytówka")
 b_prawy_zle = blok(s_zle_haslo, zawiera_tekst="Wizytówka")
 
@@ -108,6 +144,7 @@ kryterium(
         html_element(b_lewy, "form"),
         html_element(b_prawy, "h3"),
         html_tekst(b_stopka, None, "Stronę wykonał:"),
+        (len({id(b.tag) for b in (b_baner_l, b_baner_p, b_lewy, b_prawy, b_stopka)}) == 5, "treść nie jest podzielona na pięć osobnych bloków"),
     ),
 )
 
@@ -139,13 +176,12 @@ kryterium(
     "R.2.8",
     "W bloku prawym dwa obrazy: pierwszy alt='osoba', drugi serce (icon-on.png)",
     wszystkie(
-        html_element(b_prawy_ok, "img", dokladnie=2),
-        html_atrybut(b_prawy_ok, "img", "alt", "osoba"),
-        html_atrybut(b_prawy_ok, "img", "src", "icon-on.png"),
+        html_wartosci(b_prawy_ok, "img", [None, "icon-on.png"], atrybut="src"),
+        html_znacznik(b_prawy_ok, "img:not([src$='icon-on.png'])", {"alt": "osoba"}),
     ),
 )
 
-kryterium("R.2.9", "W stopce napis 'Stronę wykonał:'", html_tekst(b_stopka, None, "Stronę wykonał:"))
+kryterium("R.2.9", "W stopce napis 'Stronę wykonał:' z numerem zdającego", html_podpis(b_stopka, None, "Stronę wykonał:"))
 
 # ---------------------------------------------------------------------------
 # R.3 Działanie witryny internetowej
@@ -158,15 +194,10 @@ kryterium(
     "Odnośnik zawierający przycisk 'Więcej informacji' prowadzący do dane.html",
     wszystkie(
         plik_istnieje("dane.html"),
+        html_element(b_wizytowka, "a[href$='dane.html']"),
         ktorykolwiek(
-            html_link(b_wizytowka, tekst="Więcej informacji", href="dane.html"),
-            wszystkie(
-                html_element(b_wizytowka, "a[href='dane.html']"),
-                ktorykolwiek(
-                    html_tekst(b_wizytowka, "a[href='dane.html'] button", "Więcej informacji"),
-                    html_atrybut(b_wizytowka, "a[href='dane.html'] input", "value", "Więcej informacji"),
-                ),
-            ),
+            html_tekst(b_wizytowka, "a[href$='dane.html'] button", "Więcej informacji"),
+            html_atrybut(b_wizytowka, "a[href$='dane.html'] input", "value", "Więcej informacji", tolerancyjnie=True),
         ),
     ),
 )
@@ -273,20 +304,26 @@ kryterium(
 
 kryterium(
     "R.4.9",
-    "Przycisk w wizytówce: tło #003d33, kolor white, width 100%, height 30px, bez obramowania",
+    "Tylko przycisk w wizytówce: tło #003d33, kolor white, width 100%, height 30px, bez obramowania",
     wszystkie(
         css_dla("styl5.css", b_wizytowka, "background-color", "#003d33", selektor_html=SEL_PRZYCISK_WIZ),
         css_dla("styl5.css", b_wizytowka, "color", "white", selektor_html=SEL_PRZYCISK_WIZ),
         css_dla("styl5.css", b_wizytowka, "width", "100%", selektor_html=SEL_PRZYCISK_WIZ),
         css_dla("styl5.css", b_wizytowka, "height", "30px", selektor_html=SEL_PRZYCISK_WIZ),
         css_dla("styl5.css", b_wizytowka, "border", ["none", "0", "0px"], selektor_html=SEL_PRZYCISK_WIZ),
+        # przycisk logowania nie może mieć tego stylu
+        nie_(css_dla("styl5.css", b_lewy_ok, "background-color", "#003d33", selektor_html=SEL_PRZYCISK_WIZ), "styl ma dotyczyć tylko przycisku w wizytówce, a ma go też przycisk logowania"),
+        nie_(css_dla("styl5.css", b_lewy_ok, "width", "100%", selektor_html=SEL_PRZYCISK_WIZ), "szerokość 100% ma też przycisk logowania"),
     ),
 )
 
 kryterium(
     "R.4.10",
-    "Przycisk w wizytówce :hover: tło #004c40",
-    css_dla("styl5.css", b_wizytowka, "background-color", "#004c40", selektor_html=SEL_PRZYCISK_WIZ, pseudoklasa=":hover"),
+    "Tylko przycisk w wizytówce :hover: tło #004c40",
+    wszystkie(
+        css_dla("styl5.css", b_wizytowka, "background-color", "#004c40", selektor_html=SEL_PRZYCISK_WIZ, pseudoklasa=":hover"),
+        nie_(css_dla("styl5.css", b_lewy_ok, "background-color", "#004c40", selektor_html=SEL_PRZYCISK_WIZ, pseudoklasa=":hover"), "styl :hover ma też przycisk logowania"),
+    ),
 )
 
 # ---------------------------------------------------------------------------
@@ -301,11 +338,20 @@ kryterium(
         php_ok(s_brak),
         php_ok(s_zle_haslo),
         php_ok(s_ok),
-        php_polaczenie("uzytkownicy.php", "portal"),
+        php_ok(s_nowy),
+        php_polaczenie("uzytkownicy.php", "portal", wymagaj_localhost_root=True),
     ),
 )
 
-kryterium("R.5.2", "Zamknięcie połączenia z bazą danych", php_zamkniecie("uzytkownicy.php"))
+kryterium(
+    "R.5.2",
+    "Ostatnią operacją na bazie jest zamknięcie połączenia",
+    wszystkie(
+        php_zamkniecie("uzytkownicy.php"),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php("uzytkownicy.php", r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
 
 kryterium(
     "R.5.3",
@@ -321,14 +367,21 @@ kryterium(
 
 kryterium(
     "R.5.4",
-    "Skrypt 1 wyświetla 'Liczba użytkowników portalu: 11'",
-    html_tekst(b_baner_p, None, "Liczba użytkowników portalu: 11"),
+    "Skrypt 1 wyświetla 'Liczba użytkowników portalu: 11' (liczba pobrana z bazy)",
+    wszystkie(
+        html_tekst(b_baner_p, None, "Liczba użytkowników portalu: 11"),
+        # po dodaniu użytkownika do bazy
+        html_tekst(b_baner_p_nowy, None, "Liczba użytkowników portalu: 12"),
+    ),
 )
 
 kryterium(
     "R.5.5",
     "Skrypt 2 wyświetla komunikat 'login nie istnieje' dla nieistniejącego loginu",
-    html_tekst(b_prawy_brak, None, "login nie istnieje"),
+    wszystkie(
+        html_tekst(b_prawy_brak, None, "login nie istnieje"),
+        *(nie_(html_tekst(strona, None, "login nie istnieje"), "komunikat 'login nie istnieje' dla istniejącego loginu") for strona in (s_zle_haslo, s_ok)),
+    ),
 )
 
 kryterium(
@@ -337,29 +390,37 @@ kryterium(
     wszystkie(
         kod_php("uzytkownicy.php", r"\bsha1\s*\("),
         html_tekst(b_prawy_zle, None, "hasło nieprawidłowe"),
+        nie_(html_tekst(s_ok, None, "hasło nieprawidłowe"), "komunikat 'hasło nieprawidłowe' dla poprawnego hasła"),
     ),
 )
 
 kryterium(
     "R.5.7",
-    "Po poprawnym zalogowaniu (Heniek/iii) wyświetlane są dane wizytówki: obraz o3.jpg, login, hobby, liczba przyjaciół",
+    "Tylko po poprawnym zalogowaniu (Heniek/iii) wyświetlane są dane wizytówki: obraz o3.jpg, login, hobby, liczba przyjaciół",
     wszystkie(
         html_atrybut(b_wizytowka, "img", "src", "o3.jpg"),
         html_tekst(b_wizytowka, None, "Heniek"),
         html_tekst(b_wizytowka, None, "film"),
-        html_tekst(b_wizytowka, None, "20"),
+        html_tekst(b_wizytowka, None, re.compile(r"\b20\b")),
+        # użytkownik dodany do bazy
+        html_atrybut(b_wizytowka_nowy, "img", "src", "o5.jpg"),
+        html_tekst(b_wizytowka_nowy, None, ["NowyTest", "szachy", re.compile(r"\b77\b")]),
+        # przy złym haśle i nieistniejącym loginie danych nie ma
+        *(nie_(html_element(strona, "img[src$='o3.jpg']"), "obraz użytkownika widoczny mimo złego loginu lub hasła") for strona in (s_zle_haslo, s_brak)),
+        *(nie_(html_tekst(strona, None, re.compile(r"\bfilm\b")), "dane użytkownika widoczne mimo złego loginu lub hasła") for strona in (s_zle_haslo, s_brak)),
     ),
 )
 
-_WIEK_TERAZ = str(datetime.date.today().year - 1990)
+_ROK = datetime.date.today().year
 
 kryterium(
     "R.5.8",
     "Skrypt 2 oblicza wiek z roku urodzenia (date('Y') lub 2022)",
     ktorykolwiek(
-        html_tekst(b_wizytowka, "h4", f"({_WIEK_TERAZ})"),
-        html_tekst(b_wizytowka, "h4", "(32)"),
-        html_tekst(b_wizytowka, "h4", "(29)"),
+        *(
+            wszystkie(html_tekst(b_wizytowka, "h4", f"({rok - 1990})"), html_tekst(b_wizytowka_nowy, "h4", f"({rok - 1985})"))
+            for rok in (_ROK, 2022)
+        ),
     ),
 )
 
@@ -370,7 +431,7 @@ kryterium(
         html_tekst(b_baner_p, "h5", "Liczba użytkowników portalu: 11"),
         html_tekst(b_wizytowka, "h4", "Heniek"),
         html_tekst(b_wizytowka, "p", "film"),
-        html_tekst(b_wizytowka, "h1", "20"),
+        html_tekst(b_wizytowka, "h1", re.compile(r"\b20\b")),
     ),
 )
 
