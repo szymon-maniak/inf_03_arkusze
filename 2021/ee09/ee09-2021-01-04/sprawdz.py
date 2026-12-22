@@ -1,3 +1,4 @@
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -5,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2021-01-04", baza="egzamin", import_sql="egzamin.sql")
+start("ee09-2021-01-04", baza="egzamin", import_sql="egzamin.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -28,49 +29,78 @@ kryterium(
             "SELECT bmi_id, CAST(data_pomiaru AS CHAR), wynik FROM wynik WHERE bmi_id=1 AND data_pomiaru='2020-05-20' AND wynik=15",
             min_wierszy=1,
         ),
+        # klucz główny ma nadać baza - w tabeli są już inne rekordy
+        zapytanie_jak_wzor(
+            1,
+            "INSERT INTO wynik (bmi_id, data_pomiaru, wynik) VALUES (1, '2020-05-20', 15)",
+            przed="INSERT INTO wynik VALUES (2, 4, '2020-05-25', 35), (50, 1, '2020-05-26', 17)",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id, informacja, wart_min z tabeli bmi (4 rekordy)",
-    zapytanie(
-        2,
-        wierszy=4,
-        kolumn=3,
-        nazwy_kolumn=["id", "informacja", "wart_min"],
-        wszystkie_wiersze=[
-            (1, "niedowaga", 0),
-            (2, "waga prawidlowa", 19),
-            (3, "nadwaga", 26),
-            (4, "otylosc", 31),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=4,
+            kolumn=3,
+            nazwy_kolumn=["id", "informacja", "wart_min"],
+            wszystkie_wiersze=[
+                (1, "niedowaga", 0),
+                (2, "waga prawidlowa", 19),
+                (3, "nadwaga", 26),
+                (4, "otylosc", 31),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT id, informacja, wart_min FROM bmi",
+            przed="INSERT INTO bmi (wart_min, wart_max, informacja) VALUES (101, 200, 'blad pomiaru')",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: wynik z tabeli wynik oraz informacja z tabeli bmi (relacja)",
-    zapytanie(
-        3,
-        min_wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["wynik", "informacja"],
-        zawiera_wiersz=(20, "waga prawidlowa"),
-        warunek_wierszy=lambda w: (len(w) <= 2, f"zwrócono {len(w)} wierszy (możliwy brak warunku złączenia)"),
+    wszystkie(
+        zapytanie(
+            3,
+            min_wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["wynik", "informacja"],
+            zawiera_wiersz=(20, "waga prawidlowa"),
+            warunek_wierszy=lambda w: (len(w) <= 2, f"zwrócono {len(w)} wierszy (możliwy brak warunku złączenia)"),
+        ),
+        # pomiary z innych przedziałów BMI
+        zapytanie_jak_wzor(
+            3,
+            "SELECT wynik, bmi.informacja FROM wynik JOIN bmi ON wynik.bmi_id = bmi.id",
+            przed="UPDATE wynik SET bmi_id = 1; INSERT INTO wynik (bmi_id, data_pomiaru, wynik) VALUES (4, '2020-05-25', 35), (2, '2020-05-26', 22)",
+        ),
     ),
 )
 
 kryterium(
     "R.1.6",
     "Zapytanie 4: wart_min i wart_max z tabeli bmi dla niedowagi (0, 18)",
-    zapytanie(
-        4,
-        wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["wart_min", "wart_max"],
-        pierwszy_wiersz=(0, 18),
+    wszystkie(
+        zapytanie(
+            4,
+            wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["wart_min", "wart_max"],
+            pierwszy_wiersz=(0, 18),
+        ),
+        # warunek ma dotyczyć pola informacja, a nie id
+        zapytanie_jak_wzor(
+            4,
+            "SELECT wart_min, wart_max FROM bmi WHERE informacja = 'niedowaga'",
+            przed="UPDATE bmi SET informacja = 'otylosc' WHERE informacja = 'niedowaga'; UPDATE bmi SET informacja = 'niedowaga' WHERE id = 2",
+        ),
     ),
 )
 
@@ -196,7 +226,8 @@ kryterium(
 kryterium(
     "R.3.4",
     "Kliknięcie odsyłacza otwiera plik ze zrzutem ekranu (np. kw2.jpg)",
-    html_element(s, "a[href$='.jpg'], a[href$='.jpeg'], a[href$='.png'], a[href$='.JPG'], a[href$='.PNG']"),
+    # adres względny do obrazu innego niż grafiki strony
+    html_znacznik(s, "a", {"href": re.compile(r"^(?![a-z]+:|[/\\]|(?:wzor|rys1)\.).+\.(?:jpe?g|png)$", re.I)}),
 )
 
 kryterium(
@@ -354,7 +385,7 @@ kryterium(
     "R.5.5",
     "Skrypt 1 wysyła zmodyfikowane zapytanie 1 (INSERT do wynik) lub Skrypt 2 wysyła zapytanie 2",
     ktorykolwiek(
-        kod_php("waga.php", r"INSERT\s+INTO\s+`?wynik`?"),
+        kod_php("waga.php", r"INSERT\s+INTO\s+`?wynik`?[^;]*?(?:\$|\?|:\w+)"),
         kod_php("waga.php", r"SELECT.+id.+informacja.+wart_min.+FROM\s+`?bmi`?"),
     ),
 )
@@ -381,12 +412,13 @@ kryterium(
 kryterium(
     "R.5.8",
     "Skrypt 1 wyznacza przedział BMI (1 niedowaga, 2 prawidłowa, 3 nadwaga, 4 otyłość) i zapisuje do tabeli wynik",
+    # kolejne pomiary: niedowaga, waga prawidłowa, nadwaga, otyłość
     sql_sprawdz(
-        f"SELECT bmi_id FROM wynik WHERE data_pomiaru='{dzis}'",
+        f"SELECT bmi_id FROM wynik WHERE data_pomiaru='{dzis}' ORDER BY id",
         wierszy=4,
         warunek_wierszy=lambda w: (
-            {int(r[0]) for r in w} == {1, 2, 3, 4},
-            f"zapisane bmi_id w bazie: {[r[0] for r in w]}, oczekiwano {{1, 2, 3, 4}}",
+            [int(r[0]) for r in w] == [1, 2, 3, 4],
+            f"zapisane bmi_id dla niedowagi, wagi prawidłowej, nadwagi i otyłości: {[r[0] for r in w]}, oczekiwano [1, 2, 3, 4]",
         ),
     ),
 )
@@ -396,7 +428,10 @@ kryterium(
     "Skrypt 2 wyświetla dane w komórkach tabeli (4 wiersze danych z tabeli bmi: id, informacja, wart_min)",
     wszystkie(
         html_tabela(b_glowny, wierszy=5, kolumn=3, wymagaj_td=True),
-        html_tekst(b_glowny, "table td", ["niedowaga", "waga prawidlowa", "nadwaga", "otylosc", "0", "19", "26", "31"]),
+        html_wiersze_tabeli(
+            b_glowny,
+            [("1", "niedowaga", "0"), ("2", "waga prawidlowa", "19"), ("3", "nadwaga", "26"), ("4", "otylosc", "31")],
+        ),
     ),
 )
 
