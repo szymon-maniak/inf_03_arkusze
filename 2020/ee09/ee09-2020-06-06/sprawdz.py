@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2020-06-06", baza="egzamin4", import_sql="egzamin3.sql")
+start("ee09-2020-06-06", baza="egzamin4", import_sql="egzamin3.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -23,17 +23,24 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: id, cel, cena z wycieczki dla niedostępnych wycieczek (3 rekordy: id 5, 7, 8)",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=3,
-        nazwy_kolumn=["id", "cel", "cena"],
-        wszystkie_wiersze=[
-            (5, "Francja, Paryz", 1350),
-            (7, "Hiszpania, Barcelona", 1500),
-            (8, "Hiszpania, Barcelona", 1500),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=3,
+            kolumn=3,
+            nazwy_kolumn=["id", "cel", "cena"],
+            wszystkie_wiersze=[
+                (5, "Francja, Paryz", 1350),
+                (7, "Hiszpania, Barcelona", 1500),
+                (8, "Hiszpania, Barcelona", 1500),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT id, cel, cena FROM wycieczki WHERE dostepna = 0",
+            przed="UPDATE wycieczki SET dostepna = 0 WHERE id = 2; UPDATE wycieczki SET dostepna = 1 WHERE id = 7",
+        ),
     ),
 )
 
@@ -63,24 +70,35 @@ kryterium(
 kryterium(
     "R.1.5",
     "Zapytanie 3: podpis, cena i cel z tabel zdjecia i wycieczki (relacja) dla cena < 1200 (1 rekord: Warszawa)",
-    ktorykolwiek(
-        zapytanie(
-            3,
-            wierszy=1,
-            kolumn=3,
-            nazwy_kolumn=["podpis", "cena", "cel"],
-            wszystkie_wiersze=[("Warszawa", 640, "Polska, Warszawa")],
-            kolejnosc=False,
-            sql_zawiera=[r"zdjecia", r"wycieczki", r"zdjecia_id"],
+    wszystkie(
+        ktorykolwiek(
+            zapytanie(
+                3,
+                wierszy=1,
+                kolumn=3,
+                nazwy_kolumn=["podpis", "cena", "cel"],
+                wszystkie_wiersze=[("Warszawa", 640, "Polska, Warszawa")],
+                kolejnosc=False,
+                sql_zawiera=[r"zdjecia", r"wycieczki", r"zdjecia_id"],
+            ),
+            zapytanie(
+                3,
+                wierszy=1,
+                kolumn=3,
+                nazwy_kolumn=["podpis", "cel", "cena"],
+                wszystkie_wiersze=[("Warszawa", "Polska, Warszawa", 640)],
+                kolejnosc=False,
+                sql_zawiera=[r"zdjecia", r"wycieczki", r"zdjecia_id"],
+            ),
         ),
-        zapytanie(
+        # ceny 1199 i 1200 dla innych wycieczek niż w danych z arkusza
+        zapytanie_jak_wzor(
             3,
-            wierszy=1,
-            kolumn=3,
-            nazwy_kolumn=["podpis", "cel", "cena"],
-            wszystkie_wiersze=[("Warszawa", "Polska, Warszawa", 640)],
-            kolejnosc=False,
-            sql_zawiera=[r"zdjecia", r"wycieczki", r"zdjecia_id"],
+            [
+                "SELECT podpis, cena, cel FROM zdjecia JOIN wycieczki ON zdjecia.id = wycieczki.zdjecia_id WHERE cena < 1200",
+                "SELECT podpis, cel, cena FROM zdjecia JOIN wycieczki ON zdjecia.id = wycieczki.zdjecia_id WHERE cena < 1200",
+            ],
+            przed="UPDATE wycieczki SET cena = 1199 WHERE id = 7; UPDATE wycieczki SET cena = 1200 WHERE id = 3",
         ),
     ),
 )
@@ -316,7 +334,7 @@ kryterium(
         css_dla("styl4.css", b_stopka, "text-align", "center"),
         ktorykolwiek(
             css("styl4.css", "h3", "text-align", "center"),
-            css_dla("styl4.css", s, "text-align", "center", selektor_html="h3"),
+            css_dla("styl4.css", s, "text-align", "center", selektor_html="h3", wszystkie=True),
         ),
     ),
 )
@@ -343,11 +361,11 @@ kryterium(
     wszystkie(
         ktorykolwiek(
             css("styl4.css", "img", "height", "90px"),
-            css_dla("styl4.css", b_srodkowy, "height", "90px", selektor_html="img"),
+            css_dla("styl4.css", b_srodkowy, "height", "90px", selektor_html="img", wszystkie=True),
         ),
         ktorykolwiek(
             css("styl4.css", "img", "padding", "7px"),
-            css_dla("styl4.css", b_srodkowy, "padding", "7px", selektor_html="img"),
+            css_dla("styl4.css", b_srodkowy, "padding", "7px", selektor_html="img", wszystkie=True),
         ),
     ),
 )
@@ -357,7 +375,7 @@ kryterium(
     "Styl obrazu z pseudoklasą hover: kolor tła rgb(255, 218, 185)",
     ktorykolwiek(
         css("styl4.css", "img:hover", "background-color", "rgb(255, 218, 185)"),
-        css_dla("styl4.css", b_srodkowy, "background-color", "rgb(255, 218, 185)", selektor_html="img", pseudoklasa="hover"),
+        css_dla("styl4.css", b_srodkowy, "background-color", "rgb(255, 218, 185)", selektor_html="img", pseudoklasa="hover", wszystkie=True),
     ),
 )
 
