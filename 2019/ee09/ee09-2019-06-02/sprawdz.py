@@ -1,4 +1,6 @@
+import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -86,6 +88,10 @@ b_stop_obl = blok(s_obl, zawiera_tekst="Stronę opracował")
 b_kont_st = rodzic(b_bl_st, "kontener strony stacja.html")
 
 
+SEL_PRZYCISK = "button, input[type='button'], input[type='submit']"
+SEL_POLE = "input:not([type='button']):not([type='submit']):not([type='reset'])"
+
+
 def _rozne_bloki(*bloki):
     tagi = [b.tag for b in bloki]
     if any(t is None for t in tagi):
@@ -98,7 +104,7 @@ def _rozne_bloki(*bloki):
 def _przycisk_oblicz(el_ref):
     if el_ref.tag is None:
         return False, f"brak bloku ({el_ref.opis})"
-    for el in el_ref.tag.select("button, input[type='button'], input[type='submit']"):
+    for el in el_ref.tag.select(SEL_PRZYCISK):
         etyk = el.get("value") if el.name == "input" else el.get_text(" ", strip=True)
         if normalizuj_tekst(etyk) == "oblicz":
             return True, ""
@@ -172,7 +178,10 @@ kryterium(
         ktorykolwiek(html_tekst(b_bl_st, "h1", "Stacja Paliw"), html_tekst(b_bl_obl, "h1", "Stacja Paliw")),
         html_tekst(b_gl_st, "h3", "Godziny otwarcia stacji paliw"),
         html_tekst(b_gl_obl, "h3", "Oblicz koszt paliwa"),
-        ktorykolwiek(html_element(b_stop_st, "p", min_ile=1), html_element(b_stop_obl, "p", min_ile=1)),
+        ktorykolwiek(
+            html_podpis(b_stop_st, "p", "Stronę opracował:"),
+            html_podpis(b_stop_obl, "p", "Stronę opracował:"),
+        ),
     ),
 )
 
@@ -204,7 +213,7 @@ kryterium(
     "R.2.8",
     "Na obliczenia.html w bloku głównym dwa pola edycyjne oraz przycisk 'OBLICZ'",
     wszystkie(
-        html_element(b_gl_obl, "input:not([type='button']):not([type='submit']):not([type='reset'])", dokladnie=2),
+        html_element(b_gl_obl, SEL_POLE, dokladnie=2),
         _przycisk_oblicz(b_gl_obl),
     ),
 )
@@ -242,7 +251,7 @@ kryterium(
 kryterium(
     "R.3.4",
     "Na obliczenia.html po wciśnięciu przycisku OBLICZ wywoływana jest funkcja ze skryptu",
-    html_zdarzenie(b_gl_obl, "button, input[type='button'], input[type='submit']", "onclick"),
+    html_zdarzenie(b_gl_obl, SEL_PRZYCISK, "onclick", istnieje_funkcja=True),
 )
 
 kryterium(
@@ -344,11 +353,11 @@ kryterium(
     "Tabela i komórki tabeli: border 1px solid rgb(130, 69, 85), color rgb(130, 69, 85), padding 10px",
     wszystkie(
         css_dla("styl3.css", s_st, "border", "1px solid rgb(130, 69, 85)", selektor_html="table"),
-        css_dla("styl3.css", s_st, "border", "1px solid rgb(130, 69, 85)", selektor_html="td"),
+        css_dla("styl3.css", s_st, "border", "1px solid rgb(130, 69, 85)", selektor_html="td", wszystkie=True),
         css_dla("styl3.css", s_st, "color", "rgb(130, 69, 85)", selektor_html="table"),
-        css_dla("styl3.css", s_st, "color", "rgb(130, 69, 85)", selektor_html="td"),
+        css_dla("styl3.css", s_st, "color", "rgb(130, 69, 85)", selektor_html="td", wszystkie=True),
         css_dla("styl3.css", s_st, "padding", "10px", selektor_html="table"),
-        css_dla("styl3.css", s_st, "padding", "10px", selektor_html="td"),
+        css_dla("styl3.css", s_st, "padding", "10px", selektor_html="td", wszystkie=True),
     ),
 )
 
@@ -357,13 +366,54 @@ kryterium(
     "Kolor czcionki rgb(240, 234, 226) dla odnośnika",
     ktorykolwiek(
         css("styl3.css", "a", "color", "rgb(240, 234, 226)"),
-        css_dla("styl3.css", s_st, "color", "rgb(240, 234, 226)", selektor_html="a"),
+        css_dla("styl3.css", b_l_st, "color", "rgb(240, 234, 226)", selektor_html="a", wszystkie=True),
     ),
 )
 
 # ---------------------------------------------------------------------------
-# R.5 Skrypt
+# R.5 Skrypt (uruchamiany w przeglądarce)
 # ---------------------------------------------------------------------------
+
+# Oznacza pola, których wartość odczytuje skrypt
+_SLEDZ_ODCZYT = """
+for (const w of ['value', 'valueAsNumber']) {
+    const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, w);
+    Object.defineProperty(HTMLInputElement.prototype, w, {...d, get() { this.dataset.odczyt = 1; return d.get.call(this); }});
+}
+"""
+_ZAPISZ_ODCZYT = "document.querySelectorAll('[data-odczyt]').forEach(e => { e.dataset.pobrano = 1; });"
+
+
+def _oblicz(rodzaj, litry):
+    """Strona obliczenia.html po wpisaniu rodzaju paliwa i liczby litrów oraz wciśnięciu przycisku OBLICZ."""
+    return uruchom_js(s_obl, [
+        ("js", _SLEDZ_ODCZYT),
+        ("wpisz", (SEL_POLE, 0), rodzaj),
+        ("wpisz", (SEL_POLE, 1), litry),
+        ("klik", SEL_PRZYCISK, "OBLICZ"),
+        ("js", _ZAPISZ_ODCZYT),
+    ])
+
+
+def _liczby(tekst):
+    return Counter(float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", tekst))
+
+
+def _koszt(strona, oczekiwany):
+    """Czy wśród liczb wypisanych przez skrypt (na stronie lub w komunikacie) jest oczekiwany koszt?"""
+    if strona.blad:
+        return False, strona.blad
+    przed = blok(s_obl, selektor="body").tag.get_text(" ")
+    nowe = _liczby(" ".join([strona.soup.body.get_text(" "), *strona.alerty])) - _liczby(przed)
+    return (
+        any(abs(x - oczekiwany) < 0.001 for x in nowe),
+        f"{strona.nazwa}: skrypt nie wypisał kosztu {oczekiwany} (wypisane liczby: {sorted(nowe)})",
+    )
+
+
+s_benzyna = _oblicz(1, 10)
+s_olej = _oblicz(2, 7)
+s_inne = [_oblicz(3, 10), _oblicz(0, 7)]
 
 kryterium(
     "R.5.1",
@@ -377,32 +427,28 @@ kryterium(
     wszystkie(
         js_zawiera(s_obl, r"\.value", regex=True),
         js_zawiera(s_obl, r"getElementById|querySelector|getElementsBy", regex=True),
+        html_element(s_benzyna, f"{SEL_POLE}[data-pobrano]", dokladnie=2),
     ),
 )
 
 kryterium(
     "R.5.3",
     "Koszt paliwa obliczany jako iloczyn litrów i 4 (rodzaj 1) lub 3.5 (rodzaj 2)",
-    wszystkie(
-        js_zawiera(s_obl, r"\*", regex=True),
-        js_zawiera(s_obl, r"(?:[=*]\s*4\b|\b4\s*\*)", regex=True),
-        js_zawiera(s_obl, r"(?:[=*]\s*3\.5\b|\b3\.5\s*\*)", regex=True),
-    ),
+    wszystkie(_koszt(s_benzyna, 40), _koszt(s_olej, 24.5)),
 )
 
 kryterium(
     "R.5.4",
     "Dla innego rodzaju paliwa niż 1 i 2 koszt paliwa wynosi 0",
-    js_zawiera(s_obl, r"=\s*0\b", regex=True),
+    wszystkie(*(_koszt(s, 0) for s in s_inne)),
 )
 
 kryterium(
     "R.5.5",
     "Skrypt wypisuje wynik pod przyciskiem OBLICZ wg wzoru: 'koszt paliwa: <wartość> zł'",
     wszystkie(
-        js_zawiera(s_obl, r"innerHTML|textContent|innerText", regex=True),
-        js_zawiera(s_obl, r"koszt paliwa:\s*", regex=True, bez_wielkosci=True),
-        js_zawiera(s_obl, r"zł", bez_wielkosci=True),
+        html_tekst_po(s_benzyna, SEL_PRZYCISK, re.compile(r"koszt paliwa: ?\d+([.,]\d+)? ?z[łl]", re.I)),
+        (not s_benzyna.wyslano, "przycisk wysyła formularz, więc strona się przeładowuje i wynik znika"),
     ),
 )
 
