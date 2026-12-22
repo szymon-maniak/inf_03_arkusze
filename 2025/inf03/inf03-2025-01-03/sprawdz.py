@@ -3,6 +3,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from PIL import ImageSequence
+
 import sprawdzarka
 from sprawdzarka import *
 
@@ -10,7 +12,7 @@ from sprawdzarka import *
 def _tresc(nazwa):
     return sprawdzarka._czytaj_tekst(sprawdzarka._stan.folder_rozwiazania / nazwa)
 
-start("inf03-2025-01-03", baza="kalendarz")
+start("inf03-2025-01-03", baza="kalendarz", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabeli do bazy kalendarz udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -18,20 +20,35 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: daty imienin Karola (3 rekordy: 05-30, 06-03, 11-04)",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=1,
-        sql_zawiera=r"%Karola%",
-        warunek_wierszy=lambda w: (sorted(str(r[0]) for r in w) == ["05-30", "06-03", "11-04"], f"daty: {[r[0] for r in w]}"),
+    wszystkie(
+        zapytanie(1, kolumn=1, wszystkie_wiersze=[("05-30",), ("06-03",), ("11-04",)], kolejnosc=False),
+        zapytanie_jak_wzor(1, "SELECT data FROM imieniny WHERE imiona LIKE '%Karola%'"),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: imiona osób obchodzących imieniny 4 maja (1 rekord: Moniki, Floriana, Władysława)",
-    zapytanie(2, wierszy=1, kolumn=1, wartosc="Moniki, Floriana, Władysława"),
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=1, wartosc="Moniki, Floriana, Władysława"),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT imiona FROM imieniny WHERE data = '05-04'",
+            przed="UPDATE imieniny SET imiona = 'Jana' WHERE data = '05-04'",
+        ),
+    ),
 )
-kryterium("R.1.5", "Zapytanie 3: liczba dat imienin osób z cząstką 'mir' (wartość 23)", zapytanie(3, wartosc=23))
+kryterium(
+    "R.1.5",
+    "Zapytanie 3: liczba dat imienin osób z cząstką 'mir' (jedynie wartość 23)",
+    wszystkie(
+        zapytanie(3, wierszy=1, kolumn=1, wartosc=23),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT COUNT(data) FROM imieniny WHERE imiona LIKE '%mir%'",
+            przed="UPDATE imieniny SET imiona = 'Dobromira, Jana' WHERE data = '01-01'",
+        ),
+    ),
+)
 kryterium(
     "R.1.6",
     "Zapytanie 4: dodana kolumna zyczenia typu tekstowego pomieszczającego 500 znaków",
@@ -65,24 +82,55 @@ kryterium(
 
 # Strona kalendarz.php
 S = "kalendarz.php"
-dzis = datetime.now(timezone.utc).date()  # PHP domyślnie używa strefy UTC
+# PHP domyślnie używa strefy UTC, ale w php.ini może być ustawiony czas lokalny
+DZIS = sorted({datetime.now(timezone.utc).date(), date.today()})
 DNI = ["poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela"]
 s_get = pobierz_php(S)
-s_post = wyslij_formularz(S, wartosci={"data": "2024-05-04"})
+s_post = wyslij_formularz(S, ["2024-05-04"])
+s_post2 = wyslij_formularz(S, ["2024-02-20"])
 b_header = blok(s_get, selektor="header")
 b_footer = blok(s_get, selektor="footer")
-b_main = blok(s_get, selektor="main")
-b_napis = blok(s_get, selektor="body > section")
-b_lewy = blok(s_get, selektor="main > section", indeks=0)
-b_srodek = blok(s_get, selektor="main > section", indeks=1)
-b_prawy = blok(s_get, selektor="main > section", indeks=2)
-b_srodek_post = blok(s_post, selektor="main > section", indeks=1)
+b_napis = blok(s_get, selektor="header + *")
+b_lewy = blok(s_get, zawiera_selektor="table")
+b_srodek = blok(s_get, zawiera_selektor="form")
+b_prawy = blok(s_get, zawiera_selektor="ol")
+
+
+def _klatki_kolejno():
+    """Czy kolejne klatki animacji to obrazy od kalendarz01.png do kalendarz12.png?"""
+
+    def miniatura(obrazek):
+        tlo = Image.new("RGBA", obrazek.size, "white")
+        tlo.alpha_composite(obrazek.convert("RGBA"))
+        return tlo.convert("RGB").resize((100, 100))
+
+    def roznica(a, b):
+        return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean)
+
+    folder = sprawdzarka._stan
+    try:
+        with Image.open(folder.folder_rozwiazania / "kalendarz.gif") as gif:
+            klatki = [miniatura(k.copy()) for k in ImageSequence.Iterator(gif)]
+    except OSError as blad:
+        return False, f"kalendarz.gif: {blad}"
+    oryginaly = [miniatura(Image.open(folder.folder_materialow / f"kalendarz{nr:02}.png")) for nr in range(1, 13)]
+    for nr, klatka in enumerate(klatki):
+        najblizszy = min(range(12), key=lambda i: roznica(klatka, oryginaly[i]))
+        if najblizszy != nr:
+            return False, f"klatka {nr + 1} animacji to kalendarz{najblizszy + 1:02}.png"
+    return True, ""
+
+
+def _imieniny_dnia(strona, data, imiona):
+    """Czy pod formularzem jest tekst 'Dnia <data> są imieniny: <imiona>'?"""
+    return html_tekst_po(blok(strona, zawiera_selektor="form"), "form", f"Dnia {data} są imieniny: {imiona}")
+
 
 # R.2 Zawartość witryny internetowej
 kryterium(
     "R.2.1",
-    "Animacja kalendarz.gif: 500x500 px, przezroczystość, 12 klatek",
-    obraz("kalendarz.gif", 500, 500, przezroczyste=True, klatki=12, format="GIF"),
+    "Animacja kalendarz.gif: 500x500 px, przezroczystość, 12 klatek kolejno od kalendarz01.png do kalendarz12.png",
+    wszystkie(obraz("kalendarz.gif", 500, 500, przezroczyste=True, klatki=12, format="GIF"), _klatki_kolejno()),
 )
 kryterium("R.2.2", "Czas wyświetlenia klatki animacji 350 ms (parametry_animacji.png - sprawdzić dodatkowo ręcznie)", obraz("kalendarz.gif", czas_klatki=350, czas_tolerancja=10))
 kryterium(
@@ -113,17 +161,22 @@ kryterium(
 )
 kryterium(
     "R.2.6",
-    "W bloku lewym tabela o 2 kolumnach i 13 wierszach ze scalonymi komórkami (rowspan)",
+    "W bloku lewym tabela o 2 kolumnach i 13 wierszach ze scalonymi komórkami jak na ilustracji 3 (rowspan 7 i 4)",
     wszystkie(
         html_tabela(b_lewy, wierszy=13, wymagaj_td=True),
-        html_element(b_lewy, "td[rowspan]", min_ile=2),
         (
             b_lewy.tag is not None
-            and all(
-                sum(int(c.get("colspan", 1)) for c in tr.find_all(["td", "th"])) <= 2
+            and [
+                [(int(k.get("rowspan", 1)), int(k.get("colspan", 1))) for k in tr.find_all(["td", "th"])]
                 for tr in b_lewy.tag.find_all("tr")
-            ),
-            "tabela ma więcej niż 2 kolumny",
+            ]
+            == [
+                [(1, 1), (1, 1)],
+                [(7, 1), (1, 1)], *([(1, 1)] for _ in range(6)),
+                [(4, 1), (1, 1)], *([(1, 1)] for _ in range(3)),
+                [(1, 1), (1, 1)],
+            ],
+            "układ i scalenia komórek inne niż na ilustracji 3",
         ),
     ),
 )
@@ -234,7 +287,7 @@ kryterium(
         css_dla("styl.css", b_napis, "padding", "10px"),
         css_dla("styl.css", b_footer, "padding", "10px"),
         css("styl.css", "img", "padding", "10px"),
-        ktorykolwiek(css("styl.css", "td", "padding", "3px"), css("styl.css", "th, td", "padding", "3px")),
+        css_dla("styl.css", b_lewy, "padding", "3px", selektor_html="td, th", wszystkie=True),
         css("styl.css", "table", "margin", "30px"),
         css("styl.css", "form", "margin", "30px"),
     ),
@@ -257,7 +310,7 @@ kryterium(
 kryterium("R.4.10", "Tabela: border-collapse collapse", css("styl.css", "table", "border-collapse", "collapse"))
 
 # R.5 Skrypty PHP
-kryterium("R.5.1", "Skrypt PHP działa bez błędów i zawiera instrukcje zgodne z treścią zadania", wszystkie(php_ok(s_get), php_ok(s_post), kod_php(S, r"mysqli_query|->query\(|->prepare\(")))
+kryterium("R.5.1", "Skrypt PHP działa bez błędów i zawiera instrukcje zgodne z treścią zadania", wszystkie(php_ok(s_get), php_ok(s_post), php_ok(s_post2), kod_php(S, r"mysqli_query|->query\(|->prepare\(")))
 kryterium("R.5.2", "Połączenie z bazą kalendarz i zamknięcie połączenia", php_polaczenie(S, "kalendarz", wymagaj_zamkniecia=True))
 kryterium(
     "R.5.3",
@@ -270,8 +323,12 @@ kryterium(
     wszystkie(
         kod_php(S, r"date\(\s*['\"](w|N|l|D)['\"]"),
         kod_php(S, r"poniedzia"),
-        html_tekst(b_napis, None, "Dzisiaj jest"),
-        (any(d in normalizuj_tekst(b_napis.tag.get_text()) for d in map(normalizuj_tekst, DNI)) if b_napis.tag is not None else False, "w bloku napisu brak polskiej nazwy dnia tygodnia"),
+        ktorykolwiek(
+            *(
+                wszystkie(html_tekst(b_napis, None, d.strftime("%d-%m-%Y")), html_tekst(b_napis, None, DNI[d.weekday()]))
+                for d in DZIS
+            )
+        ),
     ),
 )
 kryterium(
@@ -283,27 +340,36 @@ kryterium("R.5.6", "Skrypt 2 pobiera dane z tablicy globalnej ($_POST, $_GET lub
 kryterium(
     "R.5.7",
     "Skrypt 2 ustala datę z formatu pola edycyjnego na format w bazie mm-dd",
-    kod_php(S, r"date\(\s*['\"]m-d['\"]\s*,\s*strtotime\(|DATE_FORMAT\(|substr\(|explode\(", regex=True),
+    wszystkie(
+        html_tekst(blok(s_post, zawiera_selektor="form"), None, "Moniki, Floriana, Władysława"),
+        html_tekst(blok(s_post2, zawiera_selektor="form"), None, "Leona, Ludomira, Zenobiusza"),
+    ),
 )
 kryterium(
     "R.5.8",
     "Skrypt 1 wyświetla w bloku napisu 'Dzisiaj jest <dzień>, <dd-mm-yyyy>, imieniny: <imiona>'",
-    wszystkie(
-        html_tekst(b_napis, None, f"{dzis.strftime('%d-%m-%Y')}"),
-        html_tekst(b_napis, None, "imieniny:"),
-        sql_sprawdz(
-            f"SELECT imiona FROM imieniny WHERE data = '{dzis.strftime('%m-%d')}'",
-            warunek_wierszy=lambda w: (
-                len(w) == 0 or html_tekst(b_napis, None, w[0][0])[0],
-                f"w bloku napisu brak imion obchodzących dziś imieniny: {w[0][0] if w else ''}",
-            ),
-        ),
+    ktorykolwiek(
+        *(
+            html_tekst(
+                b_napis,
+                None,
+                re.compile(
+                    rf"Dzisiaj jest[^\d,]+,?\s*{d:%d-%m-%Y}\s*,?\s*imieniny:?\s*"
+                    + "".join(re.escape(w[0]) for w in sql_wiersze(f"SELECT imiona FROM imieniny WHERE data = '{d:%m-%d}'")),
+                    re.I,
+                ),
+            )
+            for d in DZIS
+        )
     ),
 )
 kryterium(
     "R.5.9",
-    "Skrypt 2 wyświetla pod formularzem 'Dnia <yyyy-mm-dd> są imieniny: <imiona>' (dla 2024-05-04: Moniki, Floriana, Władysława)",
-    html_tekst(b_srodek_post, None, "Dnia 2024-05-04 są imieniny: Moniki, Floriana, Władysława"),
+    "Skrypt 2 wyświetla pod formularzem 'Dnia <yyyy-mm-dd> są imieniny: <imiona>' (sprawdzone dla 2024-05-04 i 2024-02-20)",
+    wszystkie(
+        _imieniny_dnia(s_post, "2024-05-04", "Moniki, Floriana, Władysława"),
+        _imieniny_dnia(s_post2, "2024-02-20", "Leona, Ludomira, Zenobiusza"),
+    ),
 )
 kryterium("R.5.10", "Zastosowana zmienna oraz znaczące nazewnictwo", php_zmienna(S))
 
