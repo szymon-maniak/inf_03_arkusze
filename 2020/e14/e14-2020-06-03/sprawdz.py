@@ -3,13 +3,14 @@
 Bazę kwiaciarnia tworzy zdający (kreatory phpMyAdmin) – sprawdzarka odtwarza ją z wyeksportowanego pliku kwiaciarnia.sql (rozwiązanie).
 """
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2020-06-03", baza="kwiaciarnia", import_sql="kwiaciarnia.sql")
+start("e14-2020-06-03", baza="kwiaciarnia", import_sql="kwiaciarnia.sql", bez_komentarzy=True)
 
 CSS = "styl.css"
 STRONY = ("index.html", "znajdz.php")
@@ -100,18 +101,35 @@ kryterium(
 
 kryterium("R.1.6", "Plik kwerendy.txt z zapytaniami SQL (3 zapytania)", kwerendy_istnieja(3))
 
+# Dodatkowe dane: na danych z arkusza także warunek na id, cenę itp. daje dobry wynik
+NOWE = """INSERT INTO kwiaciarnie (id_kwiaciarni, nazwa, miasto, ulica) VALUES (10, 'Stokrotka', 'Malbork', 'Kwiatowa'), (11, 'Tulipan', 'Gdynia', 'Ogrodowa');
+    INSERT INTO zamowienia (id_zam, id_kwiaciarni, data, kwiaty, cena) VALUES (20, 10, '2017-01-07', 'gerbera', 90), (21, 2, '2017-02-07', 'róża', 125)"""
+
 kryterium(
     "R.1.7",
     "Zapytanie 1: nazwa i ulica kwiaciarni z miasta Malbork (Melisa, Konopnickiej)",
-    zapytanie(1, wierszy=1, kolumn=2, nazwy_kolumn=["nazwa", "ulica"], zawiera_wiersz=[("Melisa", "Konopnickiej")]),
+    wszystkie(
+        zapytanie(1, wierszy=1, kolumn=2, nazwy_kolumn=["nazwa", "ulica"], zawiera_wiersz=[("Melisa", "Konopnickiej")]),
+        zapytanie_jak_wzor(1, "SELECT nazwa, ulica FROM kwiaciarnie WHERE miasto = 'Malbork'", przed=NOWE),
+    ),
 )
 
-kryterium("R.1.8", "Zapytanie 2: id zamówienia z datą 7 stycznia 2017 (5)", zapytanie(2, wierszy=1, kolumn=1, wartosc=5))
+kryterium(
+    "R.1.8",
+    "Zapytanie 2: id zamówienia z datą 7 stycznia 2017 (5)",
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=1, wartosc=5),
+        zapytanie_jak_wzor(2, "SELECT id_zam FROM zamowienia WHERE data = '2017-01-07'", przed=NOWE),
+    ),
+)
 
 kryterium(
     "R.1.9",
     "Zapytanie 3: id_kwiaciarni i liczba zamówień (1 - 4, 2 - 2)",
-    zapytanie(3, wierszy=2, kolumn=2, zawiera_wiersz=[(1, 4), (2, 2)]),
+    wszystkie(
+        zapytanie(3, wierszy=2, kolumn=2, zawiera_wiersz=[(1, 4), (2, 2)]),
+        zapytanie_jak_wzor(3, "SELECT id_kwiaciarni, COUNT(*) FROM zamowienia GROUP BY id_kwiaciarni", przed=NOWE),
+    ),
 )
 
 # ---------------------------------------------------------------------------
@@ -175,7 +193,7 @@ kryterium(
         lambda s: wszystkie(
             html_tekst(B[s]["baner"], "h1", "Moje kwiaty"),
             html_tekst(B[s]["lewy"], "h3", "Kwiaty dla Ciebie!"),
-            html_tekst(B[s]["stopka"], "h3", "Stronę opracował"),
+            html_podpis(B[s]["stopka"], "h3", "Stronę opracował"),
             html_element(B[s]["prawy"], "p", min_ile=1),
         )
     ),
@@ -234,7 +252,7 @@ kryterium(
 kryterium(
     "R.3.4",
     "Odnośnik 'Rozpoznaj kwiaty' prowadzi do https://www.swiatkwiatow.pl/",
-    _kt(lambda s: html_tekst(B[s]["lewy"], "a[href*='swiatkwiatow.pl']", "Rozpoznaj kwiaty")),
+    _kt(lambda s: html_link_zewnetrzny(B[s]["lewy"], "https://www.swiatkwiatow.pl/", "Rozpoznaj kwiaty")),
 )
 
 kryterium(
@@ -277,7 +295,7 @@ kryterium(
     ),
 )
 
-kryterium("R.4.4", "Padding górny baneru 10px", css_dla(CSS, BI["baner"], "padding-top", "10px"))
+kryterium("R.4.4", "Padding (tylko górny) baneru 10px", css_jedynie(CSS, BI["baner"], "padding", {"top": "10px"}))
 
 kryterium(
     "R.4.5",
@@ -297,13 +315,19 @@ kryterium(
     "R.4.8",
     "Styl wyłącznie dla obrazu z panelu lewego: szerokość i wysokość 180px",
     wszystkie(
-        css_dla(CSS, BI["lewy"], "width", "180px", selektor_html="img"),
-        css_dla(CSS, BI["lewy"], "height", "180px", selektor_html="img"),
-        nie_(css_dla(CSS, BI["prawy"], "width", "180px", selektor_html="img"), "szerokość 180px dotyczy także obrazów w panelu prawym"),
+        css_tylko_dla(CSS, BI["lewy"], "width", "180px", "img"),
+        css_tylko_dla(CSS, BI["lewy"], "height", "180px", "img"),
     ),
 )
 
-kryterium("R.4.9", "Selektor paragrafu: górny margines zewnętrzny 50px", css(CSS, "p", "margin-top", "50px"))
+kryterium(
+    "R.4.9",
+    "Selektor paragrafu: margines zewnętrzny (tylko górny) 50px",
+    wszystkie(
+        css(CSS, "p", "margin-top", "50px"),
+        css_jedynie(CSS, BI["prawy"], "margin", {"top": "50px"}, "p", inne=("0", "auto")),
+    ),
+)
 
 # ---------------------------------------------------------------------------
 # R.5 Skrypt połączenia z bazą
@@ -313,7 +337,15 @@ kryterium("R.5.1", "Skrypt PHP w pliku znajdz.php działa bez błędów PHP (tak
 
 kryterium("R.5.2", "Połączenie z serwerem (localhost, root, bez hasła, baza kwiaciarnia)", php_polaczenie(Z, "kwiaciarnia", wymagaj_localhost_root=True))
 
-kryterium("R.5.3", "Zamknięcie połączenia z serwerem bazy danych", php_zamkniecie(Z))
+kryterium(
+    "R.5.3",
+    "Zamknięcie połączenia z serwerem bazy danych",
+    wszystkie(
+        php_zamkniecie(Z),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php(Z, r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
 
 kryterium(
     "R.5.4",
@@ -324,14 +356,28 @@ kryterium(
     ),
 )
 
+# Miasto dodane do bazy dopiero teraz, więc wynik nie może być wpisany na stałe w kodzie
+s_gdynia = pobierz_php(Z)
+if sql_tabela_istnieje("kwiaciarnie", kolumny={"id_kwiaciarni": None, "nazwa": None, "miasto": None, "ulica": None})[0]:
+    wykonaj_sql("INSERT INTO kwiaciarnie (id_kwiaciarni, nazwa, miasto, ulica) VALUES (11, 'Tulipan', 'Gdynia', 'Ogrodowa')")
+    s_gdynia = wyslij_formularz(Z, ["Gdynia"])
+    wykonaj_sql("DELETE FROM kwiaciarnie WHERE id_kwiaciarni = 11")
+
+
+def _kwiaciarnia(strona, nazwa, ulica):
+    """Czy pod przyciskiem SPRAWDŹ jest nazwa i ulica kwiaciarni oddzielone przecinkiem?"""
+    ok, _ = html_tekst_po(strona, "form button, form input[type='submit']", re.compile(rf"{nazwa}\s*,\s*{ulica}", re.I))
+    return ok, f"pod przyciskiem brak tekstu '{nazwa}, {ulica}'"
+
+
 kryterium(
     "R.5.5",
-    "Skrypt wyświetla pod przyciskiem nazwę i ulicę oddzielone przecinkiem (Malbork: Melisa, Konopnickiej; Warszawa: Astra, Sobieskiego)",
+    "Skrypt wyświetla pod przyciskiem nazwę i ulicę z bazy oddzielone przecinkiem (Malbork: Melisa, Konopnickiej; Warszawa: Astra, Sobieskiego)",
     wszystkie(
-        html_tekst(s_malbork, None, "Melisa, Konopnickiej"),
+        _kwiaciarnia(s_malbork, "Melisa", "Konopnickiej"),
         nie_(html_tekst(s_malbork, None, "Astra"), "dla Malborka wyświetlono kwiaciarnię z innego miasta"),
-        html_tekst(s_warszawa, None, "Astra, Sobieskiego"),
-        html_tekst(blok(s_malbork, zawiera_selektor="form"), None, "Melisa, Konopnickiej"),
+        _kwiaciarnia(s_warszawa, "Astra", "Sobieskiego"),
+        _kwiaciarnia(s_gdynia, "Tulipan", "Ogrodowa"),
     ),
 )
 
