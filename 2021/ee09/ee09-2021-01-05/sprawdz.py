@@ -1,10 +1,13 @@
+import re
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2021-01-05", baza="egzamin", import_sql="egzamin.sql")
+start("ee09-2021-01-05", baza="egzamin", import_sql="egzamin.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,15 +24,23 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: czas, kierunek, nr_rejsu, status_lotu z tabeli przyloty sortowane rosnąco wg czasu (8 rekordów)",
-    zapytanie(
-        1,
-        wierszy=8,
-        kolumn=4,
-        nazwy_kolumn=["czas", "kierunek", "nr_rejsu", "status_lotu"],
-        warunek_wierszy=lambda w: (
-            [str(r[2]) for r in w] == ["W63454", "LX3447", "LX5473", "LX5728", "LH9829", "LH9898", "LH3331", "W68546"]
-            and [str(r[1]) for r in w] == ["Warszawa", "Londyn LT", "Malta", "Wieden", "Berlin", "Hamburg", "Monachium", "Zurych"],
-            f"kolejność rejsów: {[r[2] for r in w]}",
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=8,
+            kolumn=4,
+            nazwy_kolumn=["czas", "kierunek", "nr_rejsu", "status_lotu"],
+            warunek_wierszy=lambda w: (
+                [str(r[2]) for r in w] == ["W63454", "LX3447", "LX5473", "LX5728", "LH9829", "LH9898", "LH3331", "W68546"]
+                and [str(r[1]) for r in w] == ["Warszawa", "Londyn LT", "Malta", "Wieden", "Berlin", "Hamburg", "Monachium", "Zurych"],
+                f"kolejność rejsów: {[r[2] for r in w]}",
+            ),
+        ),
+        # w materiałach przyloty są już ułożone według czasu (tak jak id), więc sortowanie widać dopiero po zmianie godzin
+        zapytanie_jak_wzor(
+            1,
+            "SELECT czas, kierunek, nr_rejsu, status_lotu FROM przyloty ORDER BY czas",
+            przed="UPDATE przyloty SET czas = '12:15:00' WHERE id = 1; UPDATE przyloty SET czas = '08:05:00' WHERE id = 6",
         ),
     ),
 )
@@ -37,18 +48,34 @@ kryterium(
 kryterium(
     "R.1.4",
     "Zapytanie 2: zliczenie przylotów w godzinach 10:00 – 10:59 (wynik 7)",
-    zapytanie(2, wartosc=7),
+    wszystkie(
+        zapytanie(2, wartosc=7),
+        # przyloty tuż przed 10:00, o 10:00 i po 10:59
+        zapytanie_jak_wzor(
+            2,
+            "SELECT COUNT(*) FROM przyloty WHERE czas LIKE '10%'",
+            przed="UPDATE przyloty SET czas = '09:59:00' WHERE id = 2; UPDATE przyloty SET czas = '10:00:00' WHERE id = 3; UPDATE przyloty SET czas = '11:00:00' WHERE id = 7; UPDATE przyloty SET czas = '12:20:00' WHERE id = 8",
+        ),
+    ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: nr_rejsu (przyloty) i typ (samoloty) dla kierunku Warszawa (W63454, Boening 737)",
-    zapytanie(
-        3,
-        wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["nr_rejsu", "typ"],
-        pierwszy_wiersz=("W63454", "Boening 737"),
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["nr_rejsu", "typ"],
+            pierwszy_wiersz=("W63454", "Boening 737"),
+        ),
+        # drugi lot z Warszawy, inne samoloty
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nr_rejsu, samoloty.typ FROM przyloty JOIN samoloty ON przyloty.samoloty_id = samoloty.id WHERE kierunek = 'Warszawa'",
+            przed="UPDATE przyloty SET samoloty_id = 1 WHERE id = 1; UPDATE przyloty SET kierunek = 'Warszawa' WHERE id = 5",
+        ),
     ),
 )
 
@@ -61,6 +88,12 @@ kryterium(
             "SELECT status_lotu FROM odloty WHERE nr_rejsu='LX5673'",
             wartosc="opoznienie 20 min",
         ),
+        # zmieniony tylko ten jeden lot (wybrany po numerze rejsu, a nie po id)
+        zapytanie_jak_wzor(
+            4,
+            "UPDATE odloty SET status_lotu = 'opoznienie 20 min' WHERE nr_rejsu = 'LX5673'",
+            przed="UPDATE odloty SET nr_rejsu = 'LX5674' WHERE id = 5; UPDATE odloty SET nr_rejsu = 'LX5673' WHERE id = 8",
+        ),
     ),
 )
 
@@ -70,6 +103,8 @@ kryterium(
 
 wlacz_sesje()
 s = pobierz_php("lotnisko.php")     # pierwsze wejście (bez ciasteczka)
+# czas trwania (w sekundach) ciasteczek założonych przy pierwszym wejściu; 0 = do zamknięcia przeglądarki
+czasy_ciasteczek = [round((c.expires or time.time()) - time.time()) for c in sprawdzarka._stan.cookies]
 s2 = pobierz_php("lotnisko.php")    # drugie wejście (z ciasteczkiem)
 
 b_baner1 = blok(s, zawiera_selektor="img[src='zad5.png']")
@@ -155,9 +190,9 @@ kryterium(
     "R.2.9",
     "W pierwszym bloku stopki 'Dzień dobry!...' pogrubione lub 'Witaj ponownie...' pochylone",
     ktorykolwiek(
-        html_element(b_stopka1, "b, strong"),
+        html_tekst(b_stopka1, "b, strong", "Dzień dobry"),
         css_dla("styl5.css", b_stopka1, "font-weight", "bold", selektor_html="p"),
-        html_element(b_stopka1_druga, "i, em"),
+        html_tekst(b_stopka1_druga, "i, em", "Witaj ponownie"),
         css_dla("styl5.css", b_stopka1_druga, "font-style", "italic", selektor_html="p"),
     ),
 )
@@ -263,8 +298,7 @@ kryterium(
             css("styl5.css", "td", "padding", "10px"),
             css("styl5.css", "th", "padding", "10px"),
         ),
-        css_dla("styl5.css", b_stopka2, "padding-top", "100px"),
-        nie_(css_dla("styl5.css", b_stopka2, "padding-left", "100px"), "stopka 2 ma mieć wyłącznie padding-top 100px"),
+        css_jedynie("styl5.css", b_stopka2, "padding", {"top": "100px"}),
     ),
 )
 
@@ -322,7 +356,7 @@ kryterium("R.5.3", "Zamknięcie połączenia z bazą danych", php_zamkniecie("lo
 kryterium(
     "R.5.4",
     "Skrypt 1 wysyła do bazy zapytanie 1",
-    kod_php("lotnisko.php", r"SELECT.+czas.+kierunek.+nr_rejsu.+status_lotu.+FROM\s+`?przyloty`?"),
+    kod_php("lotnisko.php", r"SELECT.+czas.+kierunek.+nr_rejsu.+status_lotu.+FROM\s+`?przyloty`?[^;]*ORDER\s+BY\s+(?:`?\w+`?\.)?`?czas`?(?!\s+DESC)(?!\w)"),
 )
 
 kryterium(
@@ -330,7 +364,19 @@ kryterium(
     "Skrypt 1 wyświetla dane z bazy w kolejnych wierszach tabeli (8 wierszy danych)",
     wszystkie(
         html_tabela(b_glowny, wierszy=9, kolumn=4, wymagaj_td=True),
-        html_tekst(b_glowny, "table td", ["09:45:00", "Warszawa", "W63454", "wyladowal", "10:33:00", "Zurych", "W68546"]),
+        html_wiersze_tabeli(
+            b_glowny,
+            [
+                ("09:45:00", "Warszawa", "W63454", "wyladowal"),
+                ("10:03:00", "Londyn LT", "LX3447", "opoznienie 10 min"),
+                ("10:06:00", "Malta", "LX5473", "planowy"),
+                ("10:13:00", "Wieden", "LX5728", ""),
+                ("10:16:00", "Berlin", "LH9829", ""),
+                ("10:19:00", "Hamburg", "LH9898", ""),
+                ("10:22:00", "Monachium", "LH3331", ""),
+                ("10:33:00", "Zurych", "W68546", ""),
+            ],
+        ),
     ),
 )
 
@@ -347,7 +393,10 @@ kryterium(
 kryterium(
     "R.5.7",
     "Zakładane ciasteczko ma czas trwania 2 godziny od utworzenia (time() + 7200 lub równoważne)",
-    kod_php("lotnisko.php", r"setcookie\s*\([^;]*time\s*\(\s*\)\s*\+\s*(?:7200|2\s*\*\s*3600|3600\s*\*\s*2|60\s*\*\s*60\s*\*\s*2|2\s*\*\s*60\s*\*\s*60)"),
+    # gdy strona nie założyła ciasteczka (np. błąd PHP), sprawdzany jest zapis w kodzie
+    (any(abs(t - 7200) <= 60 for t in czasy_ciasteczek), f"czas trwania ciasteczka to {czasy_ciasteczek} s, oczekiwano 7200 s")
+    if czasy_ciasteczek
+    else kod_php("lotnisko.php", r"setcookie\s*\([^;]*time\s*\(\s*\)\s*\+\s*(?:7200|2\s*\*\s*3600|3600\s*\*\s*2|60\s*\*\s*60\s*\*\s*2|2\s*\*\s*60\s*\*\s*60)\b(?!\s*[*/.\d])"),
 )
 
 kryterium(
@@ -355,7 +404,9 @@ kryterium(
     "Pierwsze wejście: 'Dzień dobry! Strona lotniska używa ciasteczek'; kolejne: 'Witaj ponownie na stronie lotniska'",
     wszystkie(
         html_tekst(b_stopka1, "p", "Dzień dobry! Strona lotniska używa ciasteczek"),
+        nie_(html_tekst(s, "p", "Witaj ponownie"), "przy pierwszym wejściu jest też komunikat 'Witaj ponownie...'"),
         html_tekst(b_stopka1_druga, "p", "Witaj ponownie na stronie lotniska"),
+        nie_(html_tekst(s2, "p", "Dzień dobry"), "przy kolejnym wejściu jest też komunikat 'Dzień dobry!...'"),
     ),
 )
 
