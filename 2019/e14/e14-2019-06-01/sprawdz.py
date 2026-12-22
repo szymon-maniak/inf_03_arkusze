@@ -1,12 +1,13 @@
 """Sprawdzarka e14-2019-06-01."""
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-06-01", baza="sklep", import_sql="sklep.sql")
+start("e14-2019-06-01", baza="sklep", import_sql="sklep.sql", bez_komentarzy=True)
 
 S = "index.php"
 CSS = "styl.css"
@@ -15,6 +16,10 @@ CSS = "styl.css"
 # R.1 Operacje na bazie danych
 # ---------------------------------------------------------------------------
 
+# Zmienione dane: na danych z arkusza np. id > 6 zamiast promocja = 1 daje ten sam wynik
+NOWE = """INSERT INTO towary VALUES (11, 'Klej testowy', 8.5, 0, 3), (12, 'Blok testowy', 7.1, 1, 3), (13, 'Nozyczki testowe', 2.5, 0, 1);
+    UPDATE towary SET promocja = 0 WHERE id = 7; UPDATE towary SET promocja = 1 WHERE id = 3; UPDATE towary SET cena = 3.7 WHERE id = 8"""
+
 recznie("R.1.1", "Import tabel z sklep.sql do bazy sklep udokumentowany zrzutem baza.jpg")
 
 kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy_istnieja(4))
@@ -22,25 +27,42 @@ kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa produktów objętych promocją (Gumka do mazania, Cienkopis, Pisaki 60 szt., Markery 4 szt.)",
-    zapytanie(
-        1,
-        wierszy=4,
-        kolumn=1,
-        nazwy_kolumn=["nazwa"],
-        warunek_wierszy=lambda w: {str(r[0]) for r in w} == {"Gumka do mazania", "Cienkopis", "Pisaki 60 szt.", "Markery 4 szt."},
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=4,
+            kolumn=1,
+            nazwy_kolumn=["nazwa"],
+            warunek_wierszy=lambda w: {str(r[0]) for r in w} == {"Gumka do mazania", "Cienkopis", "Pisaki 60 szt.", "Markery 4 szt."},
+        ),
+        zapytanie_jak_wzor(1, "SELECT nazwa FROM towary WHERE promocja = 1", przed=NOWE),
     ),
 )
 
-kryterium("R.1.4", "Zapytanie 2: cena produktu cienkopis (2.5)", zapytanie(2, wierszy=1, kolumn=1, wartosc=2.5))
+kryterium(
+    "R.1.4",
+    "Zapytanie 2: cena produktu cienkopis (2.5)",
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=1, wartosc=2.5),
+        zapytanie_jak_wzor(2, "SELECT cena FROM towary WHERE nazwa = 'cienkopis'", przed=NOWE),
+    ),
+)
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa dostawcy i liczba towarów (Art. szkolne - 4, Papiernictwo - 4, Wszystko dla ucznia - 2)",
-    zapytanie(
-        3,
-        wierszy=3,
-        kolumn=2,
-        zawiera_wiersz=[("Art. szkolne", 4), ("Papiernictwo", 4), ("Wszystko dla ucznia", 2)],
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=3,
+            kolumn=2,
+            zawiera_wiersz=[("Art. szkolne", 4), ("Papiernictwo", 4), ("Wszystko dla ucznia", 2)],
+        ),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT dostawcy.nazwa, COUNT(towary.nazwa) FROM dostawcy JOIN towary ON dostawcy.id = towary.idDostawcy GROUP BY dostawcy.nazwa",
+            przed=NOWE,
+        ),
     ),
 )
 
@@ -62,8 +84,20 @@ kryterium(
 # ---------------------------------------------------------------------------
 
 strona = pobierz_php(S)
-s_cienkopis = wyslij_formularz(S, ["Cienkopis"])
-s_pisaki = wyslij_formularz(S, ["Pisaki 60 szt."])
+PROMOCJA = ["Gumka do mazania", "Cienkopis", "Pisaki 60 szt.", "Markery 4 szt."]
+S_CENY = {nazwa: wyslij_formularz(S, [nazwa]) for nazwa in PROMOCJA}
+
+# Strony na zmienionych danych, więc wyniki muszą pochodzić z bazy
+wykonaj_sql("INSERT INTO towary VALUES (20, 'Blok testowy', 7.1, 1, 3), (21, 'Klej testowy', 8.5, 0, 3)")
+s_nowe = pobierz_php(S)
+wykonaj_sql("DELETE FROM towary WHERE id >= 20")
+NOWE_CENY = {"Gumka do mazania": 3.33, "Cienkopis": 10.01, "Pisaki 60 szt.": 4.99, "Markery 4 szt.": 7.15}
+_stare_ceny = sql_wiersze("SELECT nazwa, cena FROM towary")
+for _nazwa, _cena in NOWE_CENY.items():
+    wykonaj_sql(f"UPDATE towary SET cena = {_cena} WHERE nazwa = '{_nazwa}'")
+S_NOWE_CENY = {nazwa: wyslij_formularz(S, [nazwa]) for nazwa in PROMOCJA}
+for _nazwa, _cena in _stare_ceny:
+    wykonaj_sql(f"UPDATE towary SET cena = {_cena} WHERE nazwa = '{_nazwa}'")
 
 b_baner = blok(strona, zawiera_selektor="h1")
 b_lewy = blok(strona, zawiera_selektor="ul")
@@ -110,26 +144,16 @@ kryterium(
         html_tekst(b_lewy, "h3", "Promocja 15% obejmuje artykuły:"),
         html_tekst(b_srodkowy, "h3", "Cena wybranego artykułu w promocji"),
         html_tekst(b_prawy, "h3", "Kontakt"),
-        html_tekst(b_stopka, "h4", "Autor strony"),
+        html_podpis(b_stopka, "h4", "Autor strony"),
     ),
 )
 
-kryterium(
-    "R.2.6",
-    "Blok lewy: lista punktowana z nazwami artykułów (ul, li)",
-    wszystkie(
-        html_element(b_lewy, "ul li", dokladnie=4),
-        html_tekst(b_lewy, "ul li", ["Gumka do mazania", "Cienkopis", "Pisaki 60 szt.", "Markery 4 szt."]),
-    ),
-)
+kryterium("R.2.6", "Blok lewy: lista punktowana z nazwami artykułów (ul, li)", html_wartosci(b_lewy, "ul li", PROMOCJA, kolejnosc=False))
 
 kryterium(
     "R.2.7",
     "Blok środkowy: lista rozwijalna (select, option) z artykułami w promocji",
-    wszystkie(
-        html_element(b_srodkowy, "select option", dokladnie=4),
-        html_tekst(b_srodkowy, "select option", ["Gumka do mazania", "Cienkopis", "Pisaki 60 szt.", "Markery 4 szt."]),
-    ),
+    html_wartosci(b_srodkowy, "select option", PROMOCJA, kolejnosc=False),
 )
 
 
@@ -152,10 +176,14 @@ def _akapit_kontakt():
     for p in b_prawy.tag.find_all("p"):
         txt = normalizuj_tekst(p.get_text(" ", strip=True))
         if "123123123" in txt and "bok@sklep.pl" in txt:
-            if len(p.find_all("br")) != 1:
-                return False, f"akapit z kontaktem powinien być podzielony na dwa wiersze jednym <br> (jest <br>: {len(p.find_all('br'))})"
-            if "telefon" not in txt or "e-mail" not in txt:
-                return False, "w akapicie brak napisów 'telefon:' lub 'e-mail:'"
+            br = p.find_all("br")
+            if len(br) != 1:
+                return False, f"akapit z kontaktem powinien być podzielony na dwa wiersze jednym <br> (jest <br>: {len(br)})"
+            przed = normalizuj_tekst("".join(reversed([t for t in br[0].find_all_previous(string=True) if p in t.parents])))
+            if not re.fullmatch(r"telefon ?:? ?123123123,?", przed):
+                return False, f"w pierwszym wierszu akapitu powinno być tylko 'telefon: 123123123', jest {przed!r}"
+            if not re.fullmatch(r"telefon ?:? ?123123123,? ?e-?mail ?:? ?bok@sklep\.pl", txt):
+                return False, f"treść akapitu to {txt!r}, oczekiwano 'telefon: 123123123 e-mail: bok@sklep.pl'"
             return True, ""
     return False, "w bloku prawym brak akapitu z tekstem 'telefon: 123123123 e-mail: bok@sklep.pl'"
 
@@ -253,16 +281,14 @@ kryterium(
     wszystkie(
         css_dla(CSS, b_stopka, "padding", "10px"),
         ktorykolwiek(
-            css_dla(CSS, b_lewy, "padding-top", "30px", selektor_html="li"),
-            css_dla(CSS, b_lewy, "padding-top", "30px", selektor_html="ul"),
+            css_jedynie(CSS, b_lewy, "padding", {"top": "30px"}, "ul li", wszystkie=True),
+            css_jedynie(CSS, b_lewy, "padding", {"top": "30px"}, "ul"),
         ),
-        nie_(
-            ktorykolwiek(
-                css_dla(CSS, b_lewy, "padding-left", "30px", selektor_html="li"),
-                css_dla(CSS, b_lewy, "padding-bottom", "30px", selektor_html="li"),
-            ),
-            "padding 30px ustawiono nie tylko od góry dla elementów listy",
-        ),
+        *[
+            nie_(css_dla(CSS, b_lewy, f"padding-{bok}", "30px", selektor_html=el), f"padding 30px elementów listy ({el}) ustawiono nie tylko od góry")
+            for el in ("ul", "li")
+            for bok in ("right", "bottom", "left")
+        ],
     ),
 )
 
@@ -270,11 +296,9 @@ kryterium(
     "R.4.7",
     "Wyłącznie margines górny 50px dla obrazu i nagłówka h3; wyłącznie margines dolny 100px dla formularza",
     wszystkie(
-        css_dla(CSS, b_prawy, "margin-top", "50px", selektor_html="img"),
-        css_dla(CSS, b_lewy, "margin-top", "50px", selektor_html="h3"),
-        nie_(css_dla(CSS, b_prawy, "margin-left", "50px", selektor_html="img"), "margines 50px ustawiono nie tylko od góry dla obrazu"),
-        css_dla(CSS, b_srodkowy, "margin-bottom", "100px", selektor_html="form"),
-        nie_(css_dla(CSS, b_srodkowy, "margin-top", "100px", selektor_html="form"), "margines 100px ustawiono nie tylko od dołu dla formularza"),
+        css_jedynie(CSS, b_prawy, "margin", {"top": "50px"}, "img"),
+        *[css_jedynie(CSS, b, "margin", {"top": "50px"}, "h3") for b in (b_lewy, b_srodkowy, b_prawy)],
+        css_jedynie(CSS, b_srodkowy, "margin", {"bottom": "100px"}, "form"),
     ),
 )
 
@@ -294,42 +318,55 @@ kryterium(
 kryterium(
     "R.5.1",
     "Skrypt PHP w pliku index.php działa bez błędów PHP (także po wysłaniu formularza)",
-    wszystkie(plik_istnieje(S), php_ok(strona), php_ok(s_cienkopis), php_ok(s_pisaki), kod_php(S, r";")),
+    wszystkie(plik_istnieje(S), php_ok(strona), *[php_ok(s) for s in S_CENY.values()], kod_php(S, r";")),
 )
 
 kryterium("R.5.2", "Połączenie z serwerem (localhost, root, bez hasła, baza sklep)", php_polaczenie(S, "sklep", wymagaj_localhost_root=True))
 
 kryterium("R.5.3", "Zamknięcie połączenia z serwerem bazy danych", php_zamkniecie(S))
 
-kryterium("R.5.4", "Skrypt 1: wysyła do bazy zapytanie 1 (produkty objęte promocją)", kod_php(S, r"SELECT\s+.*nazwa.*FROM\s+`?towary`?\s+WHERE\s+.*promocja"))
+kryterium(
+    "R.5.4",
+    "Skrypt 1: wysyła do bazy zapytanie 1 (produkty objęte promocją)",
+    html_wartosci(blok(s_nowe, zawiera_selektor="ul"), "li", [*PROMOCJA, "Blok testowy"], kolejnosc=False),
+)
 
 kryterium(
     "R.5.5",
     "Skrypt 1: wyświetla 4 nazwy produktów (Gumka do mazania, Cienkopis, Pisaki 60 szt., Markery 4 szt.)",
-    wszystkie(
-        html_tekst(b_lewy, "li", ["Gumka do mazania", "Cienkopis", "Pisaki 60 szt.", "Markery 4 szt."]),
-        html_element(b_lewy, "li", dokladnie=4),
-    ),
+    html_wartosci(b_lewy, "li", PROMOCJA, kolejnosc=False),
 )
 
 kryterium("R.5.6", "Nazwy towarów w liście punktowanej (ul > li)", html_element(b_lewy, "ul > li", dokladnie=4))
 
+
+def _cena(s, cena):
+    """Czy pod formularzem jest dokładnie ta cena (kropka lub przecinek, bez dalszych cyfr)?"""
+    zl, gr = f"{cena:.2f}".split(".")
+    ok, _ = html_tekst(blok(s, zawiera_selektor="select"), None, re.compile(rf"(?<![\d.,]){zl}[.,]{gr}(?!\d)"))
+    return ok, f"w bloku środkowym brak ceny {zl}.{gr}"
+
+
+def _wlasciwa_cena(nazwa):
+    """Czy dla wybranego produktu jest cena policzona z jego ceny w bazie (z zaokrągleniem lub bez)?"""
+    cena = f"{int(NOWE_CENY[nazwa] * 0.85 * 10) / 10}".replace(".", "[.,]")
+    ok, _ = html_tekst(blok(S_NOWE_CENY[nazwa], zawiera_selektor="select"), None, re.compile(rf"(?<![\d.,]){cena}"))
+    return ok, f"dla wyboru {nazwa!r} nie wyświetlono ceny tego produktu z bazy"
+
+
 kryterium(
     "R.5.7",
     "Skrypt 2: zapytanie 2 zmodyfikowane – nazwa produktu zgodna z wyborem z listy",
-    wszystkie(
-        kod_php(S, r"\$_POST\s*\["),
-        kod_php(S, r"SELECT\s+.*cena.*FROM\s+`?towary`?\s+WHERE\s+.*nazwa"),
-    ),
+    wszystkie(kod_php(S, r"\$_POST\s*\["), *[_wlasciwa_cena(nazwa) for nazwa in PROMOCJA]),
 )
 
 kryterium(
     "R.5.8",
     "Skrypt 2: cena w promocji (85% ceny) zaokrąglona do dwóch miejsc po przecinku (Cienkopis 2.13, Pisaki 46.75)",
     wszystkie(
-        html_tekst(blok(s_cienkopis, zawiera_selektor="select"), None, "2.13"),
-        html_tekst(blok(s_pisaki, zawiera_selektor="select"), None, "46.75"),
-        nie_(html_tekst(blok(s_pisaki, zawiera_selektor="select"), None, "2.13"), "dla wyboru 'Pisaki 60 szt.' wyświetlono cenę cienkopisu"),
+        _cena(S_CENY["Cienkopis"], 2.13),
+        _cena(S_CENY["Pisaki 60 szt."], 46.75),
+        *[_cena(S_NOWE_CENY[nazwa], cena * 0.85) for nazwa, cena in NOWE_CENY.items()],
     ),
 )
 
