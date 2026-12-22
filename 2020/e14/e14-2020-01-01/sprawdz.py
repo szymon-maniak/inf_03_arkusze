@@ -1,12 +1,13 @@
 """Sprawdzarka e14-2020-01-01."""
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2020-01-01", baza="sklep", import_sql="baza.sql")
+start("e14-2020-01-01", baza="sklep", import_sql="baza.sql", bez_komentarzy=True)
 
 S = "index.php"
 CSS = "styl8.css"
@@ -15,6 +16,13 @@ CSS = "styl8.css"
 # R.1 Operacje na bazie danych
 # ---------------------------------------------------------------------------
 
+# Dodatkowe podzespoły (id, typ, producent, nazwa, opis, dostępność, cena): w danych z arkusza podzespoły
+# tańsze niż 1000 zł kosztują do 575, a dostępne podzespoły firmy Intel to dwa pierwsze rekordy
+NOWE = """INSERT INTO podzespoly VALUES
+    (20, 5, 1, 'Arc Test', 'Karta testowa', 1, 950), (21, 1, 1, 'Core Test', 'Procesor testowy', 0, 620),
+    (22, 6, 8, 'SSD Test', 'Dysk testowy', 1, 999), (23, 2, 2, 'RAM Test', 'RAM testowy', 1, 1001)"""
+ZAPYTANIE_1 = "SELECT id, nazwa, opis, cena FROM podzespoly WHERE cena < 1000"
+
 recznie("R.1.1", "Import tabel do bazy sklep udokumentowany zrzutem import.jpg")
 
 kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy_istnieja(4))
@@ -22,42 +30,56 @@ kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy
 kryterium(
     "R.1.3",
     "Zapytanie 1: id, nazwa, opis, cena podzespołów tańszych niż 1000 zł (9 rekordów: id 2, 4, 5, 6, 7, 9, 10, 11, 12)",
-    zapytanie(
-        1,
-        wierszy=9,
-        kolumn=4,
-        nazwy_kolumn=["id", "nazwa", "opis", "cena"],
-        warunek_wierszy=lambda w: {int(r[0]) for r in w} == {2, 4, 5, 6, 7, 9, 10, 11, 12},
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=9,
+            kolumn=4,
+            nazwy_kolumn=["id", "nazwa", "opis", "cena"],
+            warunek_wierszy=lambda w: {int(r[0]) for r in w} == {2, 4, 5, 6, 7, 9, 10, 11, 12},
+        ),
+        zapytanie_jak_wzor(1, ZAPYTANIE_1, przed=NOWE),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwa i opis dostępnych podzespołów firmy Intel (Core i5-7640X, Core i3-6300)",
-    zapytanie(
-        2,
-        wierszy=2,
-        kolumn=2,
-        nazwy_kolumn=["nazwa", "opis"],
-        warunek_wierszy=lambda w: {str(r[0]) for r in w} == {"Core i5-7640X", "Core i3-6300"},
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=2,
+            nazwy_kolumn=["nazwa", "opis"],
+            warunek_wierszy=lambda w: {str(r[0]) for r in w} == {"Core i5-7640X", "Core i3-6300"},
+        ),
+        zapytanie_jak_wzor(2, "SELECT nazwa, opis FROM podzespoly WHERE dostepnosc = 1 AND producenci_id = 1", przed=NOWE),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa podzespołu i nazwa producenta (relacja) – 12 rekordów",
-    zapytanie(3, wierszy=12, kolumn=2, zawiera_wiersz=[("Core i5-7640X", "Intel"), ("X6 FX-6350", "AMD")]),
+    wszystkie(
+        zapytanie(3, wierszy=12, kolumn=2, zawiera_wiersz=[("Core i5-7640X", "Intel"), ("X6 FX-6350", "AMD")]),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT podzespoly.nazwa, producenci.nazwa FROM podzespoly JOIN producenci ON podzespoly.producenci_id = producenci.id",
+            przed=NOWE,
+        ),
+    ),
 )
 
 kryterium(
     "R.1.6",
-    "Zapytanie 4: nazwa producenta 'Patriot' zapisana wielkimi literami 'PATRIOT'",
+    "Zapytanie 4: nazwa producenta 'Patriot' zapisana wielkimi literami 'PATRIOT' (pozostałe nazwy bez zmian)",
     wszystkie(
         zapytanie(4, sql_zawiera=r"UPDATE\s+`?producenci`?|DELETE|INSERT"),
         sql_sprawdz(
-            "SELECT nazwa FROM producenci WHERE nazwa LIKE 'patriot'",
-            wierszy=1,
-            warunek_wierszy=lambda w: (str(w[0][0]) == "PATRIOT", f"nazwa w bazie to {w[0][0]!r}, oczekiwano 'PATRIOT'"),
+            "SELECT nazwa FROM producenci",
+            wszystkie_wiersze=[("Intel",), ("AMD",), ("ADATA",), ("WD",), ("Kingstone",), ("PATRIOT",), ("ASUS",)],
+            kolejnosc=False,
+            dokladnie=True,
         ),
     ),
 )
@@ -99,7 +121,7 @@ def _rozne_bloki(*bloki):
     return True, ""
 
 
-kryterium("R.2.1", "Obraz scalak.jpg: wysokość 150px, szerokość 225px (±5px)", obraz("scalak.jpg", szerokosc=225, wysokosc=150, tolerancja=5))
+kryterium("R.2.1", "Obraz scalak.jpg: wysokość 150px, szerokość 225px (±5px), zachowane proporcje", obraz("scalak.jpg", szerokosc=225, wysokosc=150, tolerancja_szer=5))
 
 kryterium(
     "R.2.2",
@@ -158,7 +180,7 @@ kryterium("R.2.8", "Pierwszy wiersz tabeli jest nagłówkiem: NUMER, NAZWA PODZE
 kryterium(
     "R.2.9",
     "Pierwszy blok stopki: obraz scalak.jpg z alt 'promocje na procesory'",
-    wszystkie(html_atrybut(b_s1, "img", "src", "scalak.jpg"), html_atrybut(b_s1, "img", "alt", "promocje na procesory")),
+    html_znacznik(b_s1, "img", {"src": "scalak.jpg", "alt": "promocje na procesory"}),
 )
 
 # ---------------------------------------------------------------------------
@@ -189,8 +211,9 @@ kryterium(
     wszystkie(html_link(b_menu, href="index.php", tekst="Główna", wzgledna=True), _menu()),
 )
 
-kryterium("R.3.3", "Drugi blok stopki: odnośnik 'edata' do http://www.edata.pl/", html_tekst(b_s2, "a[href*='edata.pl']", "edata"))
-kryterium("R.3.4", "Odnośnik edata otwiera się w nowej karcie (target=_blank)", html_atrybut(b_s2, "a[href*='edata.pl']", "target", "_blank"))
+EDATA = ("www.edata.pl", "edata.pl")
+kryterium("R.3.3", "Drugi blok stopki: odnośnik 'edata' do http://www.edata.pl/", html_link_zewnetrzny(b_s2, EDATA, "edata"))
+kryterium("R.3.4", "Odnośnik edata otwiera się w nowej karcie (target=_blank)", html_link_zewnetrzny(b_s2, EDATA, "edata", nowa_karta=True))
 
 kryterium(
     "R.3.5",
@@ -280,15 +303,32 @@ kryterium(
     _styl_tabeli(),
 )
 
-_CZWARTA = ("td:last-child", "td:nth-child(4)", "table td:last-child", "table td:nth-child(4)", "tr td:last-child", "tr td:nth-child(4)", "td.cena", ".cena")
+
+def _wyrownanie_ceny():
+    """Czy do prawej są wyrównane komórki z ceną i żadne inne (nagłówek, pozostałe kolumny, cały wiersz lub tabela)?"""
+    if b_glowny.tag is None or b_glowny.tag.find("table") is None:
+        return False, "brak tabeli w bloku głównym"
+    tabela = b_glowny.tag.find("table")
+    naglowek, *dane = [tr.find_all(["td", "th"], recursive=False) for tr in tabela.find_all("tr")]
+    ceny = [w[3] for w in dane if len(w) == 4]
+    if not ceny:
+        return False, "w tabeli brak wierszy z danymi o 4 kolumnach"
+
+    def do_prawej(tag):
+        return css_dla(CSS, ElementRef(strona, tag), "text-align", ["right", "end"])[0]
+
+    if not all(do_prawej(k) for k in ceny):
+        return False, "dane w kolumnie CENA nie są wyrównane do prawej"
+    if any(do_prawej(k) for k in naglowek):
+        return False, "wyrównanie do prawej dotyczy także nagłówka tabeli"
+    pozostale = [k for w in dane for k in w[:3]] + [tabela, *tabela.find_all(["thead", "tbody", "tr"])]
+    return not any(do_prawej(k) for k in pozostale), "wyrównanie do prawej dotyczy także innych kolumn"
+
 
 kryterium(
     "R.4.10",
     "Dane w czwartej kolumnie (cena) wyrównane do prawej – tylko dane, bez nagłówka i innych kolumn",
-    wszystkie(
-        css(CSS, _CZWARTA, "text-align", "right"),
-        nie_(css(CSS, ("td", "table td", "tr td", "th", "table th", "tr", "table"), "text-align", "right"), "wyrównanie do prawej dotyczy także innych komórek / nagłówka"),
-    ),
+    _wyrownanie_ceny(),
 )
 
 # ---------------------------------------------------------------------------
@@ -299,17 +339,32 @@ kryterium("R.5.1", "Skrypt PHP działa bez błędów PHP i zawiera instrukcje j�
 
 kryterium("R.5.2", "Połączenie z serwerem bazy danych i wybór bazy sklep", php_polaczenie(S, "sklep"))
 
-kryterium("R.5.3", "Ostatnią operacją na bazie jest jej zamknięcie", php_zamkniecie(S))
+kryterium(
+    "R.5.3",
+    "Ostatnią operacją na bazie jest jej zamknięcie",
+    wszystkie(
+        php_zamkniecie(S),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php(S, r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
 
 kryterium("R.5.4", "Wyświetlanie rekordów zaimplementowano w oparciu o pętlę", kod_php(S, r"\b(while|for|foreach)\b\s*\("))
+
+# Strona na danych z dodatkowymi podzespołami, więc wyniki muszą pochodzić z zapytania 1
+wykonaj_sql(NOWE)
+TANIE = sql_wiersze(ZAPYTANIE_1)
+DROGIE = sql_wiersze("SELECT opis FROM podzespoly WHERE cena >= 1000")
+b_nowe = blok(pobierz_php(S), zawiera_selektor="table")
+wykonaj_sql("DELETE FROM podzespoly WHERE id >= 20")
 
 kryterium(
     "R.5.5",
     "Skrypt wyświetla rekordy zwrócone zapytaniem 1 (9 podzespołów tańszych niż 1000 zł)",
     wszystkie(
-        kod_php(S, r"SELECT\s+.+\s+FROM\s+`?podzespoly`?\s+WHERE\s+.*cena"),
-        html_tekst(b_glowny, "td", ["Core i3-6300", "X6 FX-6350", "Savage", "Signature", "GeForce 210", "WD Black", "WD Blue", "AHD650-1TU3-CBK"]),
-        nie_(html_tekst(b_glowny, "td", "Core i7-6700K"), "wyświetlono podzespół o cenie powyżej 1000 zł"),
+        (bool(TANIE), "brak danych w tabeli podzespoly"),
+        html_tekst(b_nowe, None, [opis for _, _, opis, _ in TANIE]),
+        *[nie_(html_tekst(b_nowe, None, opis), f"wyświetlono podzespół za co najmniej 1000 zł: {opis}") for (opis,) in DROGIE],
     ),
 )
 
@@ -318,7 +373,11 @@ kryterium(
     "Rekordy w tabeli: każdy w osobnym wierszu (9 wierszy danych) w kolumnach NUMER, NAZWA PODZESPOŁU, OPIS, CENA",
     wszystkie(
         html_tabela(b_glowny, "table", wierszy=10, kolumn=4, wymagaj_td=True),
-        html_tekst(b_glowny, "td", ["2", "575", "Procesor Intel Core i3-6300 3,8 GHz 4MB cache s. 1151 Box"]),
+        html_wiersze_tabeli(
+            b_nowe,
+            [(str(nr), nazwa, opis, re.compile(rf"^{cena:g}([.,]0+)?(\s*zł)?$")) for nr, nazwa, opis, cena in TANIE],
+            kolejnosc=False,
+        ),
     ),
 )
 
