@@ -1,5 +1,6 @@
 """Sprawdzarka e14-2019-01-04."""
 
+import re
 import sys
 from pathlib import Path
 
@@ -8,10 +9,11 @@ from PIL import Image as _Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-01-04")
+start("e14-2019-01-04", bez_komentarzy=True)
 
 CSS = "styl4.css"
 STRONY = ("index.html", "zamowienia.html")
+SEL_PRZYCISK = "button, input[type='button'], input[type='submit']"
 _FOLDER = Path(__file__).resolve().parent / (sys.argv[1] if len(sys.argv) > 1 else "rozwiazanie")
 
 
@@ -27,7 +29,7 @@ def _kt(f):
 kryterium(
     "R.1.1",
     "Obraz logo przeskalowany z zachowaniem proporcji: wysokość 100px, szerokość 180px (±5px)",
-    obraz("logo.png", szerokosc=180, wysokosc=100, tolerancja=5),
+    obraz("logo.png", szerokosc=180, wysokosc=100, tolerancja_szer=5),
 )
 
 
@@ -110,9 +112,8 @@ kryterium(
     "R.2.5",
     "Blok lewy: lista numerowana ol/li: Kawa palona Arabica, Kawa palona Robusta, Kawa bezkofeinowa, Kawa zielona",
     _kt(
-        lambda s: wszystkie(
-            html_element(B[s]["lewy"], "ol li", dokladnie=4),
-            html_tekst(B[s]["lewy"], "ol li", ["Kawa palona Arabica", "Kawa palona Robusta", "Kawa bezkofeinowa", "Kawa zielona"]),
+        lambda s: html_wartosci(
+            B[s]["lewy"], "ol li", ["Kawa palona Arabica", "Kawa palona Robusta", "Kawa bezkofeinowa", "Kawa zielona"]
         )
     ),
 )
@@ -152,16 +153,21 @@ kryterium(
 
 
 def _stopka_bold(s):
-    b = B[s]["stopka"]
-    if b.tag is None:
-        return False, f"{s}: nie znaleziono stopki"
-    txt = b.tag.get_text(" ", strip=True)
-    po = txt.split(":", 1)[1].strip() if ":" in txt else ""
-    if not po:
-        return False, f"{s}: w stopce brak numeru PESEL / danych autora"
-    if not (b.tag.find(["b", "strong"]) or css_dla(CSS, b, "font-weight", "bold")[0]):
-        return False, f"{s}: PESEL w stopce nie jest pogrubiony"
-    return True, ""
+    """Czy tekst zaraz po "Stronę przygotował:" (numer zdającego, a nie dowolne słowo stopki) jest pogrubiony?"""
+    b, etykieta = B[s]["stopka"], "Stronę przygotował:"
+    ok, powod = html_podpis(b, None, etykieta)
+    if not ok:
+        return False, powod
+    etykieta, przed = re.sub(r"\W", "", normalizuj_tekst(etykieta)), ""
+    for tekst in b.tag.find_all(string=True):
+        nowy = przed + re.sub(r"\W", "", normalizuj_tekst(tekst))
+        if etykieta in nowy and not nowy.endswith(etykieta):
+            for el in tekst.parents:
+                if el.name in ("b", "strong") or css_dla(CSS, ElementRef(b.strona, el), "font-weight", ["bold", "700"])[0]:
+                    return True, ""
+            return False, f"{s}: numer zdającego w stopce nie jest pogrubiony"
+        przed = nowy
+    return False, f"{s}: w stopce brak numeru zdającego"
 
 
 kryterium("R.2.9", "Stopka: 'Stronę przygotował:' + pogrubiony numer PESEL (przynajmniej na jednej stronie)", _kt(_stopka_bold))
@@ -179,7 +185,7 @@ def _linki(s):
         html_link(m, href="index.html", tekst="Strona główna", wzgledna=True),
         html_link(m, href="zamowienia.html", tekst="Zamówienia", wzgledna=True),
         html_link(m, href="blog.html", tekst="Blog o kawie", wzgledna=True),
-        html_tekst(m, "a[href*='gatunki-kawy.pl']", "Odwiedź także"),
+        html_link_zewnetrzny(m, "gatunki-kawy.pl", "Odwiedź także"),
     )
 
 
@@ -200,7 +206,7 @@ kryterium(
 kryterium(
     "R.3.5",
     "Kliknięcie przycisku wywołuje funkcję ze skryptu",
-    wszystkie(js_funkcja("zamowienia.html"), html_zdarzenie("zamowienia.html", "button, input[type='button'], input[type='submit']", "onclick")),
+    wszystkie(js_funkcja("zamowienia.html"), html_zdarzenie("zamowienia.html", SEL_PRZYCISK, "onclick", istnieje_funkcja=True)),
 )
 
 kryterium(
@@ -307,35 +313,73 @@ kryterium(
 )
 
 # ---------------------------------------------------------------------------
-# R.5 Skrypt (JavaScript, zamowienia.html)
+# R.5 Skrypt (JavaScript, zamowienia.html, uruchamiany w przeglądarce)
 # ---------------------------------------------------------------------------
 
 Z = "zamowienia.html"
 
+SEL_POLE = "input:not([type='button']):not([type='submit']):not([type='reset'])"
+
+
+def _zamow(numer, waga):
+    """Strona zamówień po wpisaniu numeru kawy i wagi oraz wciśnięciu przycisku."""
+    return uruchom_js(Z, [("wpisz", (SEL_POLE, 0), numer), ("wpisz", (SEL_POLE, 1), waga), ("klik", SEL_PRZYCISK)])
+
+
+# (numer kawy, waga): koszt; numery inne niż 1-3 kosztują 0 zł
+KOSZTY = {(1, 10): 50, (2, 10): 70, (3, 10): 60, (4, 10): 0, (0, 10): 0, (1, 3): 15}
+WYNIKI = {dane: _zamow(*dane) for dane in KOSZTY}
+
+
+def _tekst(dane):
+    """Wszystko, co strona wyświetla po obliczeniu (razem z komunikatami alert)."""
+    s = WYNIKI[dane]
+    return s.soup.get_text(" ", strip=True) + " ".join(s.alerty)
+
+
+def _pobiera_pola():
+    if WYNIKI[1, 10].blad:
+        return False, WYNIKI[1, 10].blad
+    if _tekst((1, 10)) == _tekst((2, 10)):
+        return False, "zmiana numeru kawy nie zmienia wyniku"
+    if _tekst((1, 10)) == _tekst((1, 3)):
+        return False, "zmiana wagi nie zmienia wyniku"
+    return True, ""
+
+
+def _koszt(dane):
+    """Czy dla numeru kawy i wagi wyświetlono właściwą kwotę?"""
+    kwota = re.compile(rf"(?<![\d.,]){KOSZTY[dane]}(?:[.,]0+)?(?![\d.,]*\d)")
+    ok, powod = ktorykolwiek(html_tekst_po(WYNIKI[dane], SEL_PRZYCISK, kwota), js_komunikat(WYNIKI[dane], kwota))
+    if not ok and not WYNIKI[dane].blad:
+        powod = f"kawa nr {dane[0]}, {dane[1]} dag: nie wyświetlono kosztu {KOSZTY[dane]} zł"
+    return ok, powod
+
+
+def _nie_wysyla(strona):
+    if strona.blad:
+        return False, strona.blad
+    return not strona.wyslano, "przycisk wysyła formularz, więc strona się przeładowuje i wynik znika"
+
+
 kryterium("R.5.1", "Skrypt napisano w języku JavaScript", wszystkie(html_skrypt(Z), js_istnieje(Z)))
 
-kryterium("R.5.2", "Skrypt pobiera wartości z pól (.value, dwa pola)", js_zawiera(Z, r"\.value\b.*\.value\b", regex=True))
+kryterium("R.5.2", "Skrypt pobiera wartości z obu pól", _pobiera_pola())
 
 kryterium(
     "R.5.3",
     "Skrypt oblicza koszt: waga * cena wg numeru kawy (1 - 5zł, 2 - 7zł, 3 - 6zł, inne - 0zł)",
-    wszystkie(
-        js_zawiera(Z, "*"),
-        js_zawiera(Z, r"\b5\b", regex=True),
-        js_zawiera(Z, r"\b7\b", regex=True),
-        js_zawiera(Z, r"\b6\b", regex=True),
-        ktorykolwiek(js_zawiera(Z, r"\bif\s*\(", regex=True), js_zawiera(Z, r"\bswitch\s*\(", regex=True), js_zawiera(Z, r"\[\s*\d")),
-    ),
+    wszystkie(*[_koszt(dane) for dane in KOSZTY]),
 )
 
 kryterium(
     "R.5.4",
     "Wynik wyświetlany pod przyciskiem: 'Koszt zamówienia wynosi: <koszt> zł'",
     wszystkie(
-        js_zawiera(Z, r"(innerHTML|textContent|innerText)", regex=True),
-        js_zawiera(Z, r"Koszt zam[óo]wienia wynosi", regex=True, bez_wielkosci=True),
-        js_zawiera(Z, r"z[łl]", regex=True, bez_wielkosci=True),
-        html_kolejnosc(Z, ["button, input[type='button'], input[type='submit']", "p, div, span"]),
+        html_tekst_po(
+            WYNIKI[1, 10], SEL_PRZYCISK, re.compile(r"Koszt zam[óo]wienia wynosi ?:? ?\d+(?:[.,]\d+)? ?z[łl]", re.I)
+        ),
+        _nie_wysyla(WYNIKI[1, 10]),
     ),
 )
 
