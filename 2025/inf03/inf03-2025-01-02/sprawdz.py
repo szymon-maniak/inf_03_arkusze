@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2025-01-02", baza="przewozy")
+start("inf03-2025-01-02", baza="przewozy", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy przewozy udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -12,40 +12,39 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: imiona i nazwiska osób o imieniu na literę A (2 wiersze: Anna A., Arkadiusz G.)",
-    zapytanie(
-        1,
-        wierszy=2,
-        kolumn=2,
-        warunek_wierszy=lambda w: (
-            {(r[0], str(r[1])[:1]) for r in w} == {("Anna", "A"), ("Arkadiusz", "G")},
-            f"wiersze: {w}, oczekiwano Anna A. i Arkadiusz G.",
-        ),
+    wszystkie(
+        zapytanie(1, wszystkie_wiersze=[("Anna", "A."), ("Arkadiusz", "G.")], kolejnosc=False),
+        zapytanie_jak_wzor(1, "SELECT imie, nazwisko FROM osoby WHERE imie LIKE 'A%'"),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: zadanie i data dla zadań ze słowem 'mebli', rosnąco po dacie (2 rekordy: 2019-11-06, 2021-01-26)",
-    zapytanie(
-        2,
-        wierszy=2,
-        kolumn=2,
-        sql_zawiera=r"ORDER\s+BY\s+`?data`?",
-        warunek_wierszy=lambda w: ([str(r[1]) for r in w] == ["2019-11-06", "2021-01-26"], f"daty: {[str(r[1]) for r in w]}"),
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=2,
+            warunek_wierszy=lambda w: ([str(r[1]) for r in w] == ["2019-11-06", "2021-01-26"], f"daty: {[str(r[1]) for r in w]}"),
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT zadanie, data FROM zadania WHERE zadanie LIKE '%mebli%' ORDER BY data",
+            przed="UPDATE zadania SET data = '2018-01-01' WHERE id_zadania = 7",
+        ),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwiska i liczba zadań (alias 'Liczba zadań'): A. 2, G. 2, K. 1, W. 2 (ew. z zerami C., L. - 6 rekordów)",
-    zapytanie(
-        3,
-        kolumn=2,
-        nazwy_kolumn={1: "Liczba zadań"},
-        sql_zawiera=r"GROUP\s+BY",
-        warunek_wierszy=lambda w: (
-            len(w) in (4, 6)
-            and sorted(int(r[1]) for r in w if int(r[1]) > 0) == [1, 2, 2, 2]
-            and (len(w) == 4 or sorted(int(r[1]) for r in w) == [0, 0, 1, 2, 2, 2]),
-            f"wiersze: {w}",
+    wszystkie(
+        zapytanie(3, kolumn=2, nazwy_kolumn={1: "Liczba zadań"}, sql_zawiera=r"GROUP\s+BY"),
+        zapytanie_jak_wzor(
+            3,
+            [
+                f"SELECT nazwisko, COUNT(id_zadania) FROM osoby {zlaczenie} JOIN zadania ON id_osoba = osoba_id GROUP BY nazwisko"
+                for zlaczenie in ("INNER", "LEFT")
+            ],
         ),
     ),
 )
@@ -58,6 +57,7 @@ kryterium(
             "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'osoby' AND COLUMN_NAME = 'telefon'",
             wartosc=0,
         ),
+        zapytanie_jak_wzor(4, "ALTER TABLE osoby DROP COLUMN telefon"),
     ),
 )
 
@@ -71,6 +71,36 @@ b_main_o = blok(O, selektor="main")
 b_main_k = blok(K, selektor="main")
 TLO_NAGL = ["linear-gradient(#A0522D, #F5DEB3)", "linear-gradient(to bottom, #A0522D, #F5DEB3)", "linear-gradient(180deg, #A0522D, #F5DEB3)"]
 TLO_STOPKA = ["linear-gradient(#F5DEB3, #A0522D)", "linear-gradient(to bottom, #F5DEB3, #A0522D)", "linear-gradient(180deg, #F5DEB3, #A0522D)"]
+
+PRZYCISK = "main button, main input[type=button], main input[type=submit]"
+
+
+def _oblicz(szerokosc, dlugosc, panel=0):
+    """Wypełnia pola na stronie koszty.html (panel: 0 - laminowany, 1 - winylowy, 2 - deska), klika 'Oblicz' i zwraca stronę."""
+    pola = [
+        ("wpisz", ("main input[type=number], main input[type=text]", nr), wartosc)
+        for nr, wartosc in enumerate((szerokosc, dlugosc))
+    ]
+    return uruchom_js(K, [*pola, ("klik", ("main input[type=radio]", panel)), ("klik", PRZYCISK)])
+
+
+def _wzorzec(pole=None, koszt=None):
+    """Tekst 'Pole powierzchni pomieszczenia: <pole>, koszt montażu <koszt>' z podanymi liczbami (None - dowolna)."""
+    p, k = (r"\d" if n is None else rf"(?<![\d.,]){n}(?!\d|[.,]0*[1-9])" for n in (pole, koszt))
+    return re.compile(rf"Pole powierzchni pomieszczenia\D*{p}.*koszt monta\D*{k}", re.I)
+
+
+def _wyswietla(s, tekst):
+    """Czy skrypt wyświetlił tekst dowolną metodą (na stronie lub w oknie alert)?"""
+    return wszystkie(js_bez_bledow(s), ktorykolwiek(html_tekst(s, "body", tekst), js_komunikat(s, tekst)))
+
+
+BLEDNE_DANE = "Wprowadź poprawne dane"
+s_laminowany = _oblicz(5, 4, 0)  # pole 20, koszt 240
+s_winylowy = _oblicz(3, 7, 1)  # pole 21, koszt 294
+s_deska = _oblicz(2.5, 4, 2)  # pole 10, koszt 180
+s_bez_szerokosci = _oblicz("", 4)
+s_bez_dlugosci = _oblicz(5, "")
 
 # R.2 Zawartość witryny internetowej
 kryterium("R.2.1", "Grafika montaz_paneli.png ma wymiary 400x50 px i przezroczyste tło", obraz("montaz_paneli.png", 400, 50, przezroczyste=True))
@@ -109,7 +139,7 @@ kryterium(
             html_tekst(b_main_o, "h1", "Koszt montażu paneli podłogowych"),
             html_tekst(b_main_k, "h1", "Kalkulator kosztów montażu"),
         ),
-        html_element(b_footer, "h5"),
+        html_podpis(b_footer, "h5", "Autor strony:"),
         html_element(b_main, "p", min_ile=3),
     ),
 )
@@ -119,9 +149,9 @@ kryterium(
     "W bloku głównym strony głównej 3 obrazy (laminowane.png, winylowe.png, deska.png) z tekstem alternatywnym",
     wszystkie(
         html_element(b_main, "img", dokladnie=3),
-        html_atrybut(b_main, "img[src='laminowane.png']", "alt"),
-        html_atrybut(b_main, "img[src='winylowe.png']", "alt"),
-        html_atrybut(b_main, "img[src='deska.png']", "alt"),
+        html_znacznik(b_main, "img", {"src": "laminowane.png", "alt": None}),
+        html_znacznik(b_main, "img", {"src": "winylowe.png", "alt": None}),
+        html_znacznik(b_main, "img", {"src": "deska.png", "alt": None}),
     ),
 )
 kryterium(
@@ -129,13 +159,14 @@ kryterium(
     "Oferta: tabela 4 kolumny x 5 wierszy z rowspan i colspan (układ zgodny z ilustracją 4)",
     wszystkie(
         html_tabela(b_main_o, wierszy=5, wymagaj_td=True),
-        html_element(b_main_o, "td[rowspan], th[rowspan]", min_ile=2),
-        html_element(b_main_o, "td[colspan], th[colspan]"),
         (
             b_main_o.tag is not None
-            and len(b_main_o.tag.find_all("tr")) == 5
-            and sum(int(c.get("colspan", 1)) for c in b_main_o.tag.find_all("tr")[0].find_all(["td", "th"])) == 4,
-            "pierwszy wiersz tabeli nie obejmuje 4 kolumn",
+            and [
+                [(int(k.get("rowspan", 1)), int(k.get("colspan", 1))) for k in tr.find_all(["td", "th"])]
+                for tr in b_main_o.tag.find_all("tr")
+            ]
+            == [[(2, 1), (1, 2), (2, 1)], [(1, 1)] * 2, *([(1, 1)] * 4 for _ in range(3))],
+            "scalenia komórek inne niż na ilustracji 4 (rowspan=2, colspan=2, rowspan=2 w pierwszym wierszu)",
         ),
     ),
 )
@@ -171,7 +202,7 @@ kryterium(
 kryterium(
     "R.3.3",
     "Koszty: dla przycisku zdarzenie wciśnięcia uruchamia funkcję skryptu",
-    html_zdarzenie(K, selektor="button, input[type=button], input[type=submit]", zdarzenie="onclick", plik_js="skrypt.js"),
+    html_zdarzenie(K, selektor="button, input[type=button], input[type=submit]", zdarzenie="onclick", plik_js="skrypt.js", istnieje_funkcja=True),
 )
 kryterium(
     "R.3.4",
@@ -245,26 +276,48 @@ kryterium("R.4.10", "a:hover: podkreślenie tekstu", css("style.css", "a:hover",
 
 # R.5 Skrypt JavaScript
 kryterium("R.5.1", "Skrypt JavaScript istnieje, jest podpięty i zawiera instrukcje", wszystkie(js_istnieje("skrypt.js"), html_skrypt(K, "skrypt.js")))
-kryterium("R.5.2", "Skrypt pobiera dane z pola edycyjnego (pole .value)", js_zawiera("skrypt.js", r"\.value\b", regex=True))
-kryterium("R.5.3", "Skrypt pobiera dane z pola opcji (pole .checked)", js_zawiera("skrypt.js", r"\.checked\b", regex=True))
-kryterium("R.5.4", "Pole powierzchni = szerokość * długość", js_zawiera("skrypt.js", r"\w+(\)|\b)\s*\*\s*(Number\(|parseFloat\(|parseInt\(|\+)?\w+", regex=True))
+kryterium(
+    "R.5.2",
+    "Skrypt pobiera dane z pola edycyjnego (pole .value)",
+    wszystkie(js_zawiera("skrypt.js", r"\.value\b", regex=True), js_bez_bledow(s_laminowany)),
+)
+kryterium(
+    "R.5.3",
+    "Skrypt pobiera dane z pola opcji (pole .checked)",
+    wszystkie(js_zawiera("skrypt.js", r"\.checked\b|:checked", regex=True), js_bez_bledow(s_laminowany)),
+)
+kryterium(
+    "R.5.4",
+    "Pole powierzchni = szerokość * długość (5 x 4 = 20, 3 x 7 = 21, 2.5 x 4 = 10)",
+    wszystkie(*(_wyswietla(s, _wzorzec(pole=p)) for s, p in ((s_laminowany, 20), (s_winylowy, 21), (s_deska, 10)))),
+)
 kryterium(
     "R.5.5",
-    "Koszt montażu: pole * 12 (laminowany), * 14 (winylowy), * 18 (deska)",
-    wszystkie(js_zawiera("skrypt.js", r"\b12\b", regex=True), js_zawiera("skrypt.js", r"\b14\b", regex=True), js_zawiera("skrypt.js", r"\b18\b", regex=True)),
+    "Koszt montażu: pole * 12 (laminowany: 240), * 14 (winylowy: 294), * 18 (deska: 180)",
+    wszystkie(*(_wyswietla(s, _wzorzec(koszt=k)) for s, k in ((s_laminowany, 240), (s_winylowy, 294), (s_deska, 180)))),
 )
-kryterium("R.5.6", "Gdy jedno z pól puste: tekst 'Wprowadź poprawne dane.'", js_zawiera("skrypt.js", "Wprowadź poprawne dane.", bez_wielkosci=True))
+kryterium(
+    "R.5.6",
+    "Gdy jedno z pól puste (szerokość lub długość): tekst 'Wprowadź poprawne dane.'",
+    wszystkie(
+        _wyswietla(s_bez_szerokosci, BLEDNE_DANE),
+        _wyswietla(s_bez_dlugosci, BLEDNE_DANE),
+        nie_(_wyswietla(s_laminowany, BLEDNE_DANE), "tekst 'Wprowadź poprawne dane.' pojawia się mimo wypełnionych pól"),
+    ),
+)
 kryterium(
     "R.5.7",
     "Gdy oba pola wypełnione: 'Pole powierzchni pomieszczenia: <pole>, koszt montażu <koszt>'",
-    js_zawiera("skrypt.js", r"Pole powierzchni pomieszczenia:\s*['\"]?\s*\+?.*koszt monta", regex=True, bez_wielkosci=True),
+    wszystkie(_wyswietla(s_laminowany, _wzorzec(20, 240)), _wyswietla(s_winylowy, _wzorzec(21, 294))),
 )
 kryterium(
     "R.5.8",
     "Przynajmniej jeden tekst wyświetlany w paragrafie pod przyciskiem",
-    wszystkie(
-        js_zawiera("skrypt.js", r"(innerHTML|innerText|textContent)\s*=", regex=True),
-        html_element(b_main_k, "button + p, button ~ p"),
+    ktorykolwiek(
+        *(
+            wszystkie(html_tekst(s, "main p", tekst), html_tekst_po(s, PRZYCISK, tekst))
+            for s, tekst in ((s_laminowany, _wzorzec()), (s_bez_dlugosci, BLEDNE_DANE))
+        )
     ),
 )
 kryterium("R.5.9", "Zastosowana zmienna lub funkcja o znaczącej nazwie", js_funkcja("skrypt.js"))
