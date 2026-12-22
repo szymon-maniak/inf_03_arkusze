@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2021-01-02", baza="egzamin", import_sql="egzamin.sql")
+start("ee09-2021-01-02", baza="egzamin", import_sql="egzamin.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,47 +21,70 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: imie i nazwisko z tabeli zawodnik dla pozycja_id = 4 (Arkadiusz Milik, Adam Buksa)",
-    zapytanie(
-        1,
-        wierszy=2,
-        kolumn=2,
-        nazwy_kolumn=["imie", "nazwisko"],
-        zawiera_wiersz=[("Arkadiusz", "Milik"), ("Adam", "Buksa")],
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=2,
+            kolumn=2,
+            nazwy_kolumn=["imie", "nazwisko"],
+            zawiera_wiersz=[("Arkadiusz", "Milik"), ("Adam", "Buksa")],
+        ),
+        # inni zawodnicy na pozycji nr 4 oraz pozycja o wyższym numerze
+        zapytanie_jak_wzor(
+            1,
+            "SELECT imie, nazwisko FROM zawodnik WHERE pozycja_id = 4",
+            przed="UPDATE zawodnik SET pozycja_id = 4 WHERE id = 1; UPDATE zawodnik SET pozycja_id = 5 WHERE id = 7",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: zespol, punkty, grupa z tabeli liga sortowane malejąco wg punktów (6 rekordów)",
-    zapytanie(
-        2,
-        wierszy=6,
-        kolumn=3,
-        nazwy_kolumn=["zespol", "punkty", "grupa"],
-        wszystkie_wiersze=[
-            ("EVG", 34, "A"),
-            ("ARS", 24, "C"),
-            ("FCB", 21, "A"),
-            ("CHL", 17, "C"),
-            ("JUV", 13, "B"),
-            ("RM", 5, "B"),
-        ],
-        kolejnosc=True,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=6,
+            kolumn=3,
+            nazwy_kolumn=["zespol", "punkty", "grupa"],
+            wszystkie_wiersze=[
+                ("EVG", 34, "A"),
+                ("ARS", 24, "C"),
+                ("FCB", 21, "A"),
+                ("CHL", 17, "C"),
+                ("JUV", 13, "B"),
+                ("RM", 5, "B"),
+            ],
+            kolejnosc=True,
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT zespol, punkty, grupa FROM liga ORDER BY punkty DESC",
+            przed="UPDATE liga SET punkty = 40 WHERE id = 3; UPDATE liga SET punkty = 0 WHERE id = 1; INSERT INTO liga (zespol, punkty, grupa) VALUES ('LEG', 9, 'D')",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: id, nazwisko z tabeli zawodnik oraz nazwa z tabeli pozycja dla id 3 lub 5 (2 rekordy)",
-    zapytanie(
-        3,
-        wierszy=2,
-        kolumn=3,
-        nazwy_kolumn={0: "id", 1: "nazwisko", 2: "nazwa"},
-        zawiera_wiersz=[
-            (3, "Bednarek", "obronca"),
-            (5, "Grosicki", "pomocnik"),
-        ],
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=2,
+            kolumn=3,
+            nazwy_kolumn={0: "id", 1: "nazwisko", 2: "nazwa"},
+            zawiera_wiersz=[
+                (3, "Bednarek", "obronca"),
+                (5, "Grosicki", "pomocnik"),
+            ],
+        ),
+        # zawodnicy na innych pozycjach
+        zapytanie_jak_wzor(
+            3,
+            "SELECT zawodnik.id, nazwisko, pozycja.nazwa FROM zawodnik JOIN pozycja ON zawodnik.pozycja_id = pozycja.id WHERE zawodnik.id = 3 OR zawodnik.id = 5",
+            przed="UPDATE zawodnik SET pozycja_id = 4 WHERE id = 3; UPDATE zawodnik SET pozycja_id = 1 WHERE id = 5",
+        ),
     ),
 )
 
@@ -72,6 +95,12 @@ kryterium(
         zapytanie(4, sql_zawiera=[r"(?:TRUNCATE(?:\s+TABLE)?|DELETE\s+FROM)\s+`?rozgrywka`?"]),
         sql_sprawdz("SHOW TABLES LIKE 'rozgrywka'", wierszy=1),
         sql_sprawdz("SELECT COUNT(*) FROM rozgrywka", wartosc=0),
+        # usuwa każdy wiersz (także dodany później), a pozostałe tabele zostają bez zmian
+        zapytanie_jak_wzor(
+            4,
+            "DELETE FROM rozgrywka",
+            przed="INSERT INTO rozgrywka (id, zespol1, zespol2, wynik, data_rozgrywki) VALUES (50, 'LEG', 'WIS', '1:0', '2021-01-10')",
+        ),
     ),
 )
 
@@ -137,7 +166,7 @@ kryterium(
     wszystkie(
         html_tekst(b_baner, "h3", "Reprezentacja polski w piłce nożnej"),
         html_tekst(b_glowny, "h3", "Liga mistrzów"),
-        html_tekst(b_lewy, "p", "Autor:"),
+        html_podpis(b_lewy, "p", "Autor:"),
     ),
 )
 
@@ -335,7 +364,7 @@ kryterium(
     "R.5.5",
     "Skrypt 1 wysyła zmodyfikowane zapytanie 1 lub Skrypt 2 wysyła zapytanie 2",
     ktorykolwiek(
-        kod_php("liga.php", r"SELECT.+imie.+nazwisko.+FROM\s+`?zawodnik`?.+pozycja_id\s*="),
+        kod_php("liga.php", r"SELECT.+imie.+nazwisko.+FROM\s+`?zawodnik`?.+pozycja_id\s*=\s*(?:['\"\s.{]*\$|\?|:\w+)"),
         kod_php("liga.php", r"SELECT.+zespol.+punkty.+grupa.+FROM\s+`?liga`?.+ORDER\s+BY\s+`?punkty`?\s+DESC"),
     ),
 )
@@ -369,6 +398,20 @@ kryterium(
     ),
 )
 
+DRUZYNY = [("EVG", 34, "A"), ("ARS", 24, "C"), ("FCB", 21, "A"), ("CHL", 17, "C"), ("JUV", 13, "B"), ("RM", 5, "B")]
+
+
+def _tresc(blok_druzyny, znacznik):
+    el = blok_druzyny.select_one(znacznik)
+    return normalizuj_tekst(el.get_text(" ", strip=True)) if el else ""
+
+
+def _zla_druzyna():
+    """Opis pierwszego bloku, którego h2, h1 i p nie są danymi jednej drużyny (None = brak takich)."""
+    wzory = {tuple(normalizuj_tekst(t) for t in (z, p, f"grupa: {g}")) for z, p, g in DRUZYNY}
+    return next((t for t in (tuple(_tresc(b, zn) for zn in ("h2", "h1", "p")) for b in _bd) if t not in wzory), None)
+
+
 kryterium(
     "R.5.8",
     "Skrypt 2: nazwa zespołu w h2, punkty w h1, paragraf 'grupa: <grupa>'",
@@ -376,6 +419,7 @@ kryterium(
         html_tekst(b_liga, "h2", ["EVG", "ARS", "FCB", "CHL", "JUV", "RM"]),
         html_tekst(b_liga, "h1", ["34", "24", "21", "17", "13", "5"]),
         html_tekst(b_liga, "p", ["grupa: A", "grupa: B", "grupa: C"]),
+        (_zla_druzyna() is None, f"blok nie zawiera danych jednej drużyny w h2, h1 i p: {_zla_druzyna()}"),
     ),
 )
 
