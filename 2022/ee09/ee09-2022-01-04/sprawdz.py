@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2022-01-04", baza="psy", import_sql=False, uruchom_kwerendy=False)
+start("ee09-2022-01-04", baza="psy", import_sql=False, uruchom_kwerendy=False, bez_komentarzy=True)
 
 
 def _uruchom_kwerende(nr):
@@ -106,27 +106,48 @@ kryterium(
         zapytanie(2),
         sql_sprawdz(
             "SELECT login, haslo FROM uzytkownicy WHERE login='Grzegorz'",
-            zawiera_wiersz=("Grzegorz", "g"),
+            wszystkie_wiersze=[("Grzegorz", "g")],
+            dokladnie=True,
+        ),
+    ),
+)
+
+# Kopia bazy do porównania zapytań 3 i 4 ze wzorem: zapytania 1 i 2, import pliku i zmienione dane
+_IMPORT = _plik_imp.read_text(encoding="utf-8").strip().rstrip(";") + "; "
+
+kryterium(
+    "R.1.5",
+    "Zapytanie 3: wybór jedynie pola login z tabeli uzytkownicy (min. 11 rekordów)",
+    wszystkie(
+        zapytanie(3, min_wierszy=11, kolumn=1, nazwy_kolumn=["login"]),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT login FROM uzytkownicy",
+            przed=_IMPORT + "INSERT INTO uzytkownicy (login, haslo) VALUES ('Zenon', 'z'), ('Alicja', 'a')",
+            po=(1, 2),
         ),
     ),
 )
 
 kryterium(
-    "R.1.5",
-    "Zapytanie 3: wybór jedynie pola login z tabeli uzytkownicy (min. 11 rekordów)",
-    zapytanie(3, min_wierszy=11, kolumn=1, nazwy_kolumn=["login"]),
-)
-
-kryterium(
     "R.1.6",
     "Zapytanie 4: id i login użytkowników z hasłem zaczynającym się od cyfry 4 (9 Heniek, 10 Ola)",
-    zapytanie(
-        4,
-        wierszy=2,
-        kolumn=2,
-        nazwy_kolumn=["id", "login"],
-        wszystkie_wiersze=[(9, "Heniek"), (10, "Ola")],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            4,
+            wierszy=2,
+            kolumn=2,
+            nazwy_kolumn=["id", "login"],
+            wszystkie_wiersze=[(9, "Heniek"), (10, "Ola")],
+            kolejnosc=False,
+        ),
+        # inne hasła: samo „4”, cyfra 4 na początku oraz tylko w środku hasła
+        zapytanie_jak_wzor(
+            4,
+            "SELECT id, login FROM uzytkownicy WHERE haslo LIKE '4%'",
+            przed=_IMPORT + "UPDATE uzytkownicy SET haslo = '4' WHERE login = 'Ewa'; UPDATE uzytkownicy SET haslo = '4abc' WHERE login = 'Adam'; UPDATE uzytkownicy SET haslo = 'a4bc' WHERE login = 'Ola'",
+            po=(1, 2),
+        ),
     ),
 )
 
@@ -136,9 +157,13 @@ kryterium(
 
 s = pobierz_php("logowanie.php")
 s_puste = wyslij_formularz("logowanie.php", ["", "abc", "abc"])
+s_puste_haslo = wyslij_formularz("logowanie.php", ["PustyTest", "", "abc"])
+s_puste_powtorz = wyslij_formularz("logowanie.php", ["PustyTest", "abc", ""])
 s_istnieje = wyslij_formularz("logowanie.php", ["Ewa", "abc", "abc"])
-s_rozne = wyslij_formularz("logowanie.php", ["NowyTest", "abc", "xyz"])
+s_rozne = wyslij_formularz("logowanie.php", ["RozneTest", "abc", "xyz"])
 s_dodane = wyslij_formularz("logowanie.php", ["NowyTest", "tajne123", "tajne123"])
+# drugi raz ten sam login: teraz występuje już w bazie danych
+s_ponownie = wyslij_formularz("logowanie.php", ["NowyTest", "tajne123", "tajne123"])
 
 b_baner = blok(s, zawiera_selektor="h1")
 b_lewy = blok(s, zawiera_selektor="img[src='obraz.jpg']")
@@ -147,14 +172,20 @@ b_prawy2 = blok(s, zawiera_tekst="Zapraszamy wszystkich")
 b_stopka = blok(s, selektor="footer")
 
 b_prawy1_puste = blok(s_puste, zawiera_tekst="Zapisz się")
+b_prawy1_puste_haslo = blok(s_puste_haslo, zawiera_tekst="Zapisz się")
+b_prawy1_puste_powtorz = blok(s_puste_powtorz, zawiera_tekst="Zapisz się")
+b_prawy1_ponownie = blok(s_ponownie, zawiera_tekst="Zapisz się")
 b_prawy1_istnieje = blok(s_istnieje, zawiera_tekst="Zapisz się")
 b_prawy1_rozne = blok(s_rozne, zawiera_tekst="Zapisz się")
 b_prawy1_dodane = blok(s_dodane, zawiera_tekst="Zapisz się")
 
 kryterium(
     "R.2.1",
-    "Plik obraz.jpg przeskalowany do 323×500 px (±5 px), JPEG (odbicie poziome – wizualnie)",
-    obraz("obraz.jpg", szerokosc=323, wysokosc=500, tolerancja=5, format="JPEG"),
+    "Plik obraz.jpg odbity poziomo i przeskalowany: wysokość 500 px, szerokość 323 px (±5 px), JPEG",
+    wszystkie(
+        obraz("obraz.jpg", szerokosc=323, wysokosc=500, tolerancja_szer=5, format="JPEG"),
+        obraz_z_oryginalu("obraz.jpg", przeksztalcenie="odbicie_poziome"),
+    ),
 )
 
 kryterium("R.2.2", "Witrynę zapisano w pliku logowanie.php", plik_istnieje("logowanie.php"))
@@ -172,6 +203,7 @@ kryterium(
         html_element(b_prawy1, "form"),
         html_element(b_prawy2, "ol"),
         html_tekst(b_stopka, None, "Stronę wykonał:"),
+        (len({id(b.tag) for b in (b_baner, b_lewy, b_prawy1, b_prawy2, b_stopka)}) == 5, "treść nie jest podzielona na pięć osobnych bloków"),
     ),
 )
 
@@ -185,16 +217,14 @@ kryterium(
     ),
 )
 
+POLA = "form input:not([type='submit']):not([type='button']):not([type='reset'])"
+
 kryterium(
     "R.2.7",
     "W pierwszym bloku prawym formularz z 3 polami edycyjnymi i przyciskiem",
     wszystkie(
         html_element(b_prawy1, "form"),
-        html_element(
-            b_prawy1,
-            "form input:not([type='submit']):not([type='button']):not([type='reset'])",
-            dokladnie=3,
-        ),
+        html_element(b_prawy1, POLA, dokladnie=3),
         html_przycisk_submit(b_prawy1),
     ),
 )
@@ -202,22 +232,16 @@ kryterium(
 kryterium(
     "R.2.8",
     "W drugim bloku prawym lista numerowana <ol> z 4 elementami <li>",
-    wszystkie(
-        html_element(b_prawy2, "ol"),
-        html_element(b_prawy2, "ol > li", dokladnie=4),
-    ),
+    html_wartosci(b_prawy2, "ol > li", ["właścicieli psów", "weterynarzy", "tych, co chcą kupić psa", "tych, co lubią psy"]),
 )
 
 kryterium(
     "R.2.9",
     "W bloku lewym obraz obraz.jpg z alt='foksterier'",
-    wszystkie(
-        html_atrybut(b_lewy, "img", "src", "obraz.jpg"),
-        html_atrybut(b_lewy, "img[src='obraz.jpg']", "alt", "foksterier"),
-    ),
+    html_znacznik(b_lewy, "img", {"src": "obraz.jpg", "alt": "foksterier"}),
 )
 
-kryterium("R.2.10", "W stopce napis 'Stronę wykonał:'", html_tekst(b_stopka, None, "Stronę wykonał:"))
+kryterium("R.2.10", "W stopce napis 'Stronę wykonał:' z numerem zdającego", html_podpis(b_stopka, None, "Stronę wykonał:"))
 
 # ---------------------------------------------------------------------------
 # R.3 Działanie witryny internetowej
@@ -327,7 +351,7 @@ kryterium(
                 css_dla("styl4.css", b_prawy1, "padding-right", "30px", selektor_html="form"),
             ),
         ),
-        css_dla("styl4.css", b_prawy1, "margin", "5px", selektor_html="form input[type='password']"),
+        css_dla("styl4.css", b_prawy1, "margin", "5px", selektor_html=POLA, wszystkie=True),
     ),
 )
 
@@ -357,14 +381,25 @@ kryterium(
     wszystkie(
         php_ok(s),
         php_ok(s_puste),
+        php_ok(s_puste_haslo),
+        php_ok(s_puste_powtorz),
         php_ok(s_istnieje),
         php_ok(s_rozne),
         php_ok(s_dodane),
-        php_polaczenie("logowanie.php", "psy"),
+        php_ok(s_ponownie),
+        php_polaczenie("logowanie.php", "psy", wymagaj_localhost_root=True),
     ),
 )
 
-kryterium("R.5.2", "Zamknięcie połączenia z bazą danych", php_zamkniecie("logowanie.php"))
+kryterium(
+    "R.5.2",
+    "Ostatnią operacją na bazie jest zamknięcie połączenia",
+    wszystkie(
+        php_zamkniecie("logowanie.php"),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php("logowanie.php", r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
 
 kryterium(
     "R.5.3",
@@ -377,20 +412,35 @@ kryterium(
 
 kryterium(
     "R.5.4",
-    "Komunikat 'wypełnij wszystkie pola' przy pustym polu formularza",
-    html_tekst(b_prawy1_puste, None, "wypełnij wszystkie pola"),
+    "Komunikat 'wypełnij wszystkie pola', gdy puste jest którekolwiek pole formularza",
+    wszystkie(
+        html_tekst(b_prawy1_puste, None, "wypełnij wszystkie pola"),
+        html_tekst(b_prawy1_puste_haslo, None, "wypełnij wszystkie pola"),
+        html_tekst(b_prawy1_puste_powtorz, None, "wypełnij wszystkie pola"),
+        nie_(html_tekst(b_prawy1_dodane, None, "wypełnij wszystkie pola"), "komunikat 'wypełnij wszystkie pola' mimo wypełnienia wszystkich pól"),
+    ),
 )
 
 kryterium(
     "R.5.5",
     "Komunikat 'login występuje w bazie danych, konto nie zostało dodane' dla istniejącego loginu",
-    html_tekst(b_prawy1_istnieje, None, "login występuje w bazie danych, konto nie zostało dodane"),
+    wszystkie(
+        html_tekst(b_prawy1_istnieje, None, "login występuje w bazie danych, konto nie zostało dodane"),
+        html_tekst(b_prawy1_ponownie, None, "login występuje w bazie danych, konto nie zostało dodane"),
+        nie_(html_tekst(b_prawy1_dodane, None, "login występuje w bazie danych"), "komunikat o zajętym loginie także dla nowego loginu"),
+        # konto rzeczywiście nie zostało dodane drugi raz
+        sql_sprawdz("SELECT COUNT(*) FROM uzytkownicy WHERE login = 'Ewa'", wartosc=1),
+    ),
 )
 
 kryterium(
     "R.5.6",
     "Komunikat 'hasła nie są takie same, konto nie zostało dodane' dla różnych haseł",
-    html_tekst(b_prawy1_rozne, None, "hasła nie są takie same, konto nie zostało dodane"),
+    wszystkie(
+        html_tekst(b_prawy1_rozne, None, "hasła nie są takie same, konto nie zostało dodane"),
+        nie_(html_tekst(b_prawy1_dodane, None, "hasła nie są takie same"), "komunikat o różnych hasłach także dla takich samych haseł"),
+        sql_sprawdz("SELECT COUNT(*) FROM uzytkownicy WHERE login = 'RozneTest'", wartosc=0),
+    ),
 )
 
 kryterium(
@@ -419,7 +469,10 @@ kryterium(
 kryterium(
     "R.5.9",
     "Komunikat 'Konto zostało dodane' po pomyślnej rejestracji",
-    html_tekst(b_prawy1_dodane, None, "Konto zostało dodane"),
+    wszystkie(
+        html_tekst(b_prawy1_dodane, None, "Konto zostało dodane"),
+        *(nie_(html_tekst(b, None, "Konto zostało dodane"), "komunikat 'Konto zostało dodane' mimo błędnych danych") for b in (b_prawy1_puste, b_prawy1_istnieje, b_prawy1_rozne)),
+    ),
 )
 
 kryterium(
