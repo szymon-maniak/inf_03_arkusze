@@ -1,12 +1,13 @@
 """Sprawdzarka e14-2019-01-05."""
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-01-05", baza="dane2", import_sql="dane2.sql")
+start("e14-2019-01-05", baza="dane2", import_sql="dane2.sql", bez_komentarzy=True)
 
 S = "grzyby.php"
 CSS = "styl5.css"
@@ -15,6 +16,13 @@ CSS = "styl5.css"
 # R.1 Operacje na bazie danych
 # ---------------------------------------------------------------------------
 
+# Dodatkowe grzyby (id, rodzina, potrawa, nazwa, potoczna, jadalny, miesiąc, plik): w danych z arkusza
+# jedyny niejadalny ma osobną potrawę, a do sosu są tylko dwa grzyby obok siebie
+NOWE_GRZYBY = """INSERT INTO grzyby VALUES
+    (20, 2, 1, 'grzyb testowy', 'testowy', 1, 5, 'testowy.jpg'),
+    (21, 3, 2, 'muchomor probny', 'probny', 0, 9, 'probny.jpg'),
+    (22, 5, 5, 'huba wzorcowa', 'wzorcowa', 1, 9, 'wzorcowa.jpg')"""
+
 recznie("R.1.1", "Import tabel do bazy dane2 udokumentowany zrzutem import.png (cały ekran z paskiem zadań)")
 
 kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy_istnieja(4))
@@ -22,30 +30,44 @@ kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa i potoczna dla grzybów jadalnych (7 rekordów)",
-    zapytanie(
-        1,
-        wierszy=7,
-        kolumn=2,
-        nazwy_kolumn=["nazwa", "potoczna"],
-        warunek_wierszy=lambda w: {str(r[1]) for r in w} == {"pieczarka", "kania", "prawdziwek", "podgrzybek", "kurka", "boczniak", "trufla"},
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=7,
+            kolumn=2,
+            nazwy_kolumn=["nazwa", "potoczna"],
+            warunek_wierszy=lambda w: {str(r[1]) for r in w} == {"pieczarka", "kania", "prawdziwek", "podgrzybek", "kurka", "boczniak", "trufla"},
+        ),
+        zapytanie_jak_wzor(1, "SELECT nazwa, potoczna FROM grzyby WHERE jadalny = 1", przed=NOWE_GRZYBY),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwa, potoczna i nazwa rodziny (relacja) dla grzybów do sosu (kurka, boczniak)",
-    zapytanie(
-        2,
-        wierszy=2,
-        kolumn=3,
-        zawiera_wiersz=[("pieprznik jadalny", "kurka", "pieprznikowate"), ("pleurotus", "boczniak", "boczniakowate")],
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=3,
+            zawiera_wiersz=[("pieprznik jadalny", "kurka", "pieprznikowate"), ("pleurotus", "boczniak", "boczniakowate")],
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT grzyby.nazwa, potoczna, rodzina.nazwa FROM grzyby JOIN rodzina ON grzyby.rodzina_id = rodzina.id "
+            "WHERE potrawy_id = 1",
+            przed=NOWE_GRZYBY,
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa_pliku i potoczna ze wszystkich grzybów (8 rekordów)",
-    zapytanie(3, wierszy=8, kolumn=2, nazwy_kolumn=["nazwa_pliku", "potoczna"]),
+    wszystkie(
+        zapytanie(3, wierszy=8, kolumn=2, nazwy_kolumn=["nazwa_pliku", "potoczna"]),
+        zapytanie_jak_wzor(3, "SELECT nazwa_pliku, potoczna FROM grzyby", przed=NOWE_GRZYBY),
+    ),
 )
 
 kryterium(
@@ -60,11 +82,18 @@ kryterium(
 
 strona = pobierz_php(S)
 
+# Ta sama strona po dodaniu grzybów do bazy: dane mają pochodzić z zapytań
+wykonaj_sql(NOWE_GRZYBY)
+s_nowe = pobierz_php(S)
+wykonaj_sql("DELETE FROM grzyby WHERE id >= 20")
+
 b_min = blok(strona, zawiera_selektor="img[src='borowik-miniatura.jpg']")
 b_tyt = blok(strona, zawiera_selektor="h1")
 b_lewy = blok(strona, zawiera_selektor="img[src$='kania.jpg']")
 b_prawy = blok(strona, zawiera_selektor="h2")
 b_stopka = blok(strona, zawiera_tekst="Autor")
+b_lewy_nowe = blok(s_nowe, zawiera_selektor="img[src$='kania.jpg']")
+b_prawy_nowe = blok(s_nowe, zawiera_selektor="h2")
 
 
 def _rozne_bloki(*bloki):
@@ -97,7 +126,7 @@ kryterium(
     wszystkie(
         html_tekst(b_tyt, "h1", "Idziemy na grzyby!"),
         ktorykolwiek(html_tekst(b_prawy, "h2", "Grzyby jadalne"), html_tekst(b_prawy, "h2", "Polecamy do sosów")),
-        html_tekst(b_stopka, "p", "Autor:"),
+        html_podpis(b_stopka, "p", "Autor:"),
     ),
 )
 
@@ -224,77 +253,63 @@ kryterium("R.5.2", "Połączenie z serwerem bazy danych i wybór bazy dane2", ph
 
 kryterium("R.5.3", "Zamknięcie połączenia z bazą po wykonaniu operacji", php_zamkniecie(S))
 
-_PLIKI = ["pieczarka.jpg", "kania.jpg", "borowik.jpg", "podgrzybek.jpg", "szatan.jpg", "kurka.jpg", "boczniak.jpg", "trufla.jpg"]
+# (plik, nazwa potoczna) w kolejności z bazy
+OBRAZY = [
+    ("pieczarka.jpg", "pieczarka"), ("kania.jpg", "kania"), ("borowik.jpg", "prawdziwek"), ("podgrzybek.jpg", "podgrzybek"),
+    ("szatan.jpg", "szatan"), ("kurka.jpg", "kurka"), ("boczniak.jpg", "boczniak"), ("trufla.jpg", "trufla"),
+]
+NOWE_OBRAZY = [("testowy.jpg", "testowy"), ("probny.jpg", "probny"), ("wzorcowa.jpg", "wzorcowa")]
 
 
-def _obrazy_w_kolejnosci():
-    if b_lewy.tag is None:
-        return False, "nie znaleziono lewego bloku"
-    src = [str(i.get("src", "")).split("/")[-1] for i in b_lewy.tag.select("img")]
-    if src != _PLIKI:
-        return False, f"obrazy w lewym bloku: {src}, oczekiwano {_PLIKI}"
-    return True, ""
+def _pliki(obrazy):
+    return [re.compile(rf"(^|/){re.escape(plik)}$") for plik, _ in obrazy]
 
 
 kryterium(
     "R.5.4",
     "Skrypt 1: obrazy 8 grzybów w kolejności z bazy, nazwy plików pobrane z bazy (zapytanie 3)",
     wszystkie(
-        _obrazy_w_kolejnosci(),
-        kod_php(S, r"SELECT\s+.*nazwa_pliku.*FROM\s+`?grzyby`?"),
+        html_wartosci(b_lewy, "img", _pliki(OBRAZY), atrybut="src"),
+        html_wartosci(b_lewy_nowe, "img", _pliki(OBRAZY + NOWE_OBRAZY), atrybut="src"),
     ),
 )
-
-_POTOCZNE = ["pieczarka", "kania", "prawdziwek", "podgrzybek", "szatan", "kurka", "boczniak", "trufla"]
-
-
-def _tytuly():
-    if b_lewy.tag is None:
-        return False, "nie znaleziono lewego bloku"
-    for plik, pot in zip(_PLIKI, _POTOCZNE):
-        im = b_lewy.tag.select_one(f"img[src$='{plik}']")
-        if im is None:
-            return False, f"brak obrazu {plik}"
-        if normalizuj_tekst(str(im.get("title", ""))) != normalizuj_tekst(pot):
-            return False, f"obraz {plik} ma title={im.get('title')!r}, oczekiwano {pot!r}"
-    return True, ""
-
 
 kryterium(
     "R.5.5",
     "Skrypt 1: każdy obraz ma atrybut title z nazwą potoczną z bazy",
-    wszystkie(_tytuly(), kod_php(S, r"SELECT\s+.*potoczna.*FROM\s+`?grzyby`?")),
+    wszystkie(
+        *[html_znacznik(b_lewy, f"img[src$='{plik}']", {"title": nazwa}) for plik, nazwa in OBRAZY],
+        *[html_znacznik(b_lewy_nowe, f"img[src$='{plik}']", {"title": nazwa}) for plik, nazwa in NOWE_OBRAZY],
+    ),
 )
+
+JADALNE = [
+    "pieczarka dwuzarodnikowa (pieczarka)", "czubajka kania (kania)", "borowik szlachetny (prawdziwek)", "xerocomus (podgrzybek)",
+    "pieprznik jadalny (kurka)", "pleurotus (boczniak)", "trufla letnia (trufla)",
+]
 
 kryterium(
     "R.5.6",
     "Skrypt 2: w osobnych akapitach nazwy jadalnych grzybów i w nawiasie nazwa potoczna (pobrane z bazy)",
     wszystkie(
-        html_tekst(
-            b_prawy,
-            "p",
-            [
-                "pieczarka dwuzarodnikowa (pieczarka)",
-                "czubajka kania (kania)",
-                "borowik szlachetny (prawdziwek)",
-                "xerocomus (podgrzybek)",
-                "pieprznik jadalny (kurka)",
-                "pleurotus (boczniak)",
-                "trufla letnia (trufla)",
-            ],
+        html_wartosci(b_prawy, "p", JADALNE, dokladnie=False, tylko_te=False, kolejnosc=False),
+        nie_(html_tekst(b_prawy, None, "goryczak"), "wypisano grzyb niejadalny (goryczak żółciowy)"),
+        html_wartosci(
+            b_prawy_nowe, "p", JADALNE + ["grzyb testowy (testowy)", "huba wzorcowa (wzorcowa)"],
+            dokladnie=False, tylko_te=False, kolejnosc=False,
         ),
-        nie_(html_tekst(b_prawy, "p", "goryczak"), "wypisano grzyb niejadalny (goryczak żółciowy)"),
-        kod_php(S, r"SELECT\s+.*FROM\s+`?grzyby`?\s+WHERE\s+.*jadalny"),
+        nie_(html_tekst(b_prawy_nowe, None, "muchomor"), "wypisano dodany do bazy grzyb niejadalny"),
     ),
 )
+
+DO_SOSU = ["pieprznik jadalny (kurka), rodzina: pieprznikowate", "pleurotus (boczniak), rodzina: boczniakowate"]
 
 kryterium(
     "R.5.7",
     "Skrypt 3: lista numerowana '<nazwa> (<potoczna>), rodzina: <rodzina>' dla grzybów do sosu (dane z bazy)",
     wszystkie(
-        html_element(b_prawy, "ol li", dokladnie=2),
-        html_tekst(b_prawy, "ol li", ["pieprznik jadalny (kurka), rodzina: pieprznikowate", "pleurotus (boczniak), rodzina: boczniakowate"]),
-        kod_php(S, r"SELECT\s+.*FROM\s+`?grzyby`?\s+.*(JOIN\s+`?rodzina`?|,\s*`?rodzina`?)"),
+        html_wartosci(b_prawy, "ol li", DO_SOSU, kolejnosc=False),
+        html_wartosci(b_prawy_nowe, "ol li", DO_SOSU + ["grzyb testowy (testowy), rodzina: borowikowate"], kolejnosc=False),
     ),
 )
 
