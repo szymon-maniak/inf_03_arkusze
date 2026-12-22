@@ -1,11 +1,11 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2025-06-11", baza="opony")
+start("inf03-2025-06-11", baza="opony", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy opony udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -13,27 +13,43 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: 10 najtańszych opon (wszystkie pola)",
-    zapytanie(
-        1,
-        wierszy=10,
-        kolumn=5,
-        sql_zawiera=[r"ORDER\s+BY\s+`?cena`?", r"LIMIT\s+10"],
-        warunek_wierszy=lambda w: ([float(r[4]) for r in w] == sorted(float(r[4]) for r in w), "opony nie są posortowane rosnąco po cenie"),
+    wszystkie(
+        zapytanie(1, wierszy=10, kolumn=5),
+        # ceny bez powtórzeń, żeby kolejność była jednoznaczna
+        zapytanie_jak_wzor(1, "SELECT * FROM opony ORDER BY cena LIMIT 10", przed="UPDATE opony SET cena = 50 + (nr_kat * 37) % 101"),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: producent, model, sezon, cena opony o numerze katalogowym 9 (uLFA, AL135, zimowa)",
-    zapytanie(2, wierszy=1, kolumn=4, warunek_wierszy=lambda w: ((w[0][0].lower(), w[0][1], w[0][2]) == ("ulfa", "AL135", "zimowa"), f"rekord: {w[0]}")),
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=4, warunek_wierszy=lambda w: ((w[0][0].lower(), w[0][1], w[0][2]) == ("ulfa", "AL135", "zimowa"), f"rekord: {w[0]}")),
+        zapytanie_jak_wzor(
+            2, "SELECT producent, model, sezon, cena FROM opony WHERE nr_kat = 9", przed="UPDATE opony SET model = 'XX1', cena = 999 WHERE nr_kat = 9"
+        ),
+    ),
 )
-kryterium("R.1.5", "Zapytanie 3: id_zam, ilosc, model, cena - jeden losowy rekord", zapytanie(3, wierszy=1, kolumn=4, nazwy_kolumn=["id_zam", "ilosc", "model", "cena"], sql_zawiera=[r"RAND\s*\(\s*\)", r"LIMIT\s+1\b"]))
+kryterium(
+    "R.1.5",
+    "Zapytanie 3: id_zam, ilosc, model, cena (tabele połączone relacją po nr_kat) - jeden losowy rekord",
+    wszystkie(
+        zapytanie(
+            3, wierszy=1, kolumn=4, sql_zawiera=[r"ORDER\s+BY\s+RAND\s*\(\s*\)\s*LIMIT\s+(0\s*,\s*)?1\b", r"\bnr_kat\b|NATURAL\s+(INNER\s+)?JOIN"]
+        ),
+        # gdy w bazie jest tylko jedno zamówienie, wynik losowania jest znany
+        zapytanie_jak_wzor(
+            3, "SELECT id_zam, ilosc, model, cena FROM zamowienie JOIN opony USING(nr_kat)", przed="DELETE FROM zamowienie WHERE id_zam <> 3", kolejnosc=False
+        ),
+    ),
+)
 kryterium(
     "R.1.6",
     "Zapytanie 4: obniżka ceny opon letnich o 25%",
     wszystkie(
-        zapytanie(4, sql_zawiera=[r"UPDATE\s+`?opony`?", r"letnia"]),
-        sql_sprawdz("SELECT COUNT(*) FROM opony WHERE sezon = 'letnia'", warunek_wierszy=lambda w: (int(w[0][0]) > 0, "brak opon letnich")),
-        (sprawdzarka._stan.wyniki_zapytan.get(4, {}).get("zmieniono", 0) > 0, "zapytanie 4 nie zmieniło żadnych rekordów"),
+        zapytanie(4),
+        zapytanie_jak_wzor(
+            4, "UPDATE opony SET cena = cena - cena * 0.25 WHERE sezon = 'letnia'", przed="UPDATE opony SET cena = 1000 WHERE nr_kat = 1"
+        ),
     ),
 )
 
@@ -47,7 +63,7 @@ b_sek2 = blok(s_get, selektor="main section", indeks=1)
 b_footer = blok(s_get, selektor="footer")
 
 # R.2 Zawartość witryny internetowej
-kryterium("R.2.1", "Grafika opona.png: przezroczyste tło (widoczna opona - sprawdzić ręcznie)", obraz("opona.png", przezroczyste=True))
+kryterium("R.2.1", "Grafika opona.png: przezroczyste tło i widoczna opona", wszystkie(obraz("opona.png", przezroczyste=True), (obraz_z_oryginalu("opona.png", "opona.jpg")[0], "na grafice opona.png nie widać opony z opona.jpg")))
 kryterium("R.2.2", "Grafika opona.png: wysokość 250 px, szerokość 178 px (±5 px)", obraz("opona.png", 178, 250, tolerancja=5))
 kryterium("R.2.3", "opony.php: <!DOCTYPE HTML>, lang='pl', kodowanie znaków w head", wszystkie(plik_istnieje(S), html5(s_get)))
 kryterium("R.2.4", "Tytuł strony 'OPONY'", html_tytul(s_get, "OPONY"))
@@ -59,7 +75,7 @@ kryterium(
 kryterium(
     "R.2.6",
     "h2 'Opona dnia' w pierwszej sekcji; h2 'Najnowsze zamówienie' w drugiej; paragraf z numerem zdającego w stopce",
-    wszystkie(html_tekst(b_sek1, "h2", "Opona dnia"), html_tekst(b_sek2, "h2", "Najnowsze zamówienie"), html_element(b_footer, "p")),
+    wszystkie(html_tekst(b_sek1, "h2", "Opona dnia"), html_tekst(b_sek2, "h2", "Najnowsze zamówienie"), html_podpis(b_footer, "p", "Stronę wykonał:")),
 )
 kryterium("R.2.7", "W pierwszej sekcji grafika opona z alt='Opona'", html_atrybut(b_sek1, "img[src='opona.png']", "alt", "Opona"))
 kryterium("R.2.8", "W bloku bocznym blok z klasą opona oraz nagłówki h3 i h4", wszystkie(html_element(b_aside, ".opona"), html_element(b_aside, "h3"), html_element(b_aside, "h4")))
@@ -132,24 +148,50 @@ def _obrazy_sezonowe(w):
     return True, ""
 
 
-def _wartosc_zamowienia():
-    tekst = b_sek2.tag.get_text(" ", strip=True) if b_sek2.tag is not None else ""
-    m = re.search(r"(\d+)\s+(\d+)\s+sztuki\s+modelu\s+(\S+)", tekst)
-    m2 = re.search(r"Wartość\s+zamówienia\s+([\d.,]+)\s*zł", tekst, re.I)
-    if not m or not m2:
-        return False, "w drugiej sekcji brak tekstów '<id_zam> <ilosc> sztuki modelu <model>' i 'Wartość zamówienia <wartość> zł'"
-    id_zam, ilosc = int(m.group(1)), int(m.group(2))
-    with sprawdzarka._stan.conn.cursor() as cur:
-        cur.execute("SELECT zamowienie.ilosc * opony.cena, zamowienie.ilosc FROM zamowienie JOIN opony USING (nr_kat) WHERE id_zam = %s", (id_zam,))
-        rek = cur.fetchone()
-    if rek is None or int(rek[1]) != ilosc:
-        return False, f"zamówienie {id_zam} nie istnieje w bazie lub ma inną ilość"
-    if abs(float(m2.group(1).replace(",", ".")) - float(rek[0])) > 0.01:
-        return False, f"wartość zamówienia {m2.group(1)} zamiast {rek[0]}"
+def _cena(cena):
+    """Wzorzec ceny z bazy: 101.50 pasuje do 101.50, 101,50 i 101.5, ale nie do 1101.50 ani 101.55."""
+    calosc, grosze = f"{cena:.2f}".split(".")
+    ulamek = {"00": "([.,]00?)?"}.get(grosze, rf"[.,]{grosze[0]}0?" if grosze[1] == "0" else rf"[.,]{grosze}")
+    return rf"(?<![\d.,]){calosc}{ulamek}(?![.,]?\d)"
+
+
+def _opona_z_cena(w):
+    """Czy przynajmniej jeden blok ma oba teksty tej samej opony: 'Opona: <producent> <model>' i 'Cena: <cena>'?"""
+    bloki = [normalizuj_tekst(b.get_text(" ")) for b in b_aside.tag.select(".opona")] if b_aside.tag is not None else []
+    return any(
+        normalizuj_tekst(f"Opona: {producent} {model}") in blok_opony and re.search(rf"cena:\s*{_cena(cena)}", blok_opony)
+        for producent, model, cena in w for blok_opony in bloki
+    ), "żaden blok nie zawiera tekstów 'Opona: <producent> <model>' i 'Cena: <cena>' z wartościami tej samej opony z bazy"
+
+
+def _zamowienie(strona, wymagana_wartosc):
+    """Czy teksty o losowym zamówieniu w drugiej sekcji zgadzają się z bazą (wartość = ilość * cena)?"""
+    b = blok(strona, selektor="main section", indeks=1)
+    tekst = re.sub(r"\s+", " ", b.tag.get_text(" ")) if b.tag is not None else ""
+    zamowienie = re.search(r"(\d+) (\d+) sztuki modelu (\S+)", tekst, re.I)
+    wartosc = re.search(r"Wartość zamówienia:? (\d[\d ]*(?:[.,]\d+)?) ?zł", tekst, re.I)
+    if wartosc is None and (wymagana_wartosc or zamowienie is None):
+        return False, "w drugiej sekcji brak tekstu 'Wartość zamówienia <wartość> zł'"
+    baza = {
+        str(nr): (str(ilosc), model, float(cena) * ilosc)
+        for nr, ilosc, model, cena in sql_wiersze("SELECT id_zam, ilosc, model, cena FROM zamowienie JOIN opony USING(nr_kat)")
+    }
+    if zamowienie is not None:
+        nr, ilosc, model = zamowienie.groups()
+        if nr not in baza or (not wymagana_wartosc and baza[nr][:2] != (ilosc, model)):
+            return False, f"tekst {zamowienie.group(0)!r} nie zgadza się z zamówieniem w bazie: {baza.get(nr)}"
+        baza = {nr: baza[nr]}
+    if wartosc is not None:
+        kwota = float(wartosc.group(1).replace(" ", "").replace(",", "."))
+        if not any(abs(kwota - poprawna) < 0.01 for _, _, poprawna in baza.values()):
+            return False, f"wartość zamówienia {wartosc.group(1)} to nie iloczyn ceny i ilości opon"
     return True, ""
 
 
-kryterium("R.5.1", "Strona jest odświeżana co 10 sekund (nagłówek Refresh: 10 lub meta refresh)", ktorykolwiek(kod_php(S, r"header\s*\(\s*['\"]Refresh\s*:\s*10", regex=True), html_atrybut(s_get, "meta[http-equiv]", "content", "10", zawiera=True)))
+# Zamówienie jest losowe, więc sprawdzane są trzy odświeżenia strony
+ODSWIEZENIA = (s_get, pobierz_php(S), pobierz_php(S))
+
+kryterium("R.5.1", "Strona jest odświeżana co 10 sekund (nagłówek Refresh: 10 lub meta refresh)", ktorykolwiek(kod_php(S, r"header\s*\(\s*['\"]Refresh\s*:\s*10\s*[;'\"]"), html_znacznik(s_get, "meta[http-equiv='refresh' i]", {"content": re.compile(r"^10\s*(;|$)")})))
 kryterium("R.5.2", "Połączenie z serwerem bazy danych i wybór bazy opony; ostatnią operacją jest zamknięcie połączenia", php_polaczenie(S, "opony", wymagaj_zamkniecia=True))
 kryterium(
     "R.5.3",
@@ -166,14 +208,8 @@ kryterium(
 kryterium("R.5.4", "Skrypt 1 tworzy tyle bloków, ile wybiera zapytanie (10)", html_element(b_aside, ".opona", dokladnie=10))
 kryterium(
     "R.5.5",
-    "Skrypt 1 wyświetla teksty 'Opona: <producent> <model>' i 'Cena: <cena>'",
-    sql_sprawdz(
-        "SELECT producent, model, cena FROM opony ORDER BY cena ASC LIMIT 1",
-        warunek_wierszy=lambda w: (
-            html_tekst(b_aside, ".opona", f"Opona: {w[0][0]} {w[0][1]}")[0] and html_tekst(b_aside, ".opona", "Cena:")[0],
-            "bloki w bloku bocznym nie zawierają tekstów 'Opona: <producent> <model>' i 'Cena: <cena>'",
-        ),
-    ),
+    "Skrypt 1 wyświetla przynajmniej dla jednego rekordu teksty 'Opona: <producent> <model>' i 'Cena: <cena>'",
+    sql_sprawdz("SELECT producent, model, cena FROM opony ORDER BY cena LIMIT 10", warunek_wierszy=_opona_z_cena),
 )
 kryterium("R.5.6", "Skrypt 1: obraz lato.png (letnia), zima.png (zimowa), uniwer.png (uniwersalna)", sql_sprawdz("SELECT sezon FROM opony ORDER BY cena ASC LIMIT 10", warunek_wierszy=_obrazy_sezonowe))
 kryterium(
@@ -182,15 +218,16 @@ kryterium(
     sql_sprawdz(
         "SELECT producent, model, sezon, cena FROM opony WHERE nr_kat = 9",
         warunek_wierszy=lambda w: (
-            html_tekst(b_sek1, None, f"{w[0][0]} model {w[0][1]}")[0]
-            and html_tekst(b_sek1, None, f"Sezon: {w[0][2]}")[0]
-            and re.search(r"Tylko\s+[\d.,]+\s*zł!", b_sek1.tag.get_text(" ", strip=True)) is not None,
-            "pierwsza sekcja nie zawiera tekstów '<producent> model <model>', 'Sezon: <sezon>', 'Tylko <cena> zł!'",
+            wszystkie(
+                html_tekst(b_sek1, None, f"{w[0][0]} model {w[0][1]}"),
+                html_tekst(b_sek1, None, f"Sezon: {w[0][2]}"),
+                html_tekst(b_sek1, None, re.compile(rf"Tylko\s+{_cena(w[0][3])}\s*zł\s*!", re.I)),
+            )
         ),
     ),
 )
-kryterium("R.5.8", "Skrypt 3 wylicza wartość zamówienia jako iloczyn ceny i ilości opon", wszystkie(_wartosc_zamowienia(), kod_php(S, r"\$\w+(\[[^\]]+\])?\s*\*\s*\$\w+")))
-kryterium("R.5.9", "Skrypt 3 wyświetla '<id_zam> <ilosc> sztuki modelu <model>' lub 'Wartość zamówienia <wartość> zł' z wyliczoną wartością", _wartosc_zamowienia())
+kryterium("R.5.8", "Skrypt 3 wylicza wartość zamówienia jako iloczyn ceny i ilości opon", wszystkie(*(_zamowienie(s, wymagana_wartosc=True) for s in ODSWIEZENIA)))
+kryterium("R.5.9", "Skrypt 3 wyświetla '<id_zam> <ilosc> sztuki modelu <model>' lub 'Wartość zamówienia <wartość> zł' z wyliczoną wartością", wszystkie(*(_zamowienie(s, wymagana_wartosc=False) for s in ODSWIEZENIA)))
 kryterium("R.5.10", "Zastosowana zmienna oraz znaczące nazewnictwo", php_zmienna(S))
 
 kryterium("Pliki", "Plik przeglądarka.txt istnieje i nie jest pusty", przegladarka_ok())
