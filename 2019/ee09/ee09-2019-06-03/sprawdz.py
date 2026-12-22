@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2019-06-03", baza="wedkarstwo", import_sql="baza.sql")
+start("ee09-2019-06-03", baza="wedkarstwo", import_sql="baza.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -53,13 +53,23 @@ kryterium(
 kryterium(
     "R.1.5",
     "Zapytanie 3: imie i nazwisko z karty_wedkarskie dla zwycięzcy zawodów id = 3 (relacja, Jan Kowalski)",
-    zapytanie(
-        3,
-        wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["imie", "nazwisko"],
-        wszystkie_wiersze=[("Jan", "Kowalski")],
-        sql_zawiera=r"\b(?:JOIN|,)\s*`?zawody_wedkarskie`?\b|\b(?:JOIN|,)\s*`?karty_wedkarskie`?\b",
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["imie", "nazwisko"],
+            wszystkie_wiersze=[("Jan", "Kowalski")],
+            sql_zawiera=r"\b(?:JOIN|,)\s*`?zawody_wedkarskie`?\b|\b(?:JOIN|,)\s*`?karty_wedkarskie`?\b",
+        ),
+        # w danych z arkusza ten sam wędkarz wygrał zawody 1, 2 i 3
+        zapytanie_jak_wzor(
+            3,
+            "SELECT imie, nazwisko FROM karty_wedkarskie "
+            "JOIN zawody_wedkarskie ON karty_wedkarskie.id = zawody_wedkarskie.Karty_wedkarskie_id "
+            "WHERE zawody_wedkarskie.id = 3",
+            przed="UPDATE zawody_wedkarskie SET Karty_wedkarskie_id = 2 WHERE id = 3",
+        ),
     ),
 )
 
@@ -69,6 +79,8 @@ kryterium(
     wszystkie(
         zapytanie(4, sql_zawiera=[r"UPDATE\s+`?karty_wedkarskie`?\s+SET\s+`?punkty`?\s*=\s*['\"]?10['\"]?"]),
         sql_sprawdz("SELECT punkty FROM karty_wedkarskie WHERE id = 2", wartosc=10),
+        # punkty pozostałych wędkarzy bez zmian
+        zapytanie_jak_wzor(4, "UPDATE karty_wedkarskie SET punkty = 10 WHERE id = 2"),
     ),
 )
 
@@ -143,7 +155,7 @@ kryterium(
         html_tekst(b_srodkowy, "h1", "Zawody Wędkarskie"),
         html_tekst(b_glowny, "h2", "Dodaj nowe zawody wędkarskie"),
         html_tekst(b_glowny, "h2", "Łowiska"),
-        html_element(b_stopka, "p", min_ile=1),
+        html_podpis(b_stopka, "p", "Stronę przygotował:"),
     ),
 )
 
@@ -315,7 +327,7 @@ kryterium(
 # R.5 Skrypt połączenia z bazą
 # ---------------------------------------------------------------------------
 
-s_zgl = wyslij_formularz("zawody.html", ["4", "2019-10-15", "Anna Testowa"])
+s_zgl = wyslij_formularz("zawody.html", ["3", "2019-10-15", "Anna Testowa"])
 
 kryterium(
     "R.5.1",
@@ -342,7 +354,7 @@ kryterium(
         sql_sprawdz(
             "SELECT Karty_wedkarskie_id, Lowisko_id, DATE_FORMAT(data_zawodow, '%Y-%m-%d'), sedzia "
             "FROM zawody_wedkarskie "
-            "WHERE Karty_wedkarskie_id = 0 AND Lowisko_id = 4 AND data_zawodow = '2019-10-15' AND sedzia = 'Anna Testowa'",
+            "WHERE Karty_wedkarskie_id = 0 AND Lowisko_id = 3 AND data_zawodow = '2019-10-15' AND sedzia = 'Anna Testowa'",
             wierszy=1,
         ),
     ),
