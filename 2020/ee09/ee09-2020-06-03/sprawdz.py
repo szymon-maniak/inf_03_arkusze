@@ -1,10 +1,12 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2020-06-03", baza="egzamin5", import_sql="baza5.sql")
+start("ee09-2020-06-03", baza="egzamin5", import_sql="baza5.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,31 +23,49 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: miesiac i rok z tabeli zadania dla dataZadania = '2020-07-01' (lipiec, 2020)",
-    zapytanie(
-        1,
-        wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["miesiac", "rok"],
-        pierwszy_wiersz=("lipiec", 2020),
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["miesiac", "rok"],
+            pierwszy_wiersz=("lipiec", 2020),
+        ),
+        # zadanie z datą 2020-07-01 ma inne id, miesiąc i rok
+        zapytanie_jak_wzor(
+            1,
+            "SELECT miesiac, rok FROM zadania WHERE dataZadania = '2020-07-01'",
+            przed="UPDATE zadania SET dataZadania = '2020-12-31' WHERE dataZadania = '2020-07-01'; "
+            "UPDATE zadania SET dataZadania = '2020-07-01', miesiac = 'luty', rok = 1999 WHERE id = 5",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: dataZadania i wpis z tabeli zadania dla miesiac = 'lipiec' (31 rekordów)",
-    zapytanie(
-        2,
-        wierszy=31,
-        kolumn=2,
-        nazwy_kolumn=["dataZadania", "wpis"],
-        zawiera_wiersz=[
-            ("2020-07-01", "Projekt z programowania"),
-            ("2020-07-18", "Wyjazd na wakacje!"),
-            ("2020-07-31", "Warszawa"),
-        ],
-        warunek_wierszy=lambda w: (
-            all(str(r[0]).startswith("2020-07-") for r in w),
-            "nie wszystkie rekordy mają daty z lipca 2020",
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=31,
+            kolumn=2,
+            nazwy_kolumn=["dataZadania", "wpis"],
+            zawiera_wiersz=[
+                ("2020-07-01", "Projekt z programowania"),
+                ("2020-07-18", "Wyjazd na wakacje!"),
+                ("2020-07-31", "Warszawa"),
+            ],
+            warunek_wierszy=lambda w: (
+                all(str(r[0]).startswith("2020-07-") for r in w),
+                "nie wszystkie rekordy mają daty z lipca 2020",
+            ),
+        ),
+        # dodatkowe zadanie i usunięte zadanie z miesiąca lipiec
+        zapytanie_jak_wzor(
+            2,
+            "SELECT dataZadania, wpis FROM zadania WHERE miesiac = 'lipiec'",
+            przed="DELETE FROM zadania WHERE id = 12; "
+            "INSERT INTO zadania (id, dataZadania, wpis, miesiac, rok) VALUES (900, '2020-07-12', 'Rower', 'lipiec', 2020)",
         ),
     ),
 )
@@ -53,16 +73,36 @@ kryterium(
 kryterium(
     "R.1.5",
     "Zapytanie 3: unikalne pole miesiac z tabeli zadania dla miesięcy zaczynających się na 'l' (lipiec, listopad)",
-    zapytanie(
-        3,
-        wierszy=2,
-        kolumn=1,
-        nazwy_kolumn=["miesiac"],
-        wszystkie_wiersze=[("lipiec",), ("listopad",)],
-        kolejnosc=False,
-        sql_zawiera=[r"DISTINCT"],
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=2,
+            kolumn=1,
+            nazwy_kolumn=["miesiac"],
+            wszystkie_wiersze=[("lipiec",), ("listopad",)],
+            kolejnosc=False,
+            sql_zawiera=[r"DISTINCT"],
+        ),
+        # inny miesiąc na literę l
+        zapytanie_jak_wzor(
+            3,
+            "SELECT DISTINCT miesiac FROM zadania WHERE miesiac LIKE 'l%'",
+            przed="UPDATE zadania SET miesiac = 'luty' WHERE id IN (3, 4, 70)",
+        ),
     ),
 )
+
+
+def _tylko_zadanie_z_data():
+    """Zapytanie 4 zmienia wpis zadania z datą 2020-07-13 i żadnego innego."""
+    wpisy = sql_wiersze("SELECT wpis FROM zadania WHERE dataZadania = '2020-07-13'")
+    if not wpisy or wpisy[0][0] is None:
+        return False, "pole wpis dla daty 2020-07-13 jest puste (NULL)"
+    return zapytanie_jak_wzor(
+        4,
+        f"UPDATE zadania SET wpis = {sprawdzarka._stan.conn.escape(wpisy[0][0])} WHERE dataZadania = '2020-07-13'",
+    )
+
 
 kryterium(
     "R.1.6",
@@ -73,6 +113,7 @@ kryterium(
             "SELECT wpis FROM zadania WHERE dataZadania = '2020-07-13'",
             wartosc="Wycieczka: jezioro",
         ),
+        _tylko_zadanie_z_data(),
     ),
 )
 
@@ -81,6 +122,14 @@ kryterium(
 # ---------------------------------------------------------------------------
 
 s = pobierz_php("kalendarz.php")
+
+# Dane, które powinien wyświetlić skrypt z kalendarzem
+ZADANIA = sql_wiersze("SELECT dataZadania, wpis FROM zadania WHERE miesiac = 'lipiec'")
+
+# Strona, gdy zadanie z datą 2020-07-01 ma w bazie inny miesiąc i rok (czy dane są pobierane, a nie wpisane na stałe)
+wykonaj_sql("UPDATE zadania SET miesiac = 'luty', rok = 1999 WHERE dataZadania = '2020-07-01'")
+s_luty = pobierz_php("kalendarz.php")
+wykonaj_sql("UPDATE zadania SET miesiac = 'lipiec', rok = 2020 WHERE dataZadania = '2020-07-01'")
 
 b_b1 = blok(s, zawiera_selektor="img[src='logo1.png']")
 b_b2 = blok(s, zawiera_tekst="KALENDARZ")
@@ -259,7 +308,10 @@ kryterium(
 # R.5 Skrypt połączenia z bazą
 # ---------------------------------------------------------------------------
 
+INNE_ZADANIA = "SELECT id, dataZadania, wpis, miesiac, rok FROM zadania WHERE dataZadania != '2020-07-13' ORDER BY id"
+inne_przed = sql_wiersze(INNE_ZADANIA)
 s_post = wyslij_formularz("kalendarz.php", ["Spotkanie testowe"])
+inne_po = sql_wiersze(INNE_ZADANIA)
 
 
 def _bloki_kalendarza():
@@ -269,6 +321,18 @@ def _bloki_kalendarza():
 
 
 _bd = _bloki_kalendarza()
+
+
+def _dane_w_blokach():
+    """Czy dla każdego zadania z bazy jest blok z odpowiednim nagłówkiem <h5> i wpisem w paragrafie?"""
+    bloki = [
+        (re.sub(r" ?, ?", ", ", normalizuj_tekst(b.select_one("h5").get_text())), normalizuj_tekst(b.select_one("p").get_text()))
+        for b in _bd if b.select_one("p") is not None
+    ]
+    oczekiwane = [(str(data), normalizuj_tekst(wpis)) for data, wpis in ZADANIA]
+    brak = [o for o in oczekiwane if o not in bloki]
+    return bool(oczekiwane) and not brak, f"brak bloku z danymi {brak[0]}" if brak else "brak danych w bazie"
+
 
 kryterium(
     "R.5.1",
@@ -298,9 +362,10 @@ kryterium(
 kryterium(
     "R.5.4",
     "Skrypt 1 wyświetla w <h3> tekst: 'miesiąc: lipiec, rok: 2020'",
-    ktorykolwiek(
-        html_tekst(b_b2, "h3", "miesiąc: lipiec, rok: 2020"),
-        html_tekst(b_b2, "h3", "miesiąc: lipiec, rok:2020"),
+    wszystkie(
+        html_tekst(b_b2, "h3", re.compile(r"miesi[aą]c: ?lipiec, rok: ?2020", re.I)),
+        # po zmianie danych w bazie
+        html_tekst(s_luty, "h3", re.compile(r"miesi[aą]c: ?luty, rok: ?1999", re.I)),
     ),
 )
 
@@ -318,10 +383,7 @@ kryterium(
 kryterium(
     "R.5.6",
     "W każdym bloku data zadania w <h5> oraz wpis w <p>",
-    wszystkie(
-        html_tekst(b_glowny, "h5", ["2020-07-01", "2020-07-18", "2020-07-31"]),
-        html_tekst(b_glowny, "p", ["Projekt z programowania", "Weterynarz - Brutus", "Szczepienie", "Wyjazd na wakacje!", "Mielno", "Warszawa"]),
-    ),
+    _dane_w_blokach(),
 )
 
 kryterium(
@@ -339,6 +401,7 @@ kryterium(
             "SELECT wpis FROM zadania WHERE dataZadania = '2020-07-13'",
             wartosc="Spotkanie testowe",
         ),
+        (inne_po == inne_przed, "skrypt zmienił też inne zadania w tabeli"),
     ),
 )
 
