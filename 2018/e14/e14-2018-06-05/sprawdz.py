@@ -1,12 +1,13 @@
 """Sprawdzarka e14-2018-06-05."""
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2018-06-05")
+start("e14-2018-06-05", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Rezultat 1: Grafika
@@ -123,10 +124,7 @@ kryterium(
 kryterium(
     "R.2.7",
     "W panelu środkowym lista punktowana ul z 3 elementami: Wesela, Bankiety, Konferencje",
-    wszystkie(
-        html_element(b_srodkowy, "ul li", dokladnie=3),
-        html_tekst(b_srodkowy, "ul li", ["Wesela", "Bankiety", "Konferencje"]),
-    ),
+    html_wartosci(b_srodkowy, "ul li", ["Wesela", "Bankiety", "Konferencje"]),
 )
 
 kryterium(
@@ -160,18 +158,20 @@ kryterium(
 
 
 def _sprawdz_stopke():
-    if b_stopka.tag is None:
-        return False, "nie znaleziono stopki"
-    txt = b_stopka.tag.get_text(" ", strip=True)
-    if normalizuj_tekst("Stronę internetową opracował:") not in normalizuj_tekst(txt):
-        return False, f"w stopce brak napisu 'Stronę internetową opracował:' (jest: {txt!r})"
-    po = txt.split(":", 1)[1].strip() if ":" in txt else ""
-    if not po:
-        return False, "w stopce brak numeru PESEL / danych autora"
-    ma_pochylenie = bool(b_stopka.tag.find(["i", "em"])) or css_dla("styl5.css", b_stopka, "font-style", "italic")[0]
-    if not ma_pochylenie:
-        return False, "numer PESEL w stopce nie jest pochylony (<i> / <em> / font-style: italic)"
-    return True, ""
+    """Czy tekst zaraz po "Stronę internetową opracował:" (numer zdającego, a nie dowolne słowo stopki) jest pochylony?"""
+    ok, powod = html_podpis(b_stopka, None, "Stronę internetową opracował:")
+    if not ok:
+        return False, powod
+    etykieta, przed = re.sub(r"\W", "", normalizuj_tekst("Stronę internetową opracował:")), ""
+    for tekst in b_stopka.tag.find_all(string=True):
+        nowy = przed + re.sub(r"\W", "", normalizuj_tekst(tekst))
+        if etykieta in nowy and not nowy.endswith(etykieta):
+            for el in tekst.parents:
+                if el.name in ("i", "em") or css_dla("styl5.css", ElementRef(b_stopka.strona, el), "font-style", "italic")[0]:
+                    return True, ""
+            return False, "numer zdającego w stopce nie jest pochylony"
+        przed = nowy
+    return False, "w stopce brak numeru zdającego"
 
 
 kryterium(
@@ -269,8 +269,38 @@ kryterium(
 )
 
 # ---------------------------------------------------------------------------
-# R.4 Rezultat 4: Skrypt (JavaScript)
+# R.4 Rezultat 4: Skrypt (JavaScript, uruchamiany w przeglądarce)
 # ---------------------------------------------------------------------------
+
+SEL_PRZYCISK = "button, input[type='button'], input[type='submit']"
+
+
+def _oblicz(goscie, poprawiny):
+    """Strona po wpisaniu liczby gości, ustawieniu pola checkbox i wciśnięciu przycisku."""
+    return uruchom_js("wesela.html", [
+        ("wpisz", "input[type='number']", goscie),
+        ("zaznacz" if poprawiny else "odznacz", "input[type='checkbox']"),
+        ("klik", SEL_PRZYCISK),
+    ])
+
+
+def _ma_koszt(strona, koszt):
+    """Czy skrypt podał (na stronie lub w komunikacie) dokładnie ten koszt?"""
+    if strona.blad:
+        return False, strona.blad
+    tekst = " ".join([strona.soup.body.get_text(" "), *strona.alerty])
+    return bool(re.search(rf"(?<![\d.,]){koszt}(?:[.,]0+)?(?![.,]?\d)", tekst)), f"skrypt nie podał kosztu {koszt} zł"
+
+
+def _nie_wysyla(strona):
+    if strona.blad:
+        return False, strona.blad
+    return not strona.wyslano, "przycisk wysyła formularz, więc strona się przeładowuje i wynik znika"
+
+
+s_50 = _oblicz(50, False)
+s_7 = _oblicz(7, False)
+s_20_poprawiny = _oblicz(20, True)
 
 kryterium(
     "R.4.1",
@@ -283,7 +313,7 @@ kryterium(
     "Obsługa zdarzenia kliknięcia przycisku przypisująca funkcję zdefiniowaną w skrypcie",
     wszystkie(
         js_funkcja("wesela.html"),
-        html_zdarzenie("wesela.html", "button, input[type='button'], input[type='submit']", "onclick"),
+        html_zdarzenie("wesela.html", SEL_PRZYCISK, "onclick", istnieje_funkcja=True),
     ),
 )
 
@@ -302,26 +332,22 @@ kryterium(
 kryterium(
     "R.4.5",
     "Skrypt oblicza koszt wesela dla liczby gości (100 zł za gościa)",
-    js_zawiera("wesela.html", r"(\*\s*100\b|\b100\s*\*)", regex=True),
+    wszystkie(_ma_koszt(s_50, 5000), _ma_koszt(s_7, 700)),
 )
 
 kryterium(
     "R.4.6",
     "Skrypt powiększa koszt wesela o 30% w przypadku zaznaczonego pola checkbox",
-    wszystkie(
-        js_zawiera("wesela.html", r"\bif\s*\(", regex=True),
-        js_zawiera("wesela.html", r"(1\.3\b|0\.3\b|\b30\s*/\s*100|\b130\b)", regex=True),
-    ),
+    # 20 gości: 2000 zł + 30%; bez poprawin koszt zostaje bez zmian
+    wszystkie(_ma_koszt(s_20_poprawiny, 2600), _ma_koszt(s_50, 5000)),
 )
 
 kryterium(
     "R.4.7",
     "Wynik wypisywany pod przyciskiem: 'Koszt Twojego wesela to ... złotych'",
     wszystkie(
-        js_zawiera("wesela.html", r"(innerHTML|textContent|innerText)", regex=True),
-        js_zawiera("wesela.html", r"Koszt Twojego wesela to", regex=True, bez_wielkosci=True),
-        js_zawiera("wesela.html", r"z[łl]otych", regex=True, bez_wielkosci=True),
-        html_kolejnosc(b_dolny, ["button, input[type='button'], input[type='submit']", "p"]),
+        html_tekst_po(s_50, SEL_PRZYCISK, re.compile(r"Koszt Twojego wesela to:? ?5000(?:[.,]0+)? ?z[łl]otych", re.I)),
+        _nie_wysyla(s_50),
     ),
 )
 
