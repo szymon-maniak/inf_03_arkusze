@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2025-01-10", baza="szachy")
+start("inf03-2025-01-10", baza="szachy", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabeli do bazy szachy udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -13,14 +13,14 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: pseudonim, tytul, ranking, klasa dla rankingu > 2787 malejąco (10 rekordów)",
-    zapytanie(
-        1,
-        wierszy=10,
-        kolumn=4,
-        nazwy_kolumn=["pseudonim", "tytul", "ranking", "klasa"],
-        warunek_wierszy=lambda w: (
-            all(int(r[2]) > 2787 for r in w) and [int(r[2]) for r in w] == sorted((int(r[2]) for r in w), reverse=True),
-            "ranking nie jest większy od 2787 lub wiersze nie są posortowane malejąco",
+    wszystkie(
+        zapytanie(1, wierszy=10, kolumn=4),
+        # rankingi bez powtórzeń, żeby kolejność była jednoznaczna, oraz wartości graniczne 2787 i 2788
+        zapytanie_jak_wzor(
+            1,
+            "SELECT pseudonim, tytul, ranking, klasa FROM zawodnicy WHERE ranking > 2787 ORDER BY ranking DESC",
+            przed="UPDATE zawodnicy SET ranking = 3000 + id_zawodnika WHERE ranking > 2787; "
+            "UPDATE zawodnicy SET ranking = 2787 WHERE id_zawodnika = 14; UPDATE zawodnicy SET ranking = 2788 WHERE id_zawodnika = 15",
         ),
     ),
 )
@@ -32,12 +32,18 @@ kryterium(
         zapytanie(3, sql_zawiera=r"UPDATE\s+`?zawodnicy`?"),
         sql_sprawdz("SELECT COUNT(*) FROM zawodnicy WHERE klasa = '4A'", wartosc=0),
         sql_sprawdz("SELECT COUNT(*) FROM zawodnicy WHERE klasa = '5A'", warunek_wierszy=lambda w: (int(w[0][0]) > 0, "brak wpisów z klasą 5A")),
+        zapytanie_jak_wzor(3, "UPDATE zawodnicy SET klasa = '5A' WHERE klasa = '4A'"),
     ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: pseudonim, data_zdobycia i liczba dni (alias dni) dla zawodników z tytułem (30 wierszy)",
-    zapytanie(4, wierszy=30, kolumn=3, nazwy_kolumn=["pseudonim", "data_zdobycia", "dni"], sql_zawiera=r"DATEDIFF\s*\("),
+    wszystkie(
+        zapytanie(4, wierszy=30, kolumn=3, nazwy_kolumn=["pseudonim", "data_zdobycia", "dni"]),
+        zapytanie_jak_wzor(
+            4, "SELECT pseudonim, data_zdobycia, DATEDIFF(CURDATE(), data_zdobycia) FROM zawodnicy WHERE tytul <> ''"
+        ),
+    ),
 )
 
 # Strona szachy.php
@@ -45,8 +51,8 @@ S = "szachy.php"
 s_get = pobierz_php(S)
 s_post = wyslij_formularz(S)
 b_header = blok(s_get, selektor="header")
-b_lewy = blok(s_get, selektor="aside")
-b_prawy = blok(s_get, selektor="section")
+b_lewy = blok(s_get, zawiera_selektor="ul")
+b_prawy = blok(s_get, zawiera_selektor="h3")
 b_footer = blok(s_get, selektor="footer")
 
 # R.2 Zawartość witryny internetowej
@@ -80,7 +86,7 @@ kryterium(
     "Pierwszy wiersz tabeli zawiera komórki nagłówkowe th",
     (b_prawy.tag is not None and b_prawy.tag.find("tr") is not None and len(b_prawy.tag.find("tr").find_all("th")) == 5, "pierwszy wiersz tabeli nie zawiera 5 komórek <th>"),
 )
-kryterium("R.2.10", "Znacznik <em> w bloku nagłówkowym", html_element(b_header, "em"))
+kryterium("R.2.10", "Znacznik <em> w nagłówku drugiego stopnia w bloku nagłówkowym", html_tekst(b_header, "h2 em", re.compile(r"\w{3}")))
 
 # R.3 Działanie witryny internetowej
 recznie("R.3.1", "Układ bloków w przeglądarce zgodny z ilustracją 2 w arkuszu")
@@ -89,20 +95,28 @@ kryterium(
     "Działające połączenie z styles.css, formatowanie jedynie z tego arkusza",
     html_arkusz_css(s_get, "styles.css", tylko_zewnetrzny=True, sprawdz_selektory=True),
 )
-_linki_kw = [a for a in s_get.soup.select("a") if re.fullmatch(r"kwerenda[1-4]", normalizuj_tekst(a.get_text()))]
-kryterium(
-    "R.3.3",
-    "Cztery odnośniki kwerenda1-kwerenda4; po wybraniu przynajmniej jednego otwiera/pobiera się plik graficzny",
-    (
-        len({normalizuj_tekst(a.get_text()) for a in _linki_kw}) == 4
-        and any(
-            (a.get("href") or "").lower().endswith((".png", ".jpg", ".jpeg", ".gif")) and plik_istnieje(a["href"].lstrip("./"))[0]
-            for a in _linki_kw
-        ),
-        "brak czterech odnośników kwerenda1-4 albo żaden nie prowadzi do istniejącego pliku graficznego"
-        + "".join(f" ({a['href']}: brak pliku)" for a in _linki_kw[:1] if a.get("href") and not plik_istnieje(a["href"].lstrip("./"))[0]),
-    ),
-)
+
+
+def _odnosniki_do_zrzutow():
+    """R.3.3: odnośniki kwerenda1-4 do plików graficznych. Otwarcie pliku zostaje do sprawdzenia ręcznego, gdy nie ma zrzutów."""
+    opis = "Cztery odnośniki kwerenda1-kwerenda4; po wybraniu przynajmniej jednego otwiera/pobiera się plik graficzny"
+    odnosniki = {
+        normalizuj_tekst(a.get_text()).replace(" ", ""): (a.get("href") or "").strip().removeprefix("./")
+        for a in s_get.soup.select("a")
+    }
+    pliki = [odnosniki.get(f"kwerenda{nr}") for nr in range(1, 5)]
+    graficzne = [p for p in pliki if p and re.search(r"\.(png|jpe?g|gif|bmp|webp)$", p, re.I)]
+    if None in pliki:
+        kryterium("R.3.3", opis, (False, "w bloku nawigacji brak czterech odnośników kwerenda1-kwerenda4"))
+    elif not graficzne:
+        kryterium("R.3.3", opis, (False, f"żaden odnośnik nie prowadzi do pliku graficznego: {', '.join(pliki)}"))
+    elif any(plik_istnieje(p)[0] for p in graficzne):
+        kryterium("R.3.3", opis, True)
+    else:
+        recznie("R.3.3", f"{opis} (odnośniki poprawne, brak plików ze zrzutami: {', '.join(graficzne)})")
+
+
+_odnosniki_do_zrzutow()
 kryterium(
     "R.3.4",
     "Przycisk 'Losuj nową parę graczy' uruchamia skrypt (przycisk submit w formularzu)",
@@ -152,7 +166,14 @@ kryterium(
     "Padding 20px: nagłówek i stopka; tabela: margin auto",
     wszystkie(css_dla("styles.css", b_header, "padding", "20px"), css_dla("styles.css", b_footer, "padding", "20px"), css("styles.css", "table", "margin", ["auto", "0 auto"])),
 )
-kryterium("R.4.7", "ul: list-style-type square, line-height 1.5", wszystkie(css("styles.css", "ul", "list-style-type", "square"), css("styles.css", "ul", "line-height", "1.5")))
+kryterium(
+    "R.4.7",
+    "ul: list-style-type square, line-height 1.5",
+    wszystkie(
+        ktorykolwiek(css("styles.css", "ul", "list-style-type", "square"), css("styles.css", "ul", "list-style", "square")),
+        css("styles.css", "ul", "line-height", "1.5"),
+    ),
+)
 kryterium(
     "R.4.8",
     "text-shadow 5px 5px 10px black: nagłówek i stopka; box-shadow 0 0 15px black inset: blok prawy",
@@ -219,22 +240,29 @@ kryterium(
         ),
     ),
 )
-_tekst_poza_tabela = ""
-if b_prawy.tag is not None:
-    import copy
-    _kopia = copy.copy(b_prawy.tag)
-    for t in _kopia.find_all("table"):
-        t.decompose()
-    _tekst_poza_tabela = _kopia.get_text(" ", strip=True)
+
+
+def _wylosowani(strona):
+    """Zawodnicy (pseudonim i klasa) wypisani w bloku prawym poza tabelą, np. {("BananD", "3A"), ("WanHao", "3B")}."""
+    prawy = blok(strona, zawiera_selektor="h3").tag
+    if prawy is None:
+        return set()
+    tekst = " ".join(t for t in prawy.find_all(string=True) if t.find_parent("table") is None)
+    zawodnicy = sql_wiersze("SELECT DISTINCT pseudonim, klasa FROM zawodnicy")
+    return {(p, k) for p, k in zawodnicy if re.search(rf"(?<!\w){re.escape(p)}\W{{1,5}}{re.escape(k)}(?!\w)", tekst)}
+
+
+# Skrypt 2 może działać od razu lub dopiero po wciśnięciu przycisku; kolejne losowania mają dawać różne pary
+_pary = [_wylosowani(s) for s in (s_post, *(wyslij_formularz(S) for _ in range(3)))]
 kryterium(
     "R.5.7",
-    "Skrypt 2 wyświetla zwrócone zapytaniem dwa rekordy (dwóch zawodników z klasami)",
-    sql_sprawdz(
-        "SELECT pseudonim, klasa FROM zawodnicy",
-        warunek_wierszy=lambda w: (
-            sum(1 for r in w if f"{r[0]} {r[1]}" in _tekst_poza_tabela) == 2,
+    "Skrypt 2 po wciśnięciu przycisku wyświetla zwrócone zapytaniem dwa losowe rekordy (dwóch zawodników z klasami)",
+    wszystkie(
+        (
+            all(len(para) == 2 for para in _pary),
             "poza tabelą nie wyświetlono dokładnie dwóch rekordów (pseudonim klasa) z tabeli zawodnicy",
         ),
+        (len({frozenset(para) for para in _pary}) > 1, "po każdym wciśnięciu przycisku wyświetlana jest ta sama para"),
     ),
 )
 kryterium("R.5.8", "Zastosowana zmienna oraz znaczące nazewnictwo", php_zmienna(S))
