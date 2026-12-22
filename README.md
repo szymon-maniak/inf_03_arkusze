@@ -8,6 +8,11 @@ Zbiór arkuszy z egzaminu zawodowego z kwalifikacji **INF.03** oraz starszych **
 
 Część rozwiązań napisałem sam, a część powstała z pomocą AI (Claude i Gemini).
 
+## 📥 Pobieranie
+
+- **Same arkusze, materiały i rozwiązania:** [pobierz ZIP](https://github.com/szymon-maniak/inf_03_arkusze/archive/refs/heads/main.zip) (ok. 690 MB). Nie ma w nim sprawdzarki ani oryginalnych archiwów z hasłem – ich zawartość jest rozpakowana w folderach `materialy/`.
+- **Wszystko razem ze sprawdzarką:** `git clone --depth 1 https://github.com/szymon-maniak/inf_03_arkusze.git`
+
 ## 🚀 Jak korzystać
 
 1. Wybierz arkusz ze [spisu](#spis-arkuszy) i otwórz jego treść (`…-arkusz.pdf`).

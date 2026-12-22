@@ -1,0 +1,6 @@
+*.py export-ignore
+SPRAWDZARKA.md export-ignore
+*-pliki.7z export-ignore
+*-pliki.zip export-ignore
+.gitattributes export-ignore
+.gitignore export-ignore
