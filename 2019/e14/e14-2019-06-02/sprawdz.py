@@ -1,12 +1,13 @@
 """Sprawdzarka e14-2019-06-02."""
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-06-02", baza="sklep", import_sql="sklep.sql")
+start("e14-2019-06-02", baza="sklep", import_sql="sklep.sql", bez_komentarzy=True)
 
 S = "index.php"
 CSS = "styl.css"
@@ -15,6 +16,10 @@ CSS = "styl.css"
 # R.1 Operacje na bazie danych
 # ---------------------------------------------------------------------------
 
+# Zmienione dane: na danych z arkusza np. cena = 12.4 zamiast nazwa = 'cyrkiel' daje ten sam wynik
+NOWE = """INSERT INTO towary VALUES (11, 'Klej testowy', 12.4, 1, 3), (12, 'Blok testowy', 3.3, 1, 1);
+    UPDATE towary SET cena = 13.7 WHERE nazwa = 'Cyrkiel'; UPDATE towary SET promocja = 1 WHERE id = 1"""
+
 recznie("R.1.1", "Import tabel z sklep.sql do bazy sklep udokumentowany zrzutem import.jpg")
 
 kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy_istnieja(4))
@@ -22,24 +27,44 @@ kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa i cena czterech pierwszych rekordów tabeli towary",
-    zapytanie(
-        1,
-        wierszy=4,
-        kolumn=2,
-        nazwy_kolumn=["nazwa", "cena"],
-        wszystkie_wiersze=[("Zeszyt 60 kartek", 4.5), ("Zeszyt 32 kartki", 1.2), ("Cyrkiel", 12.4), ("Linijka 30 cm", 7.2)],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=4,
+            kolumn=2,
+            nazwy_kolumn=["nazwa", "cena"],
+            wszystkie_wiersze=[("Zeszyt 60 kartek", 4.5), ("Zeszyt 32 kartki", 1.2), ("Cyrkiel", 12.4), ("Linijka 30 cm", 7.2)],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(1, "SELECT nazwa, cena FROM towary WHERE id >= 1 AND id <= 4", przed=NOWE),
     ),
 )
 
-kryterium("R.1.4", "Zapytanie 2: cena produktu cyrkiel (12.4)", zapytanie(2, wierszy=1, kolumn=1, wartosc=12.4))
+kryterium(
+    "R.1.4",
+    "Zapytanie 2: cena produktu cyrkiel (12.4)",
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=1, wartosc=12.4),
+        zapytanie_jak_wzor(2, "SELECT cena FROM towary WHERE nazwa = 'cyrkiel'", przed=NOWE),
+    ),
+)
 
-kryterium("R.1.5", "Zapytanie 3: nazwa wszystkich produktów (10 nazw)", zapytanie(3, wierszy=10, kolumn=1, nazwy_kolumn=["nazwa"]))
+kryterium(
+    "R.1.5",
+    "Zapytanie 3: nazwa wszystkich produktów (10 nazw)",
+    wszystkie(
+        zapytanie(3, wierszy=10, kolumn=1, nazwy_kolumn=["nazwa"]),
+        zapytanie_jak_wzor(3, "SELECT nazwa FROM towary", przed=NOWE),
+    ),
+)
 
 kryterium(
     "R.1.6",
     "Zapytanie 4: promocja i liczba towarów (0 - 6, 1 - 4)",
-    zapytanie(4, wierszy=2, kolumn=2, zawiera_wiersz=[(0, 6), (1, 4)]),
+    wszystkie(
+        zapytanie(4, wierszy=2, kolumn=2, zawiera_wiersz=[(0, 6), (1, 4)]),
+        zapytanie_jak_wzor(4, "SELECT promocja, COUNT(nazwa) FROM towary GROUP BY promocja", przed=NOWE),
+    ),
 )
 
 # ---------------------------------------------------------------------------
@@ -47,8 +72,21 @@ kryterium(
 # ---------------------------------------------------------------------------
 
 strona = pobierz_php(S)
-s_cyrkiel = wyslij_formularz(S, {"artykul": "Cyrkiel", "liczba": "3"})
-s_linijka = wyslij_formularz(S, {"artykul": "Linijka 50 cm", "liczba": "2"})
+s_cyrkiel = wyslij_formularz(S, ["Cyrkiel", "3"])
+s_linijka = wyslij_formularz(S, ["Linijka 50 cm", "2"])
+
+# Strony na zmienionych cenach, więc wyniki muszą pochodzić z bazy
+NOWE_CENY = {
+    "Zeszyt 60 kartek": 3.1, "Zeszyt 32 kartki": 4.3, "Cyrkiel": 12.7, "Linijka 30 cm": 6.1, "Ekierka": 5.9, "Linijka 50 cm": 8.3,
+}
+_stare_ceny = sql_wiersze("SELECT nazwa, cena FROM towary")
+for _nazwa, _cena in NOWE_CENY.items():
+    wykonaj_sql(f"UPDATE towary SET cena = {_cena} WHERE nazwa = '{_nazwa}'")
+s_nowe = pobierz_php(S)
+S_CENY = {nazwa: wyslij_formularz(S, [nazwa, "1"]) for nazwa in NOWE_CENY}
+S_KWOTY = {nazwa: wyslij_formularz(S, [nazwa, "3"]) for nazwa in NOWE_CENY}
+for _nazwa, _cena in _stare_ceny:
+    wykonaj_sql(f"UPDATE towary SET cena = {_cena} WHERE nazwa = '{_nazwa}'")
 
 b_baner = blok(strona, zawiera_selektor="h1")
 b_lewy = blok(strona, zawiera_selektor="table")
@@ -95,7 +133,7 @@ kryterium(
         html_tekst(b_lewy, "h3", "Ceny wybranych artykułów w hurtowni:"),
         html_tekst(b_srodkowy, "h3", "Ile będą kosztować Twoje zakupy?"),
         html_tekst(b_prawy, "h3", "Kontakt"),
-        html_tekst(b_stopka, "h4", "Witrynę wykonał"),
+        html_podpis(b_stopka, "h4", "Witrynę wykonał"),
     ),
 )
 
@@ -110,10 +148,7 @@ _ARTYKULY = ["Zeszyt 60 kartek", "Zeszyt 32 kartki", "Cyrkiel", "Linijka 30 cm",
 kryterium(
     "R.2.7",
     "Blok środkowy: lista rozwijalna (select, option) z nazwami produktów",
-    wszystkie(
-        html_element(b_srodkowy, "select option", dokladnie=6),
-        html_tekst(b_srodkowy, "select option", _ARTYKULY),
-    ),
+    html_wartosci(b_srodkowy, "select option", _ARTYKULY, kolejnosc=False),
 )
 
 
@@ -143,14 +178,19 @@ kryterium(
 def _akapit_kontakt():
     if b_prawy.tag is None:
         return False, "nie znaleziono bloku prawego"
+    # numer telefonu w arkuszu to 111222333, a w zasadach oceniania 123123123
+    wzorce = [r"telefon ?:?", r"(111222333|123123123),?", r"e-?mail ?:?", r"hurt@wp\.pl"]
     for p in b_prawy.tag.find_all("p"):
-        txt = normalizuj_tekst(p.get_text(" ", strip=True))
-        if ("111222333" in txt or "123123123" in txt) and "hurt@wp.pl" in txt:
-            if len(p.find_all("br")) != 3:
-                return False, f"akapit z kontaktem powinien być podzielony na cztery wiersze (3 x <br>), jest <br>: {len(p.find_all('br'))}"
-            if "telefon" not in txt or "e-mail" not in txt:
-                return False, "w akapicie brak napisów 'telefon:' lub 'e-mail:'"
-            return True, ""
+        if "hurt@wp.pl" not in p.get_text():
+            continue
+        html = re.sub(r"<br\b[^>]*>", "\n", re.sub(r"\s+", " ", str(p)), flags=re.I)
+        wiersze = [normalizuj_tekst(w) for w in re.sub(r"<[^>]+>", "", html).split("\n")]
+        if len(wiersze) != 4:
+            return False, f"akapit z kontaktem powinien być podzielony na cztery wiersze (3 x <br>), jest wierszy: {len(wiersze)}"
+        for wiersz, wzorzec in zip(wiersze, wzorce):
+            if not re.fullmatch(wzorzec, wiersz):
+                return False, f"wiersze akapitu to {wiersze}, oczekiwano: telefon: / 111222333 / e-mail: / hurt@wp.pl"
+        return True, ""
     return False, "w bloku prawym brak akapitu z tekstem 'telefon: 111222333 e-mail: hurt@wp.pl'"
 
 
@@ -243,25 +283,25 @@ kryterium(
     "R.4.7",
     "Wyłącznie margines górny: pole edycyjne 10px, obraz i nagłówek h3 100px; wyłącznie margines lewy tabeli 50px",
     wszystkie(
-        css_dla(CSS, b_srodkowy, "margin-top", "10px", selektor_html="input[type='number']"),
-        nie_(css_dla(CSS, b_srodkowy, "margin-bottom", "10px", selektor_html="input[type='number']"), "margines pola edycyjnego ustawiono nie tylko od góry"),
-        css_dla(CSS, b_prawy, "margin-top", "100px", selektor_html="img"),
-        css_dla(CSS, b_prawy, "margin-top", "100px", selektor_html="h3"),
-        nie_(css_dla(CSS, b_prawy, "margin-left", "100px", selektor_html="img"), "margines obrazu ustawiono nie tylko od góry"),
-        css_dla(CSS, b_lewy, "margin-left", "50px", selektor_html="table"),
-        nie_(css_dla(CSS, b_lewy, "margin-top", "50px", selektor_html="table"), "margines tabeli ustawiono nie tylko od lewej"),
+        css_jedynie(CSS, b_srodkowy, "margin", {"top": "10px"}, "input[type='number']"),
+        css_jedynie(CSS, b_prawy, "margin", {"top": "100px"}, "img"),
+        *[css_jedynie(CSS, b, "margin", {"top": "100px"}, "h3") for b in (b_lewy, b_srodkowy, b_prawy)],
+        css_jedynie(CSS, b_lewy, "margin", {"left": "50px"}, "table"),
     ),
 )
 
 kryterium(
     "R.4.8",
-    "Obramowanie komórek tabeli: linia ciągła żółta 1px",
-    ktorykolwiek(
-        css_dla(CSS, b_lewy, "border", [f"1px solid {k}" for k in _ZOLTE], selektor_html="td"),
-        wszystkie(
-            css_dla(CSS, b_lewy, "border-width", "1px", selektor_html="td"),
-            css_dla(CSS, b_lewy, "border-style", "solid", selektor_html="td"),
-            css_dla(CSS, b_lewy, "border-color", _ZOLTE, selektor_html="td"),
+    "Obramowanie komórek tabeli: linia pojedyncza (border-collapse), ciągła, żółta, 1px",
+    wszystkie(
+        css_dla(CSS, b_lewy, "border-collapse", "collapse", selektor_html="table"),
+        ktorykolwiek(
+            css_dla(CSS, b_lewy, "border", [f"1px solid {k}" for k in _ZOLTE], selektor_html="td"),
+            wszystkie(
+                css_dla(CSS, b_lewy, "border-width", "1px", selektor_html="td"),
+                css_dla(CSS, b_lewy, "border-style", "solid", selektor_html="td"),
+                css_dla(CSS, b_lewy, "border-color", _ZOLTE, selektor_html="td"),
+            ),
         ),
     ),
 )
@@ -292,16 +332,23 @@ kryterium("R.5.2", "Połączenie z serwerem (localhost, root, bez hasła, baza s
 
 kryterium("R.5.3", "Zamknięcie połączenia z serwerem bazy danych", php_zamkniecie(S))
 
+
+def _tabela_z_cenami(s, ceny):
+    """Czy w kolejnych wierszach tabeli jest nazwa i jej cena (symbol waluty nie jest wymagany)?"""
+    wiersze = [(nazwa, re.compile(rf"^{str(cena).replace('.', '[.,]')}0?\s*(zł|zl|PLN)?\.?$", re.I)) for nazwa, cena in ceny]
+    return html_wiersze_tabeli(blok(s, zawiera_selektor="table"), wiersze, kolejnosc=False)
+
+
 kryterium(
     "R.5.4",
     "Skrypt 1: wysyła do bazy zapytanie 1 (nazwa i cena czterech pierwszych rekordów)",
-    kod_php(S, r"SELECT\s+.*nazwa.*cena.*FROM\s+`?towary`?"),
+    _tabela_z_cenami(s_nowe, list(NOWE_CENY.items())[:4]),
 )
 
 kryterium(
     "R.5.5",
     "Skrypt 1: wyświetla dane (Zeszyt 60 kartek - 4.5, Zeszyt 32 kartki - 1.2, Cyrkiel - 12.4, Linijka 30 cm - 7.2)",
-    html_tekst(b_lewy, "td", ["Zeszyt 60 kartek", "4.5", "Zeszyt 32 kartki", "1.2", "Cyrkiel", "12.4", "Linijka 30 cm", "7.2"]),
+    _tabela_z_cenami(strona, [("Zeszyt 60 kartek", 4.5), ("Zeszyt 32 kartki", 1.2), ("Cyrkiel", 12.4), ("Linijka 30 cm", 7.2)]),
 )
 
 kryterium(
@@ -310,23 +357,27 @@ kryterium(
     html_tabela(b_lewy, "table", wierszy=4, kolumn=2, wymagaj_td=True),
 )
 
+
+def _kwota(s, kwota):
+    """Czy poniżej formularza jest dokładnie ta kwota (kropka lub przecinek)?"""
+    wzorzec = f"{kwota:.1f}".replace(".", "[.,]")
+    ok, _ = html_tekst_po(blok(s, zawiera_selektor="form"), "form", re.compile(rf"(?<![\d.,]){wzorzec}0?(?!\d)"))
+    return ok, f"poniżej formularza brak kwoty {kwota:.1f}"
+
+
 kryterium(
     "R.5.7",
     "Skrypt 2: zapytanie 2 zmodyfikowane – nazwa produktu zgodna z wyborem z listy",
-    wszystkie(
-        kod_php(S, r"\$_POST\s*\["),
-        kod_php(S, r"SELECT\s+.*cena.*FROM\s+`?towary`?\s+WHERE\s+.*nazwa"),
-    ),
+    wszystkie(kod_php(S, r"\$_POST\s*\["), *[_kwota(S_CENY[nazwa], cena) for nazwa, cena in NOWE_CENY.items()]),
 )
 
 kryterium(
     "R.5.8",
     "Skrypt 2: wyświetla poniżej formularza kwotę = cena * ilość (Cyrkiel x3 = 37.2, Linijka 50 cm x2 = 16.4)",
     wszystkie(
-        html_kolejnosc(s_cyrkiel, ["form", "section p"]),
-        html_tekst(blok(s_cyrkiel, zawiera_selektor="select"), "p", "37.2"),
-        html_tekst(blok(s_linijka, zawiera_selektor="select"), "p", "16.4"),
-        nie_(html_tekst(blok(s_linijka, zawiera_selektor="select"), "p", "37.2"), "dla innego wyboru wyświetlono kwotę dla Cyrkla"),
+        _kwota(s_cyrkiel, 37.2),
+        _kwota(s_linijka, 16.4),
+        *[_kwota(S_KWOTY[nazwa], cena * 3) for nazwa, cena in NOWE_CENY.items()],
     ),
 )
 
