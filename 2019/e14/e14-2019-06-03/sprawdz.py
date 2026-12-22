@@ -1,12 +1,13 @@
 """Sprawdzarka e14-2019-06-03."""
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-06-03", baza="biblioteka", import_sql="biblioteka.sql", plik_kwerend="zapytania.txt")
+start("e14-2019-06-03", baza="biblioteka", import_sql="biblioteka.sql", plik_kwerend="zapytania.txt", bez_komentarzy=True)
 
 S = "biblioteka.php"
 CSS = "style.css"
@@ -15,6 +16,12 @@ CSS = "style.css"
 # R.1 Operacje na bazie danych
 # ---------------------------------------------------------------------------
 
+# Dodatkowe dane: na danych z arkusza np. ksiazki.id IN (12, 17) zamiast id_czytelnik = 3 daje ten sam wynik
+NOWE = """INSERT INTO autorzy VALUES (20, 'Adam', 'Testowy');
+    INSERT INTO ksiazki VALUES (40, 1, 'Epika testowa', 8, 1), (41, 3, 'Liryka testowa', 1, 1);
+    INSERT INTO wypozyczenia VALUES (20, 3, 41, '2018-02-01', '2018-02-10'), (21, 4, 40, '2018-02-01', '2018-02-10'),
+        (22, 2, 12, '2018-02-01', '2018-02-10')"""
+
 recznie("R.1.1", "Import tabel z biblioteka.sql do bazy biblioteka udokumentowany zrzutem import.jpg")
 
 kryterium("R.1.2", "Plik zapytania.txt z zapytaniami SQL (4 zapytania)", kwerendy_istnieja(4))
@@ -22,7 +29,10 @@ kryterium("R.1.2", "Plik zapytania.txt z zapytaniami SQL (4 zapytania)", kwerend
 kryterium(
     "R.1.3",
     "Zapytanie 1: imie i nazwisko wszystkich autorów (10 rekordów)",
-    zapytanie(1, wierszy=10, kolumn=2, nazwy_kolumn=["imie", "nazwisko"]),
+    wszystkie(
+        zapytanie(1, wierszy=10, kolumn=2, nazwy_kolumn=["imie", "nazwisko"]),
+        zapytanie_jak_wzor(1, "SELECT imie, nazwisko FROM autorzy", przed=NOWE),
+    ),
 )
 
 kryterium(
@@ -30,32 +40,42 @@ kryterium(
     "Zapytanie 2: wstawienie do tabeli czytelnicy rekordu Anna, Michalak, ANMI05",
     wszystkie(
         zapytanie(2, sql_zawiera=[r"INSERT\s+INTO\s+`?czytelnicy`?", r"Anna", r"Michalak", r"ANMI05"]),
-        sql_sprawdz("SELECT imie, nazwisko, kod FROM czytelnicy WHERE kod = 'ANMI05'", wierszy=1, zawiera_wiersz=("Anna", "Michalak", "ANMI05")),
+        sql_sprawdz("SELECT imie, nazwisko, kod FROM czytelnicy WHERE kod = 'ANMI05'", wierszy=1, zawiera_wiersz=("Anna", "Michalak", "ANMI05"), dokladnie=True),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: tytuły 10 utworów z kategorii epika",
-    zapytanie(
-        3,
-        wierszy=10,
-        kolumn=1,
-        nazwy_kolumn=["tytul"],
-        warunek_wierszy=lambda w: {str(r[0]).replace("-", "") for r in w}
-        == {"Kosmos", "Ferdydurke", "Transatlantyk", "Pech", "Lesio", "Quo vadis", "Potop", "Ogniem i mieczem", "Panny roztropne", "Zamek z piasku"},
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=10,
+            kolumn=1,
+            nazwy_kolumn=["tytul"],
+            warunek_wierszy=lambda w: {str(r[0]).replace("-", "") for r in w}
+            == {"Kosmos", "Ferdydurke", "Transatlantyk", "Pech", "Lesio", "Quo vadis", "Potop", "Ogniem i mieczem", "Panny roztropne", "Zamek z piasku"},
+        ),
+        zapytanie_jak_wzor(3, "SELECT tytul FROM ksiazki WHERE id_kategoria = 1", przed=NOWE),
     ),
 )
 
 kryterium(
     "R.1.6",
     "Zapytanie 4: tytuły utworów wypożyczonych przez czytelnika o id 3 (Rzepka, Kosmos)",
-    zapytanie(
-        4,
-        wierszy=2,
-        kolumn=1,
-        nazwy_kolumn=["tytul"],
-        warunek_wierszy=lambda w: {str(r[0]) for r in w} == {"Rzepka", "Kosmos"},
+    wszystkie(
+        zapytanie(
+            4,
+            wierszy=2,
+            kolumn=1,
+            nazwy_kolumn=["tytul"],
+            warunek_wierszy=lambda w: {str(r[0]) for r in w} == {"Rzepka", "Kosmos"},
+        ),
+        zapytanie_jak_wzor(
+            4,
+            "SELECT tytul FROM ksiazki JOIN wypozyczenia ON ksiazki.id = wypozyczenia.id_ksiazka WHERE id_czytelnik = 3",
+            przed=NOWE,
+        ),
     ),
 )
 
@@ -64,7 +84,17 @@ kryterium(
 # ---------------------------------------------------------------------------
 
 strona = pobierz_php(S)
-s_post = wyslij_formularz(S, {"imie": "Jan", "nazwisko": "Testowy", "rok": "1999"})
+AUTORZY = [f"{imie} {nazwisko}" for imie, nazwisko in sql_wiersze("SELECT imie, nazwisko FROM autorzy")]
+
+# Strona z dodatkowym autorem, więc lista musi pochodzić z bazy
+wykonaj_sql("INSERT INTO autorzy VALUES (20, 'Adam', 'Testowy')")
+s_nowe = pobierz_php(S)
+wykonaj_sql("DELETE FROM autorzy WHERE id = 20")
+
+_id_przed = sql_wiersze("SELECT MAX(id) FROM czytelnicy")[0][0]
+s_post = wyslij_formularz(S, ["Ewelina", "Zawadzka", "1987"])
+s_post_2 = wyslij_formularz(S, ["Olaf", "Bielski", "2005"])
+NOWI = sql_wiersze(f"SELECT imie, nazwisko, kod FROM czytelnicy WHERE id > {int(_id_przed)} ORDER BY id")
 
 b_baner = blok(strona, zawiera_selektor="h2")
 b_lewy = blok(strona, zawiera_selektor="ul")
@@ -111,10 +141,7 @@ kryterium(
 kryterium(
     "R.2.5",
     "Blok lewy: lista punktowana z imionami i nazwiskami autorów (ul, li)",
-    wszystkie(
-        html_element(b_lewy, "ul li", dokladnie=10),
-        html_tekst(b_lewy, "ul li", ["Jan Kasprowicz", "Julian Tuwim", "Henryk Sienkiewicz", "Leon Kruczkowski"]),
-    ),
+    html_wartosci(b_lewy, "ul li", AUTORZY, kolejnosc=False),
 )
 
 kryterium(
@@ -133,7 +160,7 @@ kryterium(
     wszystkie(html_atrybut(b_prawy, "img", "src", "biblioteka.png"), html_atrybut(b_prawy, "img", "alt", "książki")),
 )
 
-kryterium("R.2.8", "Stopka: akapit 'Projekt strony:' + numer PESEL", html_tekst(b_stopka, "p", "Projekt strony:"))
+kryterium("R.2.8", "Stopka: akapit 'Projekt strony:' + numer PESEL", html_podpis(b_stopka, "p", "Projekt strony:"))
 
 # ---------------------------------------------------------------------------
 # R.3 Działanie witryny internetowej
@@ -202,7 +229,7 @@ kryterium(
     "Wyrównanie tekstu do środka: nagłówki h2, h3 i stopka",
     wszystkie(
         css_dla(CSS, b_baner, "text-align", "center", selektor_html="h2"),
-        css_dla(CSS, b_lewy, "text-align", "center", selektor_html="h3"),
+        *[css_dla(CSS, b, "text-align", "center", selektor_html="h3") for b in (b_lewy, b_srodkowy)],
         css_dla(CSS, b_stopka, "text-align", "center"),
     ),
 )
@@ -213,12 +240,9 @@ kryterium(
     "R.4.6",
     "Wyłącznie margines lewy: nagłówek h4 i lista punktowana 100px, formularz 150px",
     wszystkie(
-        css_dla(CSS, b_prawy, "margin-left", "100px", selektor_html="h4"),
-        css_dla(CSS, b_lewy, "margin-left", "100px", selektor_html="ul"),
-        css_dla(CSS, b_srodkowy, "margin-left", "150px", selektor_html="form"),
-        nie_(css_dla(CSS, b_prawy, "margin-top", "100px", selektor_html="h4"), "margines nagłówka h4 ustawiono nie tylko z lewej"),
-        nie_(css_dla(CSS, b_lewy, "margin-top", "100px", selektor_html="ul"), "margines listy ustawiono nie tylko z lewej"),
-        nie_(css_dla(CSS, b_srodkowy, "margin-top", "150px", selektor_html="form"), "margines formularza ustawiono nie tylko z lewej"),
+        css_jedynie(CSS, b_prawy, "margin", {"left": "100px"}, "h4"),
+        css_jedynie(CSS, b_lewy, "margin", {"left": "100px"}, "ul"),
+        css_jedynie(CSS, b_srodkowy, "margin", {"left": "150px"}, "form"),
     ),
 )
 
@@ -229,7 +253,7 @@ kryterium(
 kryterium(
     "R.5.1",
     "Skrypt PHP w pliku biblioteka.php działa bez błędów PHP (także po wysłaniu formularza)",
-    wszystkie(plik_istnieje(S), php_ok(strona), php_ok(s_post), kod_php(S, r";")),
+    wszystkie(plik_istnieje(S), php_ok(strona), php_ok(s_post), php_ok(s_post_2), kod_php(S, r";")),
 )
 
 kryterium("R.5.2", "Połączenie z serwerem (localhost, root, bez hasła, baza biblioteka)", php_polaczenie(S, "biblioteka", wymagaj_localhost_root=True))
@@ -239,35 +263,54 @@ kryterium("R.5.3", "Zamknięcie połączenia z serwerem bazy danych", php_zamkni
 kryterium(
     "R.5.4",
     "Skrypt 1: wyświetla imiona i nazwiska wszystkich autorów (zapytanie 1)",
-    wszystkie(
-        kod_php(S, r"SELECT\s+.*imie.*nazwisko.*FROM\s+`?autorzy`?"),
-        html_tekst(b_lewy, "li", ["Jan Kasprowicz", "Jan Brzechwa", "Joanna Chmielewska", "Magdalena Witkiewicz", "Leon Kruczkowski"]),
-    ),
+    html_wartosci(blok(s_nowe, zawiera_selektor="ul"), "li", [*AUTORZY, "Adam Testowy"], kolejnosc=False),
 )
 
 kryterium("R.5.5", "Skrypt 1: imiona i nazwiska autorów w liście punktowanej", html_element(b_lewy, "ul > li", dokladnie=10))
+
+
+def _napis(imie, nazwisko):
+    return re.compile(rf"Czytelnik\W*(({imie}|{nazwisko})\W+)+zosta[łl]a? dodan[ya] do bazy danych", re.I)
+
 
 kryterium(
     "R.5.6",
     "Skrypt 2: wyświetla napis 'Czytelnik ... został dodany do bazy danych' (imię i/lub nazwisko z formularza)",
     wszystkie(
         kod_php(S, r"\$_POST\s*\["),
-        html_tekst(s_post, None, "został dodany do bazy danych"),
-        html_tekst(s_post, None, "Czytelnik"),
-        ktorykolwiek(html_tekst(s_post, None, "Jan"), html_tekst(s_post, None, "Testowy")),
+        html_tekst(s_post, None, _napis("Ewelina", "Zawadzka")),
+        html_tekst(s_post_2, None, _napis("Olaf", "Bielski")),
+        nie_(html_tekst(strona, None, "dodany do bazy danych"), "napis jest wyświetlany także bez wysłania formularza"),
     ),
 )
 
+_DANE = [("Ewelina", "Zawadzka", "EWZA87"), ("Olaf", "Bielski", "OLBI05")]
+
+
+def _kody():
+    kody = [str(kod) for _, _, kod in NOWI]
+    return kody == [kod for _, _, kod in _DANE], f"kody dodanych czytelników to {kody}, oczekiwano {[kod for _, _, kod in _DANE]}"
+
+
+def _nowe_rekordy():
+    if len(NOWI) != len(_DANE):
+        return False, f"po dwukrotnym wysłaniu formularza przybyło rekordów: {len(NOWI)}, oczekiwano 2"
+    for rekord, dane in zip(NOWI, _DANE):
+        if sum(str(a) == b for a, b in zip(rekord, dane)) < 2:
+            return False, f"dodano rekord {rekord}, oczekiwano {dane}"
+    return True, ""
+
+
 kryterium(
     "R.5.7",
-    "Skrypt 2: generuje kod czytelnika (2 litery imienia, 2 litery nazwiska, 2 cyfry roku urodzenia, wielkie litery) – JATE99",
-    sql_sprawdz("SELECT kod FROM czytelnicy WHERE imie = 'Jan' AND nazwisko = 'Testowy'", wierszy=1, wartosc="JATE99"),
+    "Skrypt 2: generuje kod czytelnika (2 litery imienia, 2 litery nazwiska, 2 cyfry roku urodzenia, wielkie litery) – EWZA87, OLBI05",
+    _kody(),
 )
 
 kryterium(
     "R.5.8",
     "Skrypt 2: dodaje do tabeli czytelnicy nowy rekord (min. dwa z: imię, nazwisko, kod)",
-    sql_sprawdz("SELECT imie, nazwisko, kod FROM czytelnicy WHERE nazwisko = 'Testowy'", wierszy=1, zawiera_wiersz=("Jan", "Testowy", "JATE99")),
+    _nowe_rekordy(),
 )
 
 # ---------------------------------------------------------------------------
