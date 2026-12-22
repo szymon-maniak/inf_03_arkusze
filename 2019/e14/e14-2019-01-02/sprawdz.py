@@ -1,12 +1,13 @@
 """Sprawdzarka e14-2019-01-02."""
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-01-02")
+start("e14-2019-01-02", bez_komentarzy=True)
 
 S = "formaty.html"
 CSS = "styl2.css"
@@ -17,8 +18,8 @@ CSS = "styl2.css"
 
 kryterium(
     "R.1.1",
-    "Obraz przeskalowany z zachowaniem proporcji: wysokość 300px, szerokość 533px (±5px)",
-    obraz("napisy.png", szerokosc=533, wysokosc=300, tolerancja=5),
+    "Obraz przeskalowany z zachowaniem proporcji: wysokość dokładnie 300px, szerokość 533px (±5px)",
+    obraz("napisy.png", szerokosc=533, wysokosc=300, tolerancja_szer=5),
 )
 
 kryterium(
@@ -100,7 +101,7 @@ kryterium(
         _lista_zagniezdzona(),
         html_element(b_g1, "ul ol li", dokladnie=3),
         html_element(b_g1, "ul > li", dokladnie=3),
-        html_tekst(b_g1, "ul li", ["muzyka", "turystyka", "książki", "góry", "jeziora", "na rowerze"]),
+        html_wartosci(b_g1, "ul li", ["muzyka", "turystyka", "góry", "jeziora", "na rowerze", "książki"], dokladnie=False),
         html_kolejnosc(b_g1, ["ul > li", "ol", "ol li"]),
     ),
 )
@@ -154,15 +155,22 @@ def _naglowki_i_scalenie():
     return True, ""
 
 
+_WIERSZE = [
+    ("Pora dnia", "obowiązki"),
+    ("rano", "nauka"),
+    ("południe", "zajęcia dodatkowe"),
+    ("popołudnie", "moje hobby"),
+]
+
 kryterium(
     "R.2.6",
     "Panel górny drugi: tabela 2 kolumny x 5 wierszy z tekstem z obrazu 4",
     wszystkie(
         _tabela(),
-        html_tekst(
-            b_g2,
-            "table",
-            ["Pora dnia", "obowiązki", "rano", "nauka", "południe", "zajęcia dodatkowe", "popołudnie", "moje hobby", "wieczór"],
+        # scalenie komórki "moje hobby" jest oceniane w R.2.7
+        ktorykolwiek(
+            html_wiersze_tabeli(b_g2, _WIERSZE + [("wieczór",)], tylko_te=True),
+            html_wiersze_tabeli(b_g2, _WIERSZE + [("wieczór", None)], tylko_te=True),
         ),
     ),
 )
@@ -204,15 +212,21 @@ kryterium(
 
 
 def _stopka_pesel():
-    if b_stopka.tag is None:
-        return False, "nie znaleziono stopki"
-    txt = b_stopka.tag.get_text(" ", strip=True)
-    if "formatowaniem tekstu zajmowal" not in normalizuj_tekst(txt):
-        return False, f"w stopce brak napisu 'Formatowaniem tekstu zajmował się:' (jest: {txt!r})"
-    pochylone = b_stopka.tag.find(["i", "em"]) or css_dla(CSS, b_stopka, "font-style", "italic")[0]
-    if not pochylone:
-        return False, "numer PESEL w stopce nie jest pochylony (<i> / <em> / font-style: italic)"
-    return True, ""
+    """Czy tekst zaraz po "Formatowaniem tekstu zajmował się:" (numer zdającego, a nie dowolne słowo) jest pochylony?"""
+    etykieta = "Formatowaniem tekstu zajmował się:"
+    ok, powod = html_podpis(b_stopka, "p", etykieta)
+    if not ok:
+        return False, powod
+    etykieta, przed = re.sub(r"\W", "", normalizuj_tekst(etykieta)), ""
+    for tekst in b_stopka.tag.find_all(string=True):
+        nowy = przed + re.sub(r"\W", "", normalizuj_tekst(tekst))
+        if etykieta in nowy and not nowy.endswith(etykieta):
+            for el in tekst.parents:
+                if el.name in ("i", "em") or css_dla(CSS, ElementRef(b_stopka.strona, el), "font-style", "italic")[0]:
+                    return True, ""
+            return False, "numer zdającego w stopce nie jest pochylony"
+        przed = nowy
+    return False, "w stopce brak numeru zdającego"
 
 
 kryterium("R.2.10", "Stopka: 'Formatowaniem tekstu zajmował się:' + numer PESEL pochyloną czcionką", _stopka_pesel())
@@ -226,7 +240,7 @@ recznie("R.3.1", "Układ bloków po uruchomieniu w przeglądarce w pełni zgodny
 kryterium(
     "R.3.2",
     "W stopce odnośnik do strony formatowanie.pl",
-    html_tekst(b_stopka, "a[href*='formatowanie.pl']", "Odwiedź także"),
+    html_link_zewnetrzny(b_stopka, "formatowanie.pl", "Odwiedź także"),
 )
 
 kryterium(
@@ -240,7 +254,7 @@ kryterium("R.3.4", "Pole do wprowadzania danych jest typu number", html_element(
 kryterium(
     "R.3.5",
     "Kliknięcie przynajmniej jednego przycisku wywołuje funkcję ze skryptu",
-    wszystkie(js_funkcja(S), html_zdarzenie(S, "button, input[type='button']", "onclick")),
+    wszystkie(js_funkcja(S), html_zdarzenie(S, "button, input[type='button']", "onclick", istnieje_funkcja=True)),
 )
 
 kryterium(
@@ -345,7 +359,8 @@ kryterium(
     css_dla(CSS, b_g1, "list-style-type", "square", selektor_html="ul"),
 )
 
-_btn = lambda i: blok(S, selektor="button, input[type='button'], input[type='submit']", indeks=i)
+SEL_PRZYCISK = "button, input[type='button'], input[type='submit']"
+_btn = lambda i: blok(S, selektor=SEL_PRZYCISK, indeks=i)
 _CZERW = ("red", "darkred", "crimson", "firebrick", "indianred", "tomato", "orangered", "#ff0000", "#f00")
 _ZIEL = ("green", "darkgreen", "lime", "limegreen", "forestgreen", "seagreen", "lightgreen", "mediumseagreen", "springgreen", "lawngreen", "chartreuse", "yellowgreen", "olive")
 _NIEB = ("blue", "darkblue", "mediumblue", "navy", "royalblue", "dodgerblue", "deepskyblue", "steelblue", "cornflowerblue", "skyblue", "lightskyblue", "midnightblue", "lightblue")
@@ -361,57 +376,89 @@ kryterium(
 )
 
 # ---------------------------------------------------------------------------
-# R.5 Skrypt
+# R.5 Skrypt (uruchamiany w przeglądarce)
 # ---------------------------------------------------------------------------
+
+AKAPIT = "To jest przykład paragrafu"
+
+
+def _formatuj(przycisk, *ustawienia):
+    """Strona po ustawieniu kolejno (rozmiar, pozycja listy) i wciśnięciu za każdym razem przycisku o podanym numerze."""
+    kroki = []
+    for rozmiar, styl in ustawienia:
+        kroki += [("wpisz", "input[type='number']", rozmiar), ("wybierz", "select", styl), ("klik", (SEL_PRZYCISK, przycisk))]
+    return uruchom_js(S, kroki)
+
+
+def _akapit(strona, wlasciwosc, wartosc):
+    """Czy ostatni paragraf panelu głównego ma podany styl po działaniu skryptu?"""
+    if strona.blad:
+        return False, strona.blad
+    if strona.wyslano:
+        return False, "przycisk wysyła formularz, więc strona się przeładowuje i formatowanie znika"
+    return js_styl(blok(strona, selektor="p", zawiera_tekst=AKAPIT), None, wlasciwosc, wartosc)
+
+
+def _ktorys_przycisk(warunek):
+    """Czy warunek(numer przycisku) jest spełniony dla przynajmniej jednego z trzech przycisków?"""
+    for nr in range(3):
+        ok, powod = warunek(nr)
+        if ok:
+            return True, ""
+    return False, powod
+
+
+s_start = uruchom_js(S)
+s_kursywa = [_formatuj(nr, (150, "kursywa")) for nr in range(3)]
+
+
+def _prosty(nr, _pamiec={}):
+    """Strona po wybraniu kursywy, a potem tekstu prostego i innego rozmiaru."""
+    if nr not in _pamiec:
+        _pamiec[nr] = _formatuj(nr, (150, "kursywa"), (200, "prosty"))
+    return _pamiec[nr]
+
+
+def _zmienia_akapit(nr):
+    """Czy przycisk zmienia wygląd ostatniego paragrafu, a pozostałych nie?"""
+    for s in (s_start, s_kursywa[nr]):
+        if s.blad:
+            return False, s.blad
+    style = [{normalizuj_tekst(p.get_text(" ", strip=True)): p.get("data-js-styl") for p in s.soup.select("p")} for s in (s_start, s_kursywa[nr])]
+    zmienione = [p for p in style[0] if style[0][p] != style[1].get(p)]
+    if not zmienione:
+        return False, "przycisk nie zmienia wyglądu żadnego paragrafu"
+    if any(normalizuj_tekst(AKAPIT) not in p for p in zmienione):
+        return False, "przycisk zmienia wygląd innego paragrafu"
+    return True, ""
+
 
 kryterium("R.5.1", "Skrypt napisano w języku JavaScript", wszystkie(html_skrypt(S), js_istnieje(S)))
 
 kryterium(
     "R.5.2",
     "Skrypt odwołuje się do ostatniego paragrafu z panelu głównego",
-    ktorykolwiek(
-        js_zawiera(S, r"(getElementById|querySelector|getElementsByTagName|getElementsByClassName)\s*\(", regex=True),
-    ),
+    _ktorys_przycisk(_zmienia_akapit),
 )
-
-
-
-def _html_lub_js(wzorzec):
-    """Wartość może być zapisana w skrypcie albo w HTML (argument onclick, value opcji)."""
-    return ktorykolwiek(
-        js_zawiera(S, wzorzec, regex=True, bez_wielkosci=True),
-        plik_zawiera(S, wzorzec, regex=True),
-    )
-
 
 kryterium(
     "R.5.3",
     "Przyciski zmieniają kolor czcionki paragrafu na czerwony / zielony / niebieski",
-    wszystkie(
-        js_zawiera(S, r"\.style\.color\b|\.style\[\s*['\"]color['\"]\s*\]|setAttribute\s*\(\s*['\"]style['\"]|style\.cssText", regex=True),
-        _html_lub_js(r"\bred\b"),
-        _html_lub_js(r"\bgreen\b"),
-        _html_lub_js(r"\bblue\b"),
-    ),
+    wszystkie(*[_akapit(s_kursywa[nr], "color", kolor) for nr, kolor in enumerate((_CZERW, _ZIEL, _NIEB))]),
 )
 
+# domyślna czcionka ma 16px, więc 150% to 24px, a 200% to 32px
 kryterium(
     "R.5.4",
     "Przycisk zmienia rozmiar czcionki paragrafu na wartość z pola, w procentach",
-    wszystkie(
-        js_zawiera(S, r"\.value\b", regex=True),
-        js_zawiera(S, r"fontSize|font-size", regex=True),
-        js_zawiera(S, r"%", regex=False),
-    ),
+    _ktorys_przycisk(lambda nr: wszystkie(_akapit(s_kursywa[nr], "font-size", "24px"), _akapit(_prosty(nr), "font-size", "32px"))),
 )
 
 kryterium(
     "R.5.5",
     "Przycisk zmienia styl czcionki paragrafu (pochylony 'kursywa' / wyprostowany 'prosty') wg listy wyboru",
-    wszystkie(
-        js_zawiera(S, r"fontStyle|font-style", regex=True),
-        _html_lub_js(r"italic"),
-        _html_lub_js(r"normal"),
+    _ktorys_przycisk(
+        lambda nr: wszystkie(_akapit(s_kursywa[nr], "font-style", "italic"), _akapit(_prosty(nr), "font-style", "normal"))
     ),
 )
 
