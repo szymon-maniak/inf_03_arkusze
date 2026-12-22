@@ -1,10 +1,11 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2023-01-02", baza="wynajem", uzytkownicy=["najemca"])
+start("inf03-2023-01-02", baza="wynajem", uzytkownicy=["najemca"], bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy wynajem udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -12,45 +13,68 @@ kryterium("R.1.2", "Zapisany plik kwerendy.txt z co najmniej jednym zapytaniem S
 kryterium(
     "R.1.3",
     "Zapytanie 1: wszystkie wiersze z tabeli pokoje (3 rekordy: id, nazwa, cena)",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=3,
-        nazwy_kolumn=["id", "nazwa", "cena"],
-        wszystkie_wiersze=[
-            (1, "jednoosobowy", 100),
-            (2, "dwuosobowy", 170),
-            (3, "trzyosobowy", 210),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=3,
+            kolumn=3,
+            nazwy_kolumn=["id", "nazwa", "cena"],
+            wszystkie_wiersze=[
+                (1, "jednoosobowy", 100),
+                (2, "dwuosobowy", 170),
+                (3, "trzyosobowy", 210),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(1, "SELECT * FROM pokoje", przed="INSERT INTO pokoje VALUES (4, 'czteroosobowy', 250), (5, NULL, NULL)"),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: id_pok i sezon dla rezerwacji o liczbie dni > 7 (3 rekordy)",
-    zapytanie(
-        2,
-        wierszy=3,
-        kolumn=2,
-        nazwy_kolumn=["id_pok", "sezon"],
-        wszystkie_wiersze=[
-            (1, "lato"),
-            (3, "zima"),
-            (1, "zima"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=3,
+            kolumn=2,
+            nazwy_kolumn=["id_pok", "sezon"],
+            wszystkie_wiersze=[
+                (1, "lato"),
+                (3, "zima"),
+                (1, "zima"),
+            ],
+            kolejnosc=False,
+        ),
+        # w danych z arkusza nie ma rezerwacji na 7 dni (dokładnie tydzień, czyli nie do wyświetlenia)
+        zapytanie_jak_wzor(
+            2,
+            "SELECT id_pok, sezon FROM rezerwacje WHERE liczba_dn > 7",
+            przed="UPDATE rezerwacje SET liczba_dn = 7 WHERE id_rez = 2; UPDATE rezerwacje SET liczba_dn = 14 WHERE id_rez = 10",
+        ),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: suma dni rezerwacji zimą (wartość 25 lub 27)",
-    ktorykolwiek(zapytanie(3, wartosc=25), zapytanie(3, wartosc=27)),
+    wszystkie(
+        ktorykolwiek(zapytanie(3, wartosc=25), zapytanie(3, wartosc=27)),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT SUM(liczba_dn) FROM rezerwacje WHERE sezon = 'zima'",
+            przed="UPDATE rezerwacje SET sezon = 'zima', liczba_dn = 12 WHERE id_rez = 1; UPDATE rezerwacje SET sezon = 'wiosna' WHERE id_rez = 3",
+        ),
+    ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: aktualizacja liczba_dn na 4 tam, gdzie liczba_dn < 4",
     wszystkie(
         zapytanie(4),
+        zapytanie_jak_wzor(
+            4,
+            "UPDATE rezerwacje SET liczba_dn = 4 WHERE liczba_dn < 4",
+            przed="UPDATE rezerwacje SET liczba_dn = 1 WHERE id_rez IN (3, 4)",
+        ),
         sql_sprawdz("SELECT COUNT(*) FROM rezerwacje WHERE liczba_dn < 4", wartosc=0),
         sql_sprawdz("SELECT COUNT(*) FROM rezerwacje WHERE liczba_dn = 4", wartosc=4),
     ),
@@ -59,8 +83,13 @@ kryterium(
     "R.1.7",
     "Zapytanie 5: utworzenie użytkownika najemca z hasłem n@JEM1@!",
     wszystkie(
-        zapytanie(5, sql_zawiera=r"n@JEM1@!"),
+        zapytanie(5, sql_zawiera=[r"CREATE\s+USER", r"n@JEM1@!"]),
         sql_uzytkownik("najemca"),
+        ktorykolwiek(
+            sql_haslo("najemca", "n@JEM1@!"),
+            # logowanie z localhost może przejąć użytkownik anonimowy (''@localhost), wtedy porównujemy zapisany skrót hasła
+            sql_sprawdz("SELECT COUNT(*) FROM mysql.user WHERE User = 'najemca' AND authentication_string = PASSWORD('n@JEM1@!')", wartosc=1),
+        ),
     ),
 )
 
@@ -72,6 +101,19 @@ b_lewy = blok("index.html", zawiera_tekst="GŁÓWNA")
 b_srodkowy = blok("index.html", zawiera_tekst="CENNIK")
 b_prawy = blok("index.html", zawiera_tekst="KALKULATOR")
 b_srodkowy_c = blok(s_cen, zawiera_tekst="CENNIK")
+
+# Ta sama strona po zmianie danych: tabela ma pochodzić z bazy, a nie z kodu HTML
+wykonaj_sql("UPDATE pokoje SET cena = 185 WHERE id = 2; INSERT INTO pokoje VALUES (4, 'czteroosobowy', 250)")
+b_srodkowy_c2 = blok(pobierz_php("cennik.php"), zawiera_tekst="CENNIK")
+wykonaj_sql("DELETE FROM pokoje WHERE id = 4; UPDATE pokoje SET cena = 170 WHERE id = 2")
+POKOJE = [("1", "jednoosobowy", "100"), ("2", "dwuosobowy", "170"), ("3", "trzyosobowy", "210")]
+POKOJE2 = [("1", "jednoosobowy", "100"), ("2", "dwuosobowy", "185"), ("3", "trzyosobowy", "210"), ("4", "czteroosobowy", "250")]
+
+
+def _grafika(b, nr):
+    """Czy w bloku jest istniejąca grafika o podanym numerze z tekstem alternatywnym?"""
+    pliki = [f"{nr}.{rozszerzenie}" for rozszerzenie in ("jpg", "jpeg", "bmp")]
+    return ktorykolwiek(*(wszystkie(html_znacznik(b, "img", {"src": plik, "alt": "pokoje"}), plik_istnieje(plik)) for plik in pliki))
 
 # R.2 Zawartość witryny internetowej
 kryterium(
@@ -102,6 +144,7 @@ kryterium(
         html_element(b_srodkowy, "a"),
         html_element(b_prawy, "a"),
         html_element(b_stopka, "p"),
+        (len({id(b.tag) for b in (b_baner, b_lewy, b_srodkowy, b_prawy, b_stopka)}) == 5, "treść nie jest podzielona na pięć osobnych bloków"),
     ),
 )
 kryterium(
@@ -109,7 +152,7 @@ kryterium(
     "W banerze h1 ('Pensjonat pod dobrym humorem') oraz paragraf w stopce",
     wszystkie(
         html_tekst(b_baner, "h1", "Pensjonat pod dobrym humorem"),
-        html_element(b_stopka, "p", min_ile=1),
+        html_tekst(b_stopka, "p", re.compile(r"\w")),
     ),
 )
 kryterium(
@@ -120,14 +163,7 @@ kryterium(
 kryterium(
     "R.2.7",
     "Na index.html w blokach lewym, środkowym i prawym grafiki 1, 2, 3 (JPG/BMP) z alt='pokoje'",
-    wszystkie(
-        ktorykolwiek(html_atrybut(b_lewy, "img", "src", "1.jpg"), html_atrybut(b_lewy, "img", "src", "1.bmp")),
-        html_atrybut(b_lewy, "img", "alt", "pokoje", tolerancyjnie=True),
-        ktorykolwiek(html_atrybut(b_srodkowy, "img", "src", "2.jpg"), html_atrybut(b_srodkowy, "img", "src", "2.bmp")),
-        html_atrybut(b_srodkowy, "img", "alt", "pokoje", tolerancyjnie=True),
-        ktorykolwiek(html_atrybut(b_prawy, "img", "src", "3.jpg"), html_atrybut(b_prawy, "img", "src", "3.bmp")),
-        html_atrybut(b_prawy, "img", "alt", "pokoje", tolerancyjnie=True),
-    ),
+    wszystkie(_grafika(b_lewy, 1), _grafika(b_srodkowy, 2), _grafika(b_prawy, 3)),
 )
 
 # R.3 Działanie witryny internetowej
@@ -135,17 +171,23 @@ recznie("R.3.1", "Układ bloków w przeglądarce zgodny z obrazem 2 w arkuszu")
 kryterium(
     "R.3.2",
     "Odnośnik 'GŁÓWNA' otwiera index.html",
-    ktorykolwiek(
-        html_link("index.html", href="index.html", tekst="GŁÓWNA"),
-        html_link(s_cen, href="index.html", tekst="GŁÓWNA"),
+    wszystkie(
+        plik_istnieje("index.html"),
+        ktorykolwiek(
+            html_link("index.html", href="index.html", tekst="GŁÓWNA"),
+            html_link(s_cen, href="index.html", tekst="GŁÓWNA"),
+        ),
     ),
 )
 kryterium(
     "R.3.3",
     "Odnośnik 'CENNIK' otwiera cennik.php",
-    ktorykolwiek(
-        html_link("index.html", href="cennik.php", tekst="CENNIK"),
-        html_link(s_cen, href="cennik.php", tekst="CENNIK"),
+    wszystkie(
+        plik_istnieje("cennik.php"),
+        ktorykolwiek(
+            html_link("index.html", href="cennik.php", tekst="CENNIK"),
+            html_link(s_cen, href="cennik.php", tekst="CENNIK"),
+        ),
     ),
 )
 kryterium(
@@ -225,9 +267,9 @@ kryterium(
         css_dla("styl2.css", b_baner, "padding", "10px"),
         css_dla("styl2.css", b_stopka, "padding", "10px"),
         css("styl2.css", "a", "padding", "10px"),
-        css_dla("styl2.css", b_lewy, "padding-top", "40px"),
-        css_dla("styl2.css", b_srodkowy, "padding-top", "40px"),
-        css_dla("styl2.css", b_prawy, "padding-top", "40px"),
+        css_jedynie("styl2.css", b_lewy, "padding", {"top": "40px"}),
+        css_jedynie("styl2.css", b_srodkowy, "padding", {"top": "40px"}),
+        css_jedynie("styl2.css", b_prawy, "padding", {"top": "40px"}),
         css_dla("styl2.css", b_lewy, "margin", "15px"),
         css_dla("styl2.css", b_srodkowy, "margin", "15px"),
         css_dla("styl2.css", b_prawy, "margin", "15px"),
@@ -281,11 +323,25 @@ kryterium(
     "Skrypt PHP bez błędów wykonania, połączenie z bazą wynajem",
     wszystkie(php_ok(s_cen), php_polaczenie("cennik.php", "wynajem")),
 )
-kryterium("R.5.2", "Zamknięcie połączenia z bazą", php_zamkniecie("cennik.php"))
+kryterium(
+    "R.5.2",
+    "Ostatnią operacją na bazie jest zamknięcie połączenia",
+    wszystkie(
+        php_zamkniecie("cennik.php"),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php("cennik.php", r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
 kryterium(
     "R.5.3",
-    "Skrypt wysyła do bazy zapytanie 1 (SELECT ... FROM pokoje)",
-    kod_php("cennik.php", r"SELECT.+FROM\s+`?pokoje`?"),
+    "Skrypt wysyła do bazy zapytanie 1 (wszystkie wiersze i pola z tabeli pokoje)",
+    wszystkie(
+        kod_php(
+            "cennik.php",
+            r"SELECT\s+(\*|`?id`?\s*,\s*`?nazwa`?\s*,\s*`?cena`?)\s+FROM\s+(`?wynajem`?\s*\.\s*)?`?pokoje\b(?!`?\s+(WHERE\b(?!\s*1\b)|LIMIT))",
+        ),
+        kod_php("cennik.php", r"(mysqli_query|->\s*(query|prepare))\s*\("),
+    ),
 )
 kryterium(
     "R.5.4",
@@ -293,7 +349,9 @@ kryterium(
     wszystkie(
         kod_php("cennik.php", r"\b(while|for|foreach)\s*\("),
         html_tabela(b_srodkowy_c, wierszy=3, kolumn=3, wymagaj_td=True),
-        html_tekst(b_srodkowy_c, "table td", ["jednoosobowy", "100", "dwuosobowy", "170", "trzyosobowy", "210"]),
+        html_wiersze_tabeli(b_srodkowy_c, POKOJE, kolejnosc=False, tylko_te=True),
+        # po zmianie ceny i dodaniu czwartego pokoju do bazy
+        html_wiersze_tabeli(b_srodkowy_c2, POKOJE2, kolejnosc=False, tylko_te=True),
     ),
 )
 
