@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2021-01-01", baza="egzamin", import_sql="egzamin.sql")
+start("ee09-2021-01-01", baza="egzamin", import_sql="egzamin.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,14 +21,22 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: zespol1, zespol2, wynik, data_rozgrywki z tabeli rozgrywka dla zespol1 = 'EVG' (5 rekordów)",
-    zapytanie(
-        1,
-        wierszy=5,
-        kolumn=4,
-        nazwy_kolumn=["zespol1", "zespol2", "wynik", "data_rozgrywki"],
-        warunek_wierszy=lambda w: (
-            all(str(r[0]) == "EVG" for r in w) and {str(r[2]) for r in w} == {"3:1", "2:3", "3:0", "2:0", "1:1"},
-            "wiersze nie pasują do rozgrywek zespołu EVG",
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=5,
+            kolumn=4,
+            nazwy_kolumn=["zespol1", "zespol2", "wynik", "data_rozgrywki"],
+            warunek_wierszy=lambda w: (
+                all(str(r[0]) == "EVG" for r in w) and {str(r[2]) for r in w} == {"3:1", "2:3", "3:0", "2:0", "1:1"},
+                "wiersze nie pasują do rozgrywek zespołu EVG",
+            ),
+        ),
+        # inne mecze EVG oraz zespół o podobnej nazwie
+        zapytanie_jak_wzor(
+            1,
+            "SELECT zespol1, zespol2, wynik, data_rozgrywki FROM rozgrywka WHERE zespol1 = 'EVG'",
+            przed="UPDATE rozgrywka SET zespol1 = 'EVG' WHERE id = 4; UPDATE rozgrywka SET zespol1 = 'EVA' WHERE id = 2; UPDATE rozgrywka SET zespol2 = 'EVG' WHERE id = 3",
         ),
     ),
 )
@@ -36,28 +44,44 @@ kryterium(
 kryterium(
     "R.1.4",
     "Zapytanie 2: imie i nazwisko z tabeli zawodnik dla pozycja_id = 3 (Grzegorz Krychowiak, Kamil Grosicki)",
-    zapytanie(
-        2,
-        wierszy=2,
-        kolumn=2,
-        nazwy_kolumn=["imie", "nazwisko"],
-        zawiera_wiersz=[("Grzegorz", "Krychowiak"), ("Kamil", "Grosicki")],
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=2,
+            nazwy_kolumn=["imie", "nazwisko"],
+            zawiera_wiersz=[("Grzegorz", "Krychowiak"), ("Kamil", "Grosicki")],
+        ),
+        # inni zawodnicy na pozycji nr 3
+        zapytanie_jak_wzor(
+            2,
+            "SELECT imie, nazwisko FROM zawodnik WHERE pozycja_id = 3",
+            przed="UPDATE zawodnik SET pozycja_id = 3 WHERE id = 1; UPDATE zawodnik SET pozycja_id = 4 WHERE id = 5",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: id zawodnika, nazwisko i nazwa pozycji dla id 1, 2, 3 (3 rekordy)",
-    zapytanie(
-        3,
-        wierszy=3,
-        kolumn=3,
-        nazwy_kolumn={0: "id", 1: "nazwisko", 2: "nazwa"},
-        zawiera_wiersz=[
-            (1, "Szczesny", "bramkarz"),
-            (2, "Pietrzak", "obronca"),
-            (3, "Bednarek", "obronca"),
-        ],
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=3,
+            kolumn=3,
+            nazwy_kolumn={0: "id", 1: "nazwisko", 2: "nazwa"},
+            zawiera_wiersz=[
+                (1, "Szczesny", "bramkarz"),
+                (2, "Pietrzak", "obronca"),
+                (3, "Bednarek", "obronca"),
+            ],
+        ),
+        # zawodnicy na innych pozycjach
+        zapytanie_jak_wzor(
+            3,
+            "SELECT zawodnik.id, nazwisko, pozycja.nazwa FROM zawodnik JOIN pozycja ON zawodnik.pozycja_id = pozycja.id WHERE zawodnik.id < 4",
+            przed="UPDATE zawodnik SET pozycja_id = 4 WHERE id = 1; UPDATE zawodnik SET pozycja_id = 3 WHERE id = 2",
+        ),
     ),
 )
 
@@ -67,6 +91,8 @@ kryterium(
     wszystkie(
         zapytanie(4, sql_zawiera=[r"DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?`?liga`?"]),
         sql_sprawdz("SHOW TABLES LIKE 'liga'", wierszy=0),
+        # pozostałe tabele i dane bez zmian
+        zapytanie_jak_wzor(4, "DROP TABLE liga"),
     ),
 )
 
@@ -274,10 +300,7 @@ kryterium(
     "R.4.8",
     "Pojedynczy blok rozgrywki: border 1px solid (black) oraz border-radius 10px",
     wszystkie(
-        ktorykolwiek(
-            css_dla("styl.css", b_mecz, "border", "1px solid black"),
-            css_dla("styl.css", b_mecz, "border", "1px solid"),
-        ),
+        css_dla("styl.css", b_mecz, "border", ["1px solid black", "1px solid"], scisle=True),
         css_dla("styl.css", b_mecz, "border-radius", "10px"),
     ),
 )
@@ -337,8 +360,8 @@ kryterium(
     "R.5.5",
     "Skrypt 1 wysyła zapytanie 1 lub Skrypt 2 wysyła zmodyfikowane zapytanie 2 (pozycja_id = pole edycyjne)",
     ktorykolwiek(
-        kod_php("futbol.php", r"SELECT.+FROM\s+`?rozgrywka`?.+zespol1\s*=\s*['\"]?\s*\\?['\"]?EVG"),
-        kod_php("futbol.php", r"SELECT.+imie.+nazwisko.+FROM\s+`?zawodnik`?.+pozycja_id\s*=\s*(?:['\"]?\s*\.?\s*\{?\$|\?|:\w+)"),
+        kod_php("futbol.php", r"SELECT.+FROM\s+`?rozgrywka`?.+zespol1\s*(?:=|LIKE)\s*['\"]?\s*\\?['\"]?EVG"),
+        kod_php("futbol.php", r"SELECT.+imie.+nazwisko.+FROM\s+`?zawodnik`?.+pozycja_id\s*=\s*(?:['\"\s.{]*\$|\?|:\w+)"),
     ),
 )
 
@@ -360,6 +383,26 @@ kryterium(
     ),
 )
 
+MECZE = [
+    ("EVG - FCB", "3:1", "2019-05-14"),
+    ("EVG - FCB", "2:3", "2019-05-20"),
+    ("EVG - JUV", "3:0", "2019-05-13"),
+    ("EVG - RM", "2:0", "2019-05-16"),
+    ("EVG - FCB", "1:1", "2019-05-22"),
+]
+
+
+def _tresc(blok_meczu, znacznik):
+    el = blok_meczu.select_one(znacznik)
+    return normalizuj_tekst(el.get_text(" ", strip=True)) if el else ""
+
+
+def _zly_mecz():
+    """Opis pierwszego bloku, którego h3, h4 i p nie są danymi jednej rozgrywki zespołu EVG (None = brak takich)."""
+    wzory = {(normalizuj_tekst(z), w, f"w dniu: {d}") for z, w, d in MECZE}
+    return next((t for t in (tuple(_tresc(b, zn) for zn in ("h3", "h4", "p")) for b in _bm) if t not in wzory), None)
+
+
 kryterium(
     "R.5.7",
     "Skrypt 1: h3 '<zespół 1> - <zespół 2>', h4 '<wynik>', paragraf 'w dniu: <data rozgrywki>'",
@@ -371,6 +414,8 @@ kryterium(
             "p",
             ["w dniu: 2019-05-14", "w dniu: 2019-05-20", "w dniu: 2019-05-13", "w dniu: 2019-05-16", "w dniu: 2019-05-22"],
         ),
+        html_kolejnosc(b_mecz, ["h3", "h4", "p"]),
+        (_zly_mecz() is None, f"blok nie zawiera danych jednej rozgrywki w h3, h4 i p: {_zly_mecz()}"),
     ),
 )
 
