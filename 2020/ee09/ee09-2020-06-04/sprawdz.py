@@ -1,10 +1,12 @@
+import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2020-06-04", baza="egzamin1", import_sql="egzamin.sql", uzytkownicy=["kosmetyczka"])
+start("ee09-2020-06-04", baza="egzamin1", import_sql="egzamin.sql", uzytkownicy=["kosmetyczka"], bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,27 +23,43 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa i cena z tabeli uslugi dla cena < 30 (3 rekordy: Masaz twarzy 20, Regulacja brwi 5, Henna 10)",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=2,
-        nazwy_kolumn=["nazwa", "cena"],
-        wszystkie_wiersze=[
-            ("Masaz twarzy", 20),
-            ("Regulacja brwi", 5),
-            ("Henna", 10),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=3,
+            kolumn=2,
+            nazwy_kolumn=["nazwa", "cena"],
+            wszystkie_wiersze=[
+                ("Masaz twarzy", 20),
+                ("Regulacja brwi", 5),
+                ("Henna", 10),
+            ],
+            kolejnosc=False,
+        ),
+        # ceny 29 i 30 dla innych usług niż w danych z arkusza
+        zapytanie_jak_wzor(
+            1,
+            "SELECT nazwa, cena FROM uslugi WHERE cena < 30",
+            przed="UPDATE uslugi SET cena = 30 WHERE id = 4; UPDATE uslugi SET cena = 29 WHERE id = 6",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: suma ceny dla usług kosmetycznych (rodzaj = 1) równa 180",
-    zapytanie(
-        2,
-        wartosc=180,
-        sql_zawiera=[r"SUM\s*\(\s*`?cena`?\s*\)", r"rodzaj"],
+    wszystkie(
+        zapytanie(
+            2,
+            wartosc=180,
+            sql_zawiera=[r"SUM\s*\(\s*`?cena`?\s*\)", r"rodzaj"],
+        ),
+        # w danych z arkusza usługi z rodzaj = 1 to dokładnie te z kadra_id = 2
+        zapytanie_jak_wzor(
+            2,
+            "SELECT SUM(cena) FROM uslugi WHERE rodzaj = 1",
+            przed="UPDATE uslugi SET rodzaj = 1 WHERE id = 5; UPDATE uslugi SET rodzaj = 2 WHERE id = 8",
+        ),
     ),
 )
 
@@ -59,6 +77,7 @@ kryterium(
             ],
         ),
         sql_uzytkownik("kosmetyczka", host="localhost"),
+        sql_haslo("kosmetyczka", "Kosmet34", host="localhost"),
     ),
 )
 
@@ -93,6 +112,9 @@ b_st_t = blok(s_t, zawiera_tekst="Autor")
 b_kontener_t = rodzic(b_l1_t, "kontener całej strony")
 
 
+SEL_PRZYCISK = "button, input[type='button'], input[type='submit']"
+
+
 def _rozne_bloki(*bloki):
     tagi = [b.tag for b in bloki]
     if any(t is None for t in tagi):
@@ -123,7 +145,7 @@ def _lista_zagniezdzona(b_lewy1):
 def _przycisk_sprawdz_cene():
     if b_p2_t.tag is None:
         return False, "brak drugiego bloku prawego na twarz.html"
-    for el in b_p2_t.tag.select("button, input[type='button'], input[type='submit']"):
+    for el in b_p2_t.tag.select(SEL_PRZYCISK):
         tekst = el.get("value", "") if el.name == "input" else el.get_text(" ", strip=True)
         if normalizuj_tekst(tekst) == normalizuj_tekst("Sprawdź cenę"):
             return True, ""
@@ -249,7 +271,7 @@ kryterium(
 kryterium(
     "R.3.4",
     "Po wciśnięciu przycisku wywoływana jest funkcja zapisana skryptem",
-    html_zdarzenie(b_p2_t, "button, input[type='button'], input[type='submit']", "onclick"),
+    html_zdarzenie(b_p2_t, SEL_PRZYCISK, "onclick", istnieje_funkcja=True),
 )
 
 kryterium(
@@ -354,11 +376,11 @@ kryterium(
     wszystkie(
         ktorykolwiek(
             css("styl.css", "img", "padding", "5px"),
-            css_dla("styl.css", s_i, "padding", "5px", selektor_html="img"),
+            css_dla("styl.css", s_i, "padding", "5px", selektor_html="img", wszystkie=True),
         ),
         ktorykolwiek(
             css("styl.css", "img", "margin", "10px"),
-            css_dla("styl.css", s_i, "margin", "10px", selektor_html="img"),
+            css_dla("styl.css", s_i, "margin", "10px", selektor_html="img", wszystkie=True),
         ),
     ),
 )
@@ -369,17 +391,17 @@ kryterium(
     wszystkie(
         ktorykolwiek(
             css("styl.css", "img:hover", "padding", "4px"),
-            css_dla("styl.css", s_i, "padding", "4px", selektor_html="img", pseudoklasa="hover"),
+            css_dla("styl.css", s_i, "padding", "4px", selektor_html="img", pseudoklasa="hover", wszystkie=True),
         ),
         ktorykolwiek(
             css("styl.css", "img:hover", "border", "1px solid Indigo"),
-            css_dla("styl.css", s_i, "border", "1px solid Indigo", selektor_html="img", pseudoklasa="hover"),
+            css_dla("styl.css", s_i, "border", "1px solid Indigo", selektor_html="img", pseudoklasa="hover", wszystkie=True),
         ),
     ),
 )
 
 # ---------------------------------------------------------------------------
-# R.5 Skrypt
+# R.5 Skrypt (uruchamiany w przeglądarce)
 # ---------------------------------------------------------------------------
 
 kryterium(
@@ -388,43 +410,70 @@ kryterium(
     js_istnieje(s_t),
 )
 
+# Kolejne pola checkbox: Piling, Maska, Masaż twarzy, Regulacja brwi
+CENY = [45, 30, 20, 5]
+
+
+def _zaznacz(*pola):
+    """Strona twarz.html po zaznaczeniu pól checkbox o podanych numerach i wciśnięciu przycisku."""
+    kroki = [("zaznacz" if nr in pola else "odznacz", ("input[type='checkbox']", nr)) for nr in range(4)]
+    return uruchom_js(s_t, [*kroki, ("klik", SEL_PRZYCISK)])
+
+
+def _wypisane(strona):
+    """Kwoty wypisane przez skrypt, czyli liczby, których nie było na stronie przed wciśnięciem przycisku."""
+    if strona.blad or strona.soup.body is None:
+        return set()
+    przed = blok(s_t, selektor="body").tag.get_text(" ")
+    po = " ".join([strona.soup.body.get_text(" "), *strona.alerty])
+    wzor = r"\d+(?:[.,]\d+)?"
+    return {float(x.replace(",", ".")) for x in Counter(re.findall(wzor, po)) - Counter(re.findall(wzor, przed))}
+
+
+s_zadne = _zaznacz()
+s_jedno = [_zaznacz(nr) for nr in range(4)]
+s_wszystkie = _zaznacz(0, 1, 2, 3)
+
+
+def _sprawdza_stan_pola():
+    """Czy zaznaczenie przynajmniej jednego pola zwiększa sumę (przy odwróconym warunku ją zmniejsza)?"""
+    if s_zadne.blad:
+        return False, s_zadne.blad
+    bez_pol = max(_wypisane(s_zadne), default=0)
+    return any(max(_wypisane(s), default=0) > bez_pol for s in s_jedno), "zaznaczenie pola checkbox nie zwiększa sumy"
+
+
+def _suma_zaznaczonych():
+    for s, suma in [*zip(s_jedno, CENY), (s_wszystkie, sum(CENY))]:
+        if s.blad:
+            return False, s.blad
+        if suma not in _wypisane(s):
+            return False, f"twarz.html: skrypt nie wypisał sumy {suma} (wypisane liczby: {sorted(_wypisane(s))})"
+    return True, ""
+
+
 kryterium(
     "R.5.2",
     "Skrypt pobiera stan pola checkbox i sprawdza go instrukcją warunkową lub wyboru",
     wszystkie(
-        js_zawiera(s_t, r"\.checked", regex=True),
+        js_zawiera(s_t, r"\.checked|:checked", regex=True),
         js_zawiera(s_t, r"\b(?:if|switch)\s*\(|\?", regex=True),
+        _sprawdza_stan_pola(),
     ),
 )
 
 kryterium(
     "R.5.3",
     "Skrypt liczy sumę zaznaczonych pól checkbox zgodnie z cenami (45, 30, 20, 5)",
-    wszystkie(
-        js_zawiera(s_t, r"\+|\+=", regex=True),
-        ktorykolwiek(
-            wszystkie(
-                js_zawiera(s_t, r"\b45\b", regex=True),
-                js_zawiera(s_t, r"\b30\b", regex=True),
-                js_zawiera(s_t, r"\b20\b", regex=True),
-                js_zawiera(s_t, r"\b5\b", regex=True),
-            ),
-            wszystkie(
-                html_atrybut(b_p2_t, "input[type='checkbox']", "value", "45"),
-                html_atrybut(b_p2_t, "input[type='checkbox']", "value", "30"),
-                html_atrybut(b_p2_t, "input[type='checkbox']", "value", "20"),
-                html_atrybut(b_p2_t, "input[type='checkbox']", "value", "5"),
-            ),
-        ),
-    ),
+    _suma_zaznaczonych(),
 )
 
 kryterium(
     "R.5.4",
     "Skrypt wypisuje wynik pod przyciskiem wg wzoru 'Cena zabiegów: <suma>'",
     wszystkie(
-        js_zawiera(s_t, r"innerHTML|textContent|innerText", regex=True),
-        js_zawiera(s_t, r"Cena zabieg[oó]w:", regex=True, bez_wielkosci=True),
+        html_tekst_po(s_wszystkie, SEL_PRZYCISK, re.compile(r"Cena zabieg[oó]w: ?\d+", re.I)),
+        (not s_wszystkie.wyslano, "przycisk wysyła formularz, więc strona się przeładowuje i wynik znika"),
     ),
 )
 
