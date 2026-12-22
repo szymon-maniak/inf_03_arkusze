@@ -22,53 +22,125 @@ def _kolo_na_calym_obrazie(nazwa):
     return True, ""
 
 
-start("inf03-2025-01-08", baza="mieszalnia")
+start("inf03-2025-01-08", baza="mieszalnia", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy mieszalnia udokumentowany w pliku import.jpg (cały ekran z paskiem zadań)")
 kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQL", kwerendy_istnieja(1))
-kryterium("R.1.3", "Zapytanie 1: liczba klientów mieszalni (wartość 17)", zapytanie(1, wartosc=17))
+kryterium(
+    "R.1.3",
+    "Zapytanie 1: liczba klientów mieszalni (wartość 17)",
+    wszystkie(
+        zapytanie(1, wierszy=1, kolumn=1, wartosc=17),
+        zapytanie_jak_wzor(1, "SELECT COUNT(*) FROM klienci", przed="DELETE FROM klienci WHERE Id = 10"),
+    ),
+)
+
+_KOLUMNY = (
+    "SELECT nazwisko, imie, zamowienia.id, kod_koloru, pojemnosc, data_odbioru "
+    "FROM klienci JOIN zamowienia ON klienci.id = id_klienta"
+)
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwisko, imię, id zamówienia, kod koloru, pojemność, data odbioru rosnąco po dacie (23 wiersze)",
-    zapytanie(
-        2,
-        wierszy=23,
-        kolumn=6,
-        sql_zawiera=r"ORDER\s+BY\s+`?data_odbioru`?",
-        warunek_wierszy=lambda w: ([str(r[5]) for r in w] == sorted(str(r[5]) for r in w), "wiersze nie są posortowane rosnąco po dacie odbioru"),
+    wszystkie(
+        zapytanie(2, wierszy=23, kolumn=6),
+        zapytanie_jak_wzor(2, f"{_KOLUMNY} ORDER BY data_odbioru"),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: zamówienia z datą odbioru od 5 do 7 listopada 2021 (2 rekordy: id 7, 1)",
-    zapytanie(
-        3,
-        wierszy=2,
-        kolumn=6,
-        warunek_wierszy=lambda w: ([int(r[2]) for r in w] == [7, 1], f"id zamówień: {[r[2] for r in w]}, oczekiwano 7, 1"),
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=2,
+            kolumn=6,
+            warunek_wierszy=lambda w: ([int(r[2]) for r in w] == [7, 1], f"id zamówień: {[r[2] for r in w]}, oczekiwano 7, 1"),
+        ),
+        zapytanie_jak_wzor(
+            3,
+            f"{_KOLUMNY} WHERE data_odbioru BETWEEN '2021-11-05' AND '2021-11-07' ORDER BY data_odbioru",
+            przed="UPDATE zamowienia SET data_odbioru = '2021-11-04' WHERE id = 2; "
+            "UPDATE zamowienia SET data_odbioru = '2021-11-05' WHERE id = 3; "
+            "UPDATE zamowienia SET data_odbioru = '2021-11-08' WHERE id = 4; "
+            "UPDATE zamowienia SET data_odbioru = '2020-11-06' WHERE id = 5",
+        ),
     ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: imiona i nazwiska klientek (5 wierszy: Joanna, Katarzyna, Karolina, Wiktoria, Ilona)",
-    zapytanie(
-        4,
-        wierszy=5,
-        kolumn=2,
-        warunek_wierszy=lambda w: ({r[0] for r in w} == {"Joanna", "Katarzyna", "Karolina", "Wiktoria", "Ilona"}, f"imiona: {[r[0] for r in w]}"),
+    wszystkie(
+        zapytanie(
+            4,
+            wierszy=5,
+            kolumn=2,
+            warunek_wierszy=lambda w: ({r[0] for r in w} == {"Joanna", "Katarzyna", "Karolina", "Wiktoria", "Ilona"}, f"imiona: {[r[0] for r in w]}"),
+        ),
+        zapytanie_jak_wzor(
+            4, "SELECT imie, nazwisko FROM klienci WHERE plec = 'k'", przed="UPDATE klienci SET Imie = 'Beatrycze' WHERE Id = 6"
+        ),
     ),
 )
 
 # Strona index.php
 I = "index.php"
 s_get = pobierz_php(I)
-s_post = wyslij_formularz(I, wartosci={"data_od": "2021-11-05", "data_do": "2021-11-07"})
+s_post = wyslij_formularz(I, ["2021-11-05", "2021-11-07"])
+s_post2 = wyslij_formularz(I, ["2021-08-21", "2021-09-11"])
 b_header = blok(s_get, selektor="header")
 b_main = blok(s_get, selektor="main")
 b_footer = blok(s_get, selektor="footer")
 b_form = blok(s_get, selektor="form")
 b_form_blok = rodzic(b_form)
+b_kontener = rodzic(b_header)
+
+
+def _zamowienia(warunek="1"):
+    """Zamówienia z bazy rosnąco po dacie odbioru, z polami w kolejności kolumn tabeli na stronie."""
+    return sql_wiersze(
+        "SELECT zamowienia.id, nazwisko, imie, kod_koloru, pojemnosc, data_odbioru "
+        f"FROM klienci JOIN zamowienia ON klienci.id = id_klienta WHERE {warunek} ORDER BY data_odbioru"
+    )
+
+
+Z_WSZYSTKIE = _zamowienia()
+Z_LISTOPAD = _zamowienia("data_odbioru BETWEEN '2021-11-05' AND '2021-11-07'")
+Z_SIERPIEN = _zamowienia("data_odbioru BETWEEN '2021-08-21' AND '2021-09-11'")
+
+
+def _wiersze_danych(strona):
+    return [tr for tr in strona.soup.select("main table tr") if tr.find("td")]
+
+
+def _wybrane(strona, zamowienia, opis):
+    """Czy w tabeli są dokładnie te zamówienia, rosnąco po dacie odbioru?"""
+    daty = [str(z[5]) for z in zamowienia]
+    wiersze = [tr.get_text(" ", strip=True) for tr in _wiersze_danych(strona)]
+    if len(wiersze) != len(daty) or not all(d in w for d, w in zip(daty, wiersze)):
+        return False, f"{opis}: oczekiwano zamówień z datami odbioru {', '.join(daty[:4])}{'…' if len(daty) > 4 else ''}, wierszy: {len(wiersze)}"
+    return True, ""
+
+
+def _wartosci_w_kolumnach(strona, zamowienia):
+    """Czy w wierszach są: nr zamówienia, nazwisko, imię, (kolor), pojemność i data odbioru - w tych kolumnach?"""
+    b = blok(strona, selektor="main")
+    return html_wiersze_tabeli(b, [(str(nr), nazw, imie, None, str(poj), str(data)) for nr, nazw, imie, _, poj, data in zamowienia])
+
+
+def _tla_komorek(strona, zamowienia):
+    """Czy 4. komórka każdego wiersza ma kolor tła równy kodowi koloru z bazy?"""
+    wiersze = _wiersze_danych(strona)
+    if len(wiersze) != len(zamowienia):
+        return False, f"w tabeli jest {len(wiersze)} wierszy danych, oczekiwano {len(zamowienia)}"
+    for tr, zamowienie in zip(wiersze, zamowienia):
+        komorki = tr.find_all("td")
+        styl = str(komorki[3].get("style") or "") if len(komorki) > 3 else ""
+        if not re.search(rf"background(-color)?\s*:\s*#{zamowienie[3]}\b", styl, re.I):
+            return False, f"komórka z kolorem zamówienia {zamowienie[0]} ma styl {styl!r}, oczekiwano tła #{zamowienie[3]}"
+    return True, ""
+
 _style_poza_td = [e.name for e in s_get.soup.find_all(style=True) if e.name != "td"]
 
 # R.2 Zawartość witryny internetowej
@@ -91,9 +163,15 @@ kryterium(
 kryterium(
     "R.2.9",
     "W bloku głównym tabela o 6 kolumnach z wierszem nagłówkowym (th) i przynajmniej jednym wierszem danych (td)",
-    html_tabela(b_main, kolumn=6, min_wierszy=2, wymagaj_th=True, wymagaj_td=True),
+    wszystkie(
+        html_tabela(b_main, kolumn=6, min_wierszy=2, wymagaj_th=True, wymagaj_td=True),
+        (
+            b_main.tag is not None and b_main.tag.find("tr") is not None and len(b_main.tag.find("tr").find_all("th")) == 6,
+            "pierwszy wiersz tabeli nie zawiera 6 komórek nagłówkowych th",
+        ),
+    ),
 )
-kryterium("R.2.10", "W stopce h3 'Egzamin INF.03' i paragraf z numerem zdającego", wszystkie(html_tekst(b_footer, "h3", "Egzamin INF.03"), html_element(b_footer, "p")))
+kryterium("R.2.10", "W stopce h3 'Egzamin INF.03' i paragraf z numerem zdającego", wszystkie(html_tekst(b_footer, "h3", "Egzamin INF.03"), html_podpis(b_footer, "p", "Autor:")))
 
 # R.3 Działanie witryny internetowej
 recznie("R.3.1", "Układ bloków w przeglądarce zgodny z ilustracją 4 w arkuszu")
@@ -117,10 +195,15 @@ kryterium(
 kryterium(
     "R.4.1",
     "Ciało strony: font-family Georgia, text-align center, tło LightSteelBlue",
-    wszystkie(
-        css("style.css", "body", "font-family", "Georgia"),
-        css("style.css", "body", "text-align", "center"),
-        css("style.css", "body", "background-color", "LightSteelBlue"),
+    ktorykolwiek(
+        *(
+            wszystkie(
+                css_dla("style.css", cel, "font-family", "Georgia", selektor_html=selektor),
+                css_dla("style.css", cel, "text-align", "center", selektor_html=selektor),
+                css_dla("style.css", cel, "background-color", "LightSteelBlue", selektor_html=selektor),
+            )
+            for cel, selektor in ((s_get, "body"), (b_kontener, None))
+        )
     ),
 )
 kryterium("R.4.2", "Stopka: tło Orange", css_dla("style.css", b_footer, "background-color", "Orange"))
@@ -132,7 +215,7 @@ kryterium(
     wszystkie(
         css_dla("style.css", b_main, "padding", "30px"),
         css_dla("style.css", b_footer, "padding", "10px"),
-        ktorykolwiek(css_dla("style.css", b_form, "padding-top", "20px"), css_dla("style.css", b_form_blok, "padding-top", "20px")),
+        ktorykolwiek(*(css_jedynie("style.css", b, "padding", {"top": "20px"}) for b in (b_form, b_form_blok))),
     ),
 )
 kryterium("R.4.6", "Tabela: margin auto", css("style.css", "table", "margin", "auto"))
@@ -145,21 +228,17 @@ kryterium(
 )
 
 # R.5 Skrypty PHP
-kryterium("R.5.1", "Skrypt PHP działa bez błędów i zawiera instrukcję zgodną z treścią zadania", wszystkie(php_ok(s_get), php_ok(s_post), kod_php(I, r"mysqli_query|->query\(|->prepare\(")))
+kryterium("R.5.1", "Skrypt PHP działa bez błędów i zawiera instrukcję zgodną z treścią zadania", wszystkie(php_ok(s_get), php_ok(s_post), php_ok(s_post2), kod_php(I, r"mysqli_query|->query\(|->prepare\(")))
 kryterium("R.5.2", "Połączenie z serwerem i wybór bazy mieszalnia", php_polaczenie(I, "mieszalnia"))
 kryterium("R.5.3", "Ostatnią operacją na bazie jest jej zamknięcie", php_zamkniecie(I))
 kryterium(
     "R.5.4",
-    "Zapytanie 2 bez wypełnionego formularza, zmodyfikowane zapytanie 3 z datami z formularza (po wysłaniu: 2 rekordy)",
+    "Zapytanie 2 bez wypełnionego formularza, zmodyfikowane zapytanie 3 z datami z formularza (sprawdzone dla dwóch zakresów dat)",
     wszystkie(
-        kod_php(I, r"SELECT\s+.*FROM\s+`?klienci`?\s+JOIN\s+`?zamowienia`?.*ORDER\s+BY\s+`?data_odbioru`?"),
-        kod_php(I, r"data_odbioru\s*>=\s*['\"]?\s*[\$']|data_odbioru\s+BETWEEN\s+['\"]?\s*[\$']"),
-        html_element(s_get, "main table tr", dokladnie=24),
-        html_element(s_post, "main table tr", dokladnie=3),
-        (
-            [tr.find_all("td")[0].get_text(strip=True) for tr in s_post.soup.select("main table tr")[1:]] == ["7", "1"],
-            "po wysłaniu formularza (2021-11-05 - 2021-11-07) w tabeli powinny być zamówienia o id 7 i 1",
-        ),
+        kod_php(I, r"SELECT\s[^;]*ORDER\s+BY\s+[`\w.]*data_odbioru"),
+        _wybrane(s_get, Z_WSZYSTKIE, "bez wypełnionego formularza"),
+        _wybrane(s_post, Z_LISTOPAD, "2021-11-05 - 2021-11-07"),
+        _wybrane(s_post2, Z_SIERPIEN, "2021-08-21 - 2021-09-11"),
     ),
 )
 kryterium("R.5.5", "Dane pobierane z tablicy globalnej ($_POST, $_GET lub $_REQUEST)", kod_php(I, r"\$_(POST|GET|REQUEST)\s*\["))
@@ -167,20 +246,13 @@ kryterium(
     "R.5.6",
     "W komórkach wierszy tabeli wartości pobrane z bazy (nr zamówienia, nazwisko, imię, kolor, pojemność, data odbioru)",
     wszystkie(
-        html_element(s_get, "main table tr td", min_ile=23 * 6),
-        (
-            all(len(tr.find_all("td")) == 6 for tr in s_get.soup.select("main table tr")[1:]),
-            "nie każdy wiersz danych ma 6 komórek",
-        ),
+        _wartosci_w_kolumnach(s_get, Z_WSZYSTKIE), _wartosci_w_kolumnach(s_post, Z_LISTOPAD), _wartosci_w_kolumnach(s_post2, Z_SIERPIEN)
     ),
 )
 kryterium(
     "R.5.7",
     "Komórki kolumny z kolorem mają tło ustawione na podstawie kodu koloru z bazy (style='background-color: #kod')",
-    wszystkie(
-        kod_php(I, r"background-color\s*:\s*#"),
-        html_element(s_get, "main table td[style*='background-color']", min_ile=23),
-    ),
+    wszystkie(_tla_komorek(s_get, Z_WSZYSTKIE), _tla_komorek(s_post, Z_LISTOPAD)),
 )
 kryterium("R.5.8", "Zastosowana zmienna oraz znaczące nazewnictwo", php_zmienna(I))
 
