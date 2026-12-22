@@ -2,9 +2,11 @@
 
 Zbiór arkuszy z egzaminu zawodowego z kwalifikacji **INF.03** oraz starszych **EE.09** i **E.14** – części praktycznej i pisemnej.
 
-- **164 arkusze praktyczne** z materiałami, zasadami oceniania i moimi rozwiązaniami,
+- **164 arkusze praktyczne** z materiałami, zasadami oceniania i rozwiązaniami,
 - **sprawdzarka** – do każdego arkusza skrypt, który sprawdza rozwiązanie kryterium po kryterium według oficjalnych zasad oceniania,
 - **35 testów pisemnych** z kluczem odpowiedzi.
+
+Część rozwiązań napisałem sam, a część powstała z pomocą AI (Claude i Gemini).
 
 ## 🚀 Jak korzystać
 
