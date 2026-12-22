@@ -1,11 +1,14 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
+from bs4 import BeautifulSoup
+from PIL import Image
 from sprawdzarka import *
 
-start("inf03-2024-01-02")
+start("inf03-2024-01-02", bez_komentarzy=True)
 
 
 def _plik_graficzny(nazwa):
@@ -17,8 +20,9 @@ def _plik_graficzny(nazwa):
 
 FAVICON, BANER1, BANER2 = _plik_graficzny("favicon"), _plik_graficzny("baner1"), _plik_graficzny("baner2")
 G, K = "index.html", "kontakt.html"
-SEL_PRZYCISKI = ['input[type="button"]', "input[type=button]", "input[type='button']", "button", 'input[type="reset"]', "input[type=reset]", "input[type='reset']"]
-SEL_PRZYCISKI_HOVER = [s + ":hover" for s in SEL_PRZYCISKI]
+PRZYCISKI = "input[type=button], input[type=reset], input[type=submit], button"
+PRZYCISK_WYSLIJ = "button:not([type=reset]), input[type=button], input[type=submit]"
+USLUGI = ["naprawa komputerów", "odzyskiwanie danych", "wirusy", "konfiguracja LAN"]
 
 b_kontener = blok(G, selektor="body > div")
 b_baner = blok(G, selektor="#kontener > header, body > div > header")
@@ -26,6 +30,86 @@ b_menu = blok(G, selektor="nav")
 b_g = [blok(G, selektor="section", indeks=i) for i in range(3)]
 b_stopka = blok(G, selektor="footer")
 b_k = [blok(K, selektor="section", indeks=i) for i in range(3)]
+
+
+def _klatki_to_banery():
+    """Czy jedna klatka animacji przedstawia baner1, a druga baner2 (a nie dwa razy ten sam obraz)?"""
+    ok, powod = obraz("animacja.gif", klatki=2, szerokosc=1000, wysokosc=200, tolerancja=2)
+    if not ok or not pliki_istnieja(BANER1, BANER2)[0]:
+        return ok, powod
+    folder = sprawdzarka._stan.folder_rozwiazania
+    gif, klatki = Image.open(folder / "animacja.gif"), []
+    for nr in range(2):
+        gif.seek(nr)
+        klatki.append(sprawdzarka._szary_na_bialym(gif).resize((250, 50)))
+    banery = [sprawdzarka._szary_na_bialym(Image.open(folder / b)).resize((250, 50)) for b in (BANER1, BANER2)]
+    podobne = [min((0, 1), key=lambda b: sprawdzarka._roznica_obrazow(klatka, banery[b])) for klatka in klatki]
+    return sorted(podobne) == [0, 1], "klatki animacji nie przedstawiają dwóch różnych banerów"
+
+
+def _styl_przycisku(wlasciwosc, wartosc, pseudoklasa=None):
+    """Czy przycisk 'Wyślij' ma styl nadany selektorem elementu (nie klasy ani id), a pola edycyjne go nie mają?"""
+    przyciski = b_k[1].tag.select(PRZYCISK_WYSLIJ) if b_k[1].tag is not None else []
+    # sam przycisk, bez klas, identyfikatorów i bloków nadrzędnych
+    kopie = "".join(f'<{p.name} type="{p.get("type", "submit")}"></{p.name}>' for p in przyciski)
+    strona = Strona(K, f"<body>{kopie}</body>")
+    return css_tylko_dla(
+        "styl.css", strona, wlasciwosc, wartosc, selektor_html=PRZYCISK_WYSLIJ,
+        poza="input[type=text], input[type=email], select", pseudoklasa=pseudoklasa,
+    )
+
+
+def _po_kliknieciu(usluga, *kroki):
+    """Strona kontakt.html po wypełnieniu pól, wybraniu usługi z listy i wykonaniu kroków."""
+    return uruchom_js(K, [
+        ("wpisz", ("input[type=text], input:not([type])", 0), "Anna"),
+        ("wpisz", ("input[type=text], input:not([type])", 1), "Nowak"),
+        ("wpisz", "input[type=email]", "ANNA@Poczta.pl"),
+        ("wybierz", "select", usluga),
+        *kroki,
+    ])
+
+
+# dwie ostatnie usługi z listy rozwijalnej: {usługa: strona po wciśnięciu przycisku "Wyślij"}
+_opcje = [o.get_text(" ", strip=True) for o in (b_k[1].tag.select("select option") if b_k[1].tag is not None else [])]
+WYSLANE = {usluga: _po_kliknieciu(usluga, ("klik", PRZYCISKI, "Wyślij")) for usluga in _opcje[-2:] or USLUGI[-1:]}
+s_wyslane = list(WYSLANE.values())[-1]
+s_czysc = _po_kliknieciu(list(WYSLANE)[-1], ("klik", PRZYCISKI, "Czyść"))
+
+
+def _linie(cel):
+    """Tekst elementu podzielony na linie tak, jak widać go w przeglądarce (<br> i znaczniki blokowe)."""
+    if cel.tag is None:
+        return []
+    kopia = BeautifulSoup(re.sub(r"\s+", " ", str(cel.tag)), "html.parser")
+    for el in kopia.select("br, p, div, h1, h2, h3, h4, h5, h6, li, tr"):
+        el.insert_before("\n")
+        el.insert_after("\n")
+    return [linia.strip() for linia in kopia.get_text().split("\n") if linia.strip()]
+
+
+def _wynik_w_liniach(dalej=False):
+    """Czy skrypt wyświetla linię z imieniem i nazwiskiem, a pod nią email (dalej=True: i w trzeciej linii usługę)?"""
+    for usluga, strona in WYSLANE.items():
+        if strona.blad:
+            return False, strona.blad
+        linie = [normalizuj_tekst(linia) for linia in _linie(blok(strona, selektor="body"))]
+        oczekiwane = ["anna nowak", "anna@poczta.pl"] + ([normalizuj_tekst(f"Usługa: {usluga}")] if dalej else [])
+        if not any(linie[i:i + len(oczekiwane)] == oczekiwane for i in range(len(linie))):
+            return False, f"po wybraniu usługi {usluga!r} brak kolejnych linii: {', '.join(oczekiwane)}"
+    return True, ""
+
+
+def _nazwy_znaczace():
+    """Odrzuca nazwy zmiennych i funkcji typu a, x, x1 (dozwolone: licznik pętli i zdarzenie)."""
+    kod, blad = sprawdzarka._wczytaj_js(K)
+    if blad:
+        return False, blad
+    kod = sprawdzarka._usun_napisy_js(kod)
+    nazwy = re.findall(r"\b(?:let|var|const|function)\s+([A-Za-z_$][\w$]*)|(?<![\w.$])([A-Za-z_$][\w$]*)\s*=(?![=>])", kod)
+    zle = sorted({n for para in nazwy for n in para if re.fullmatch(r"[A-Za-z_$]\d*", n)} - set("ijke"))
+    return not zle, f"nic nieznaczące nazwy: {', '.join(zle)}"
+
 
 # R.1 Grafika i animacja
 kryterium(
@@ -39,7 +123,7 @@ recznie("R.1.4", "Baner zawiera dwukrotnie mysz.jpg: po lewej obrócona o 180 st
 recznie("R.1.5", "Banery zawierają napis 'POGOTOWIE KOMPUTEROWE' (czcionka bezszeryfowa; czerwona w pierwszym, żółta w drugim banerze)")
 kryterium("R.1.6", "Pliki banerów: wysokość 200 px (±2 px), szerokość 1000 px (±2 px)", wszystkie(obraz(BANER1, 1000, 200, tolerancja=2), obraz(BANER2, 1000, 200, tolerancja=2)))
 kryterium("R.1.7", "Animacja zapisana jako animacja.gif", obraz("animacja.gif", format="GIF"))
-kryterium("R.1.8", "Animacja zawiera obrazy dwóch banerów wyświetlane na zmianę (2 klatki)", obraz("animacja.gif", klatki=2, szerokosc=1000, wysokosc=200, tolerancja=2))
+kryterium("R.1.8", "Animacja zawiera obrazy dwóch banerów wyświetlane na zmianę (2 klatki)", _klatki_to_banery())
 kryterium("R.1.9", "Opóźnienie między klatkami 4000 ms (zrzut klatki.jpg z oknem z wartością - sprawdzić ręcznie)", wszystkie(obraz("animacja.gif", czas_klatki=4000, czas_tolerancja=10), plik_istnieje("klatki.jpg")))
 
 # R.2 Wygląd witryny internetowej
@@ -73,7 +157,7 @@ kryterium(
 kryterium(
     "R.2.7",
     "W stopce numer zdającego w <em>; strona główna: paragraf 'Jesteśmy firmą z wieloletnim doświadczeniem w zakresie IT.'; podstrona: linia pozioma <hr>",
-    wszystkie(html_element(b_stopka, "em"), html_tekst(G, "p", "Jesteśmy firmą z wieloletnim doświadczeniem w zakresie IT."), html_element(K, "hr")),
+    wszystkie(html_podpis(b_stopka, None, "Autor:", "em"), html_tekst(G, "p", "Jesteśmy firmą z wieloletnim doświadczeniem w zakresie IT."), html_element(K, "hr")),
 )
 kryterium(
     "R.2.8",
@@ -83,10 +167,11 @@ kryterium(
 kryterium("R.2.9", "Podstrona, środkowy blok: tabela o 2 kolumnach i 6 wierszach", html_tabela(b_k[1], wierszy=6, kolumn=2, wymagaj_td=True))
 kryterium(
     "R.2.10",
-    "Podstrona: trzy pola edycyjne, jedna lista rozwijalna, jedno pole wyboru, dwa przyciski",
+    "Podstrona: trzy pola edycyjne, jedna lista rozwijalna (4 usługi), jedno pole wyboru, dwa przyciski",
     wszystkie(
         html_element(K, "input[type=text], input[type=email], input:not([type])", dokladnie=3),
         html_element(K, "select", dokladnie=1),
+        html_wartosci(K, "select option", USLUGI, tylko_te=False, kolejnosc=False),
         html_element(K, "input[type=checkbox]", dokladnie=1),
         html_element(K, "input[type=button], input[type=reset], input[type=submit], button", dokladnie=2),
     ),
@@ -102,8 +187,12 @@ kryterium(
 kryterium("R.3.3", "Podstrona: jedno pole edycyjne typu email; pole wyboru zaznaczone", wszystkie(html_element(K, "input[type=email]"), html_atrybut(K, "input[type=checkbox]", "checked")))
 kryterium(
     "R.3.4",
-    "Jeden przycisk czyści dane z pól (reset), drugi uruchamia skrypt (onclick)",
-    wszystkie(html_element(K, "input[type=reset]"), html_zdarzenie(K, selektor="button, input[type=button], input[type=submit]", zdarzenie="onclick", plik_js="skrypt.js")),
+    "Jeden przycisk czyści dane z pól ('Czyść'), drugi uruchamia skrypt (zdarzenie kliknięcia)",
+    wszystkie(
+        html_atrybut(s_czysc, "input[type=text], input[type=email], input:not([type])", "value", "", wszystkie=True),
+        nie_(html_element(s_czysc, "select option[selected]:not(:first-child)"), "przycisk 'Czyść' nie czyści listy rozwijalnej"),
+        html_zdarzenie(K, selektor=PRZYCISK_WYSLIJ, zdarzenie="onclick", istnieje_funkcja=True),
+    ),
 )
 kryterium(
     "R.3.5",
@@ -127,8 +216,8 @@ kryterium(
 )
 kryterium(
     "R.4.3",
-    "Biały kolor czcionki: odsyłacze w bloku menu i stopka",
-    wszystkie(css_dla("styl.css", b_menu, "color", "white", selektor_html="a"), css_dla("styl.css", b_stopka, "color", "white")),
+    "Biały kolor czcionki: odsyłacze jedynie w bloku menu i stopka",
+    wszystkie(css_tylko_dla("styl.css", b_menu, "color", "white", selektor_html="a"), css_dla("styl.css", b_stopka, "color", "white")),
 )
 kryterium(
     "R.4.4",
@@ -151,17 +240,40 @@ kryterium(
     "Odsyłacze: bez podkreślenia, font-size 150%",
     wszystkie(css_dla("styl.css", b_menu, "text-decoration", "none", selektor_html="a"), css_dla("styl.css", b_menu, "font-size", "150%", selektor_html="a")),
 )
-kryterium("R.4.9", "Selektory przycisków: tło #00838F, biały kolor czcionki", wszystkie(css("styl.css", SEL_PRZYCISKI, "background-color", "#00838F"), css("styl.css", SEL_PRZYCISKI, "color", "white")))
-kryterium("R.4.10", "Przycisk po najechaniu: kolor czcionki #80DEEA", css("styl.css", SEL_PRZYCISKI_HOVER, "color", "#80DEEA"))
+kryterium(
+    "R.4.9",
+    "Selektor przycisków (button lub input[type=button], nie klasa): tło #00838F, biały kolor czcionki",
+    wszystkie(_styl_przycisku("background-color", "#00838F"), _styl_przycisku("color", "white")),
+)
+kryterium(
+    "R.4.10",
+    "Przycisk po najechaniu: kolor czcionki #80DEEA",
+    css_dla("styl.css", K, "color", "#80DEEA", selektor_html=PRZYCISK_WYSLIJ, pseudoklasa="hover", wszystkie=True),
+)
 
 # R.5 Skrypt JavaScript
-kryterium("R.5.1", "Skrypt w języku uruchamianym w przeglądarce; funkcja wywoływana po wciśnięciu przycisku 'Wyślij'", wszystkie(js_istnieje("skrypt.js"), html_skrypt(K, "skrypt.js"), js_funkcja("skrypt.js"), html_zdarzenie(K, selektor="input[type=button], button", zdarzenie="onclick", plik_js="skrypt.js")))
-kryterium("R.5.2", "Skrypt pobiera wartość z przynajmniej jednej kontrolki", js_zawiera("skrypt.js", r"\.value\b", regex=True))
-kryterium("R.5.3", "Skrypt wyświetla w pierwszej linii imię i nazwisko, poniżej email", wszystkie(js_zawiera("skrypt.js", r"(innerHTML|innerText|textContent)\s*=", regex=True), js_zawiera("skrypt.js", r"<br>|\\n|<p>", regex=True)))
-kryterium("R.5.4", "Skrypt w trzeciej linii wyświetla 'Usługa: ' i wartość wybranego pola listy rozwijalnej", js_zawiera("skrypt.js", r"Usługa:\s*['\"]?", regex=True, bez_wielkosci=True))
-kryterium("R.5.5", "Komunikat wyświetlany w paragrafie", html_element(K, "p"))
-kryterium("R.5.6", "Dla pola email zastosowano funkcję zmiany na małe litery (toLowerCase)", js_zawiera("skrypt.js", r"toLowerCase\s*\(|toLocaleLowerCase\s*\(", regex=True))
-kryterium("R.5.7", "Znaczące nazewnictwo wszystkich zmiennych i funkcji", js_funkcja("skrypt.js"))
+kryterium(
+    "R.5.1",
+    "Skrypt w języku uruchamianym w przeglądarce; funkcja wywoływana po wciśnięciu przycisku 'Wyślij'",
+    wszystkie(js_istnieje(K), html_skrypt(K), js_funkcja(K), html_zdarzenie(K, selektor=PRZYCISK_WYSLIJ, zdarzenie="onclick", istnieje_funkcja=True)),
+)
+kryterium("R.5.2", "Skrypt pobiera wartość z przynajmniej jednej kontrolki", js_zawiera(K, r"\.value\b", regex=True))
+kryterium("R.5.3", "Skrypt wyświetla w pierwszej linii imię i nazwisko, poniżej email", _wynik_w_liniach())
+kryterium("R.5.4", "Skrypt w trzeciej linii wyświetla 'Usługa: ' i wartość wybranego pola listy rozwijalnej", _wynik_w_liniach(dalej=True))
+kryterium("R.5.5", "Komunikat wyświetlany w paragrafie", html_tekst(s_wyslane, "p", ["Anna Nowak", "anna@poczta.pl", "Usługa:"]))
+kryterium(
+    "R.5.6",
+    "Dla pola email zastosowano funkcję zmiany na małe litery (toLowerCase)",
+    wszystkie(
+        js_zawiera(K, r"toLowerCase\s*\(|toLocaleLowerCase\s*\(", regex=True),
+        # gdy skrypt nic nie wyświetla, zasady każą sprawdzić samą funkcję w kodzie
+        ktorykolwiek(
+            html_tekst(s_wyslane, "body", "anna@poczta.pl", wielkosc_liter=True),
+            (not s_wyslane.blad and not html_tekst(s_wyslane, "body", "anna@poczta.pl")[0], "email nie jest zapisany małymi literami"),
+        ),
+    ),
+)
+kryterium("R.5.7", "Znaczące nazewnictwo wszystkich zmiennych i funkcji (nazwy typu a, x są błędem)", wszystkie(js_funkcja(K), _nazwy_znaczace()))
 
 kryterium("Pliki", "Plik przeglądarka.txt istnieje i nie jest pusty", przegladarka_ok())
 
