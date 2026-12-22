@@ -2,9 +2,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2021-06-01", baza="dane", import_sql="dane.sql")
+start("ee09-2021-06-01", baza="dane", import_sql="dane.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,50 +22,75 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: imie, nazwisko, opis, zdjecie z tabeli osoby dla Hobby_id 1, 2 lub 6 (13 rekordów)",
-    zapytanie(
-        1,
-        wierszy=13,
-        kolumn=4,
-        nazwy_kolumn=["imie", "nazwisko", "opis", "zdjecie"],
-        zawiera_wiersz=[
-            ("Monika", "Kowalska", "Z checia Ciebie poznam", "osoba1.jpg"),
-            ("Grzegorz", "Konieczny", "Polecam nowy procesor XS756FFT", "osoba6.jpg"),
-        ],
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=13,
+            kolumn=4,
+            nazwy_kolumn=["imie", "nazwisko", "opis", "zdjecie"],
+            zawiera_wiersz=[
+                ("Monika", "Kowalska", "Z checia Ciebie poznam", "osoba1.jpg"),
+                ("Grzegorz", "Konieczny", "Polecam nowy procesor XS756FFT", "osoba6.jpg"),
+            ],
+        ),
+        # inne osoby z hobby nr 1, 2 i 6
+        zapytanie_jak_wzor(
+            1,
+            "SELECT imie, nazwisko, opis, zdjecie FROM osoby WHERE Hobby_id = 1 OR Hobby_id = 2 OR Hobby_id = 6",
+            przed="UPDATE osoby SET Hobby_id = 2 WHERE id = 3; UPDATE osoby SET Hobby_id = 6 WHERE id = 9; UPDATE osoby SET Hobby_id = 5 WHERE id = 6",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: osoby.id, nazwisko, nazwa (hobby) dla osób urodzonych po 2000 roku (16 rekordów)",
-    zapytanie(
-        2,
-        wierszy=16,
-        kolumn=3,
-        nazwy_kolumn={0: "id", 1: "nazwisko", 2: "nazwa"},
-        zawiera_wiersz=[
-            (3, "Kowalski", "biegi"),
-            (5, "Kowalska", "turystyka"),
-        ],
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=16,
+            kolumn=3,
+            nazwy_kolumn={0: "id", 1: "nazwisko", 2: "nazwa"},
+            zawiera_wiersz=[
+                (3, "Kowalski", "biegi"),
+                (5, "Kowalska", "turystyka"),
+            ],
+        ),
+        # rok urodzenia na granicy warunku: 2000 (nie) i 2001 (tak)
+        zapytanie_jak_wzor(
+            2,
+            "SELECT osoby.id, nazwisko, nazwa FROM osoby JOIN hobby ON osoby.Hobby_id = hobby.id WHERE rok_urodzenia > 2000",
+            przed="UPDATE osoby SET rok_urodzenia = 2000 WHERE id = 3; UPDATE osoby SET rok_urodzenia = 2001 WHERE id = 4",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: id i zdjecie z tabeli osoby dla imie='Monika', pierwsze 5 wierszy (LIMIT 5)",
-    zapytanie(
-        3,
-        wierszy=5,
-        kolumn=2,
-        nazwy_kolumn=["id", "zdjecie"],
-        sql_zawiera=r"\bLIMIT\s+5\b",
-        wszystkie_wiersze=[
-            (2, "osoba1.jpg"),
-            (4, "osoba2.jpg"),
-            (7, "osoba1.jpg"),
-            (12, "osoba1.jpg"),
-            (17, "osoba4.jpg"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=5,
+            kolumn=2,
+            nazwy_kolumn=["id", "zdjecie"],
+            sql_zawiera=r"\bLIMIT\s+(?:0\s*,\s*)?5\b",
+            wszystkie_wiersze=[
+                (2, "osoba1.jpg"),
+                (4, "osoba2.jpg"),
+                (7, "osoba1.jpg"),
+                (12, "osoba1.jpg"),
+                (17, "osoba4.jpg"),
+            ],
+            kolejnosc=False,
+        ),
+        # inne osoby o imieniu Monika
+        zapytanie_jak_wzor(
+            3,
+            "SELECT id, zdjecie FROM osoby WHERE imie = 'Monika' LIMIT 5",
+            przed="UPDATE osoby SET imie = 'Ola' WHERE id = 4; UPDATE osoby SET imie = 'Monika' WHERE id = 3",
+            kolejnosc=False,
+        ),
     ),
 )
 
@@ -118,10 +144,31 @@ b_zdjecie = blok(s, zawiera_selektor="img[alt='przyjaciel']")
 b_opis = blok(s, zawiera_selektor="h3")
 b_kontener = rodzic(b_baner, "kontener całej strony")
 
+def _widoczna_twarz(plik):
+    """Czy plik to kwadratowy (nieściśnięty) kadr oryginału z materialy/ zawierający całą twarz osoby?"""
+    lewo, gora, prawo, dol = 107, 52, 165, 118  # twarz na oryginale 300×200 px
+    try:
+        im = Image.open(sprawdzarka._sciezka_rozwiazania(plik)).convert("L").resize((32, 32), Image.Resampling.BOX)
+        oryginal = Image.open(sprawdzarka._stan.folder_materialow / plik).convert("L")
+    except OSError as e:
+        return False, f"nie można porównać {plik} z oryginałem: {e}"
+    roznica = min(
+        ImageStat.Stat(ImageChops.difference(im, oryginal.resize((32, 32), Image.Resampling.BOX, box=(x, y, x + bok, y + bok)))).mean[0]
+        for bok in range(70, oryginal.height + 1, 5)
+        for x in range(max(0, prawo - bok), min(lewo, oryginal.width - bok) + 1, 3)
+        for y in range(max(0, dol - bok), min(gora, oryginal.height - bok) + 1, 3)
+    )
+    # poprawne kadry mają różnicę poniżej 10, a obraz ściśnięty, odbity albo z uciętą twarzą - powyżej 25
+    return roznica <= 15, f"{plik} nie jest kadrem 1:1 z widoczną twarzą (obraz ściśnięty albo wykadrowany inny fragment)"
+
+
 kryterium(
     "R.2.1",
-    "Plik osoba1.jpg przeskalowany dokładnie do 100×100 px (JPEG)",
-    obraz("osoba1.jpg", szerokosc=100, wysokosc=100, tolerancja=0, format="JPEG"),
+    "Plik osoba1.jpg skadrowany tak, że widać twarz osoby, rozmiar dokładnie 100×100 px (JPEG)",
+    wszystkie(
+        obraz("osoba1.jpg", szerokosc=100, wysokosc=100, tolerancja=0, format="JPEG"),
+        _widoczna_twarz("osoba1.jpg"),
+    ),
 )
 
 kryterium("R.2.2", "Witrynę zapisano w pliku lista.php", plik_istnieje("lista.php"))
@@ -170,7 +217,7 @@ kryterium(
 kryterium(
     "R.2.8",
     "W pierwszym bloku stopki umieszczono numer PESEL zdającego ('Stronę wykonał: ...')",
-    html_tekst(b_stopka1, None, "Stronę wykonał:"),
+    html_podpis(b_stopka1, None, "Stronę wykonał:"),
 )
 
 # ---------------------------------------------------------------------------
@@ -308,15 +355,42 @@ kryterium("R.5.2", "Zamknięcie połączenia z bazą danych", php_zamkniecie("li
 kryterium(
     "R.5.3",
     "Skrypt wysyła do bazy danych zapytanie 1",
-    kod_php("lista.php", r"SELECT.+imie.+nazwisko.+opis.+zdjecie.+FROM\s+`?osoby`?"),
+    kod_php("lista.php", r"SELECT.+imie.+nazwisko.+opis.+zdjecie.+FROM\s+`?osoby`?[^;]*WHERE[^;]*Hobby_id"),
 )
+
+# osoby z hobby nr 1, 2 i 6 w kolejności z bazy: (zdjęcie, imię i nazwisko, opis)
+OSOBY = [
+    ("osoba1.jpg", "Monika Kowalska", "Z checia Ciebie poznam"),
+    ("osoba6.jpg", "Grzegorz Konieczny", "Polecam nowy procesor XS756FFT"),
+    ("osoba6.jpg", "Grzegorz Konieczny", "Polecam nowy procesor XS756FFT"),
+    ("osoba4.jpg", "Monika Lewandowska", "slucham Rocka"),
+    ("osoba2.jpg", "Monika Nowak", "ello"),
+    ("osoba3.jpg", "Anna Kowalska", "Rzym jest cudny!"),
+    ("osoba6.jpg", "Grzegorz Konieczny", "Polecam nowy procesor XS756FFT"),
+    ("osoba1.jpg", "Monika Kowalska", "Z checia Ciebie poznam"),
+    ("osoba1.jpg", "Monika Kopacz", "dzi? rano 5 km"),
+    ("osoba4.jpg", "Monika Lewandowska", "slucham Rocka"),
+    ("osoba2.jpg", "Monika Nowak", "ello"),
+    ("osoba3.jpg", "Anna Kowalska", "Rzym jest cudny!"),
+    ("osoba6.jpg", "Grzegorz Konieczny", "Polecam nowy procesor XS756FFT"),
+]
+
+
+def _linia_pod_kazda_osoba():
+    if b_glowny.tag is None:
+        return False, "nie znaleziono bloku głównego"
+    znaczniki = [t.name for t in b_glowny.tag.find_all(["h3", "hr"])]
+    bez_linii = sum(z == "h3" and nast != "hr" for z, nast in zip(znaczniki, znaczniki[1:] + [None]))
+    return bez_linii == 0, f"brak linii <hr> pod {bez_linii} z {znaczniki.count('h3')} osób"
+
 
 kryterium(
     "R.5.4",
-    "Dane wiersza podzielone na bloki zdjęcie i opis oraz linia pozioma <hr>",
+    "Dane każdego wiersza podzielone na bloki zdjęcie i opis, a pod nimi linia pozioma <hr>",
     wszystkie(
         _rozne_bloki(b_glowny, b_zdjecie, b_opis),
         html_element(b_glowny, "hr", min_ile=1),
+        _linia_pod_kazda_osoba(),
     ),
 )
 
@@ -324,9 +398,8 @@ kryterium(
     "R.5.5",
     "Wyświetlono obraz o nazwie z bazy danych z tekstem alternatywnym 'przyjaciel'",
     wszystkie(
-        html_atrybut(b_glowny, "img", "src", "osoba1.jpg"),
-        html_atrybut(b_glowny, "img", "src", "osoba6.jpg"),
-        html_atrybut(b_glowny, "img", "alt", "przyjaciel"),
+        html_wartosci(b_glowny, "img", [zdjecie for zdjecie, _, _ in OSOBY], atrybut="src"),
+        html_atrybut(b_glowny, "img", "alt", "przyjaciel", wszystkie=True),
     ),
 )
 
@@ -334,8 +407,8 @@ kryterium(
     "R.5.6",
     "Wyświetlono h3 z imieniem i nazwiskiem oraz paragraf 'Ostatni wpis: <opis>'",
     wszystkie(
-        html_tekst(b_glowny, "h3", ["Monika Kowalska", "Grzegorz Konieczny"]),
-        html_tekst(b_glowny, "p", ["Ostatni wpis: Z checia Ciebie poznam", "Ostatni wpis: Polecam nowy procesor XS756FFT"]),
+        html_wartosci(b_glowny, "h3", [osoba for _, osoba, _ in OSOBY]),
+        html_wartosci(b_glowny, "p", [f"Ostatni wpis: {opis}" for _, _, opis in OSOBY], tylko_te=False),
     ),
 )
 
