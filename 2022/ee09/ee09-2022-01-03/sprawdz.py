@@ -1,10 +1,11 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2022-01-03", baza="ee09", import_sql="baza3.sql", uzytkownicy=["adam"])
+start("ee09-2022-01-03", baza="ee09", import_sql="baza3.sql", uzytkownicy=["adam"], bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -27,18 +28,32 @@ kryterium(
             "SELECT nrKaretki, ratownik1, ratownik2, ratownik3 FROM ratownicy WHERE nrKaretki=20",
             zawiera_wiersz=(20, "Adam Nowak", "Jan Kowalski", "Anna Nowakowska"),
         ),
+        # następny wolny klucz główny to 77: nie może być wpisany na stałe w zapytaniu
+        zapytanie_jak_wzor(
+            1,
+            "INSERT INTO ratownicy VALUES (NULL, 20, 'Adam Nowak', 'Jan Kowalski', 'Anna Nowakowska')",
+            przed="ALTER TABLE ratownicy AUTO_INCREMENT = 77",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id, adres, ratownicy_id z tabeli zgloszenia dla dyspozytorzy_id=4 (3 rekordy: id 1, 2, 6)",
-    zapytanie(
-        2,
-        wierszy=3,
-        kolumn=3,
-        nazwy_kolumn=["id", "adres", "ratownicy_id"],
-        warunek_wierszy=lambda w: {int(r[0]) for r in w} == {1, 2, 6},
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=3,
+            kolumn=3,
+            nazwy_kolumn=["id", "adres", "ratownicy_id"],
+            warunek_wierszy=lambda w: ({int(r[0]) for r in w} == {1, 2, 6}, "oczekiwano rekordów o id 1, 2, 6"),
+        ),
+        # dyspozytor nr 4 przyjął inne zgłoszenia
+        zapytanie_jak_wzor(
+            2,
+            "SELECT id, adres, ratownicy_id FROM zgloszenia WHERE dyspozytorzy_id = 4",
+            przed="UPDATE zgloszenia SET dyspozytorzy_id = 4 WHERE id = 3; UPDATE zgloszenia SET dyspozytorzy_id = 1 WHERE id = 2",
+        ),
     ),
 )
 
@@ -48,6 +63,11 @@ kryterium(
     wszystkie(
         zapytanie(3, sql_zawiera=r"Adam6&"),
         sql_uzytkownik("adam"),
+        ktorykolwiek(
+            sql_haslo("adam", "Adam6&"),
+            # konto 'adam'@'%': logowanie z localhost może blokować konto anonimowe, więc porównujemy skrót hasła
+            sql_sprawdz("SELECT COUNT(*) FROM mysql.user WHERE User = 'adam' AND Host = '%' AND authentication_string = PASSWORD('Adam6&')", wartosc=1),
+        ),
     ),
 )
 
@@ -78,8 +98,11 @@ b_stopka_p = blok(s, zawiera_tekst="Autor")
 
 kryterium(
     "R.2.1",
-    "Plik obraz.jpg przeskalowany z zachowaniem proporcji: 167×100 px (±5 px), JPEG",
-    obraz("obraz.jpg", szerokosc=167, wysokosc=100, tolerancja=5, format="JPEG"),
+    "Plik obraz.jpg przeskalowany z zachowaniem proporcji: wysokość 100 px, szerokość 167 px (±5 px), JPEG",
+    wszystkie(
+        obraz("obraz.jpg", szerokosc=167, wysokosc=100, tolerancja_szer=5, format="JPEG"),
+        obraz_z_oryginalu("obraz.jpg"),
+    ),
 )
 
 kryterium(
@@ -101,6 +124,7 @@ kryterium(
         html_element(b_stopka_l, "a"),
         html_element(b_stopka_s, "ol"),
         html_element(b_stopka_p, "p"),
+        (len({id(b.tag) for b in (b_baner_l, b_baner_s, b_baner_p, b_glowny, b_stopka_l, b_stopka_s, b_stopka_p)}) == 7, "treść nie jest podzielona na siedem osobnych bloków"),
     ),
 )
 
@@ -111,38 +135,31 @@ kryterium(
         html_tekst(b_baner_l, "h2", "Dodanie zespołu ratowniczego"),
         html_tekst(b_glowny, "h3", "Dodaj nowy zespół"),
         html_tekst(b_stopka_s, "h5", "Przypominamy numery alarmowe"),
-        html_element(s, "p", min_ile=1),
+        html_tekst(s, "p", re.compile(r"\w")),
     ),
 )
 
 kryterium(
     "R.2.6",
-    "W środkowym bloku stopki lista numerowana <ol> z 2 elementami <li>",
-    wszystkie(
-        html_element(b_stopka_s, "ol"),
-        html_element(b_stopka_s, "ol > li", dokladnie=2),
-    ),
+    "W środkowym bloku stopki lista numerowana <ol> z 2 elementami <li>: 112, 999",
+    html_wartosci(b_stopka_s, "ol > li", ["112", "999"]),
 )
 
 kryterium(
     "R.2.7",
     "W prawym bloku banera obraz obraz.jpg z alt='Ratownicy'",
-    wszystkie(
-        html_atrybut(b_baner_p, "img", "src", "obraz.jpg"),
-        html_atrybut(b_baner_p, "img[src='obraz.jpg']", "alt", "Ratownicy"),
-    ),
+    html_znacznik(b_baner_p, "img", {"src": "obraz.jpg", "alt": "Ratownicy"}),
 )
+
+POLA = "form input:not([type='submit']):not([type='button']):not([type='reset'])"
+_pola = b_glowny.tag.select(POLA) if b_glowny.tag is not None else []
 
 kryterium(
     "R.2.8",
     "W bloku głównym formularz z 4 polami edycyjnymi oraz przyciskami CZYŚĆ i DODAJ",
     wszystkie(
         html_element(b_glowny, "form"),
-        html_element(
-            b_glowny,
-            "form input:not([type='submit']):not([type='button']):not([type='reset'])",
-            dokladnie=4,
-        ),
+        html_element(b_glowny, POLA, dokladnie=4),
         ktorykolwiek(
             html_atrybut(b_glowny, "form input[type='reset']", "value", "CZYŚĆ"),
             html_tekst(b_glowny, "form button[type='reset']", "CZYŚĆ"),
@@ -167,7 +184,7 @@ kryterium(
     "R.3.3",
     "Pierwsze pole typu number, pierwszy przycisk reset, drugi przycisk submit",
     wszystkie(
-        html_element(b_glowny, "form input[type='number']"),
+        (bool(_pola) and (_pola[0].get("type") or "").lower() == "number", "pierwsze pole formularza nie jest typu number"),
         html_element(b_glowny, "form input[type='reset'], form button[type='reset']"),
         html_przycisk_submit(b_glowny),
         html_kolejnosc(
@@ -184,10 +201,7 @@ kryterium(
 kryterium(
     "R.3.4",
     "Formularz wysyła dane metodą POST do pliku dodanie.php",
-    wszystkie(
-        html_formularz(b_glowny, metoda="post"),
-        html_atrybut(b_glowny, "form", "action", "dodanie.php", zawiera=True),
-    ),
+    html_znacznik(b_glowny, "form", {"method": "post", "action": "dodanie.php"}),
 )
 
 kryterium(
@@ -312,16 +326,30 @@ kryterium(
     wszystkie(
         plik_istnieje("dodanie.php"),
         php_ok(s_post),
-        php_polaczenie("dodanie.php", "ee09"),
+        php_polaczenie("dodanie.php", "ee09", wymagaj_localhost_root=True),
     ),
 )
 
-kryterium("R.5.2", "Zamknięcie połączenia z bazą danych", php_zamkniecie("dodanie.php"))
+kryterium(
+    "R.5.2",
+    "Ostatnią operacją na bazie jest zamknięcie połączenia",
+    wszystkie(
+        php_zamkniecie("dodanie.php"),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php("dodanie.php", r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
 
 kryterium(
     "R.5.3",
-    "Skrypt pobiera dane z tablicy $_POST",
-    kod_php("dodanie.php", r"\$_POST\s*\["),
+    "Skrypt pobiera dane z tablicy $_POST (lub $_REQUEST po sprawdzeniu REQUEST_METHOD)",
+    ktorykolwiek(
+        kod_php("dodanie.php", r"\$_POST\s*\["),
+        wszystkie(
+            kod_php("dodanie.php", r"\$_REQUEST\s*\["),
+            kod_php("dodanie.php", r"REQUEST_METHOD['\"]?\s*\]\s*={2,3}\s*['\"]POST['\"]"),
+        ),
+    ),
 )
 
 kryterium(
@@ -329,7 +357,7 @@ kryterium(
     "Skrypt wstawia do tabeli ratownicy rekord z danymi z formularza",
     sql_sprawdz(
         "SELECT nrKaretki, ratownik1, ratownik2, ratownik3 FROM ratownicy WHERE nrKaretki=99",
-        zawiera_wiersz=(99, "Marek Test", "Ewa Test", "Piotr Test"),
+        wszystkie_wiersze=[(99, "Marek Test", "Ewa Test", "Piotr Test")],
     ),
 )
 
@@ -338,7 +366,8 @@ kryterium(
     "Skrypt wyświetla tekst 'Do bazy zostało wysłane zapytanie: <zapytanie>'",
     wszystkie(
         html_tekst(s_post, None, "Do bazy zostało wysłane zapytanie:"),
-        html_tekst(s_post, None, "Marek Test"),
+        # za tekstem cała treść wysłanego zapytania, a nie np. samo nazwisko
+        html_tekst(s_post, None, re.compile(r"zapytanie\W+INSERT\s+INTO\s+`?ratownicy`?(?=.*VALUES)(?=.*\b99\b)(?=.*Marek Test)(?=.*Ewa Test)(?=.*Piotr Test)", re.I | re.S)),
     ),
 )
 
