@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2020-06-02", baza="egzamin3", import_sql="egzamin3.sql")
+start("ee09-2020-06-02", baza="egzamin3", import_sql="egzamin3.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -22,20 +22,27 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: id, dataWyjazdu, cel, cena z wycieczki dla dostępnych wycieczek (6 rekordów: id 1, 2, 3, 4, 6, 9)",
-    zapytanie(
-        1,
-        wierszy=6,
-        kolumn=4,
-        nazwy_kolumn=["id", "dataWyjazdu", "cel", "cena"],
-        wszystkie_wiersze=[
-            (1, "2019-09-08", "Wlochy, Wenecja", 1200),
-            (2, "2019-09-14", "Wlochy, Wenecja", 1200),
-            (3, "2019-08-14", "Polska, Warszawa", 640),
-            (4, "2019-08-14", "Francja, Paryz", 1300),
-            (6, "2019-09-14", "Francja, Paryz", 1200),
-            (9, "2019-09-14", "Hiszpania, Barcelona", 1400),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=6,
+            kolumn=4,
+            nazwy_kolumn=["id", "dataWyjazdu", "cel", "cena"],
+            wszystkie_wiersze=[
+                (1, "2019-09-08", "Wlochy, Wenecja", 1200),
+                (2, "2019-09-14", "Wlochy, Wenecja", 1200),
+                (3, "2019-08-14", "Polska, Warszawa", 640),
+                (4, "2019-08-14", "Francja, Paryz", 1300),
+                (6, "2019-09-14", "Francja, Paryz", 1200),
+                (9, "2019-09-14", "Hiszpania, Barcelona", 1400),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT id, dataWyjazdu, cel, cena FROM wycieczki WHERE dostepna = 1",
+            przed="UPDATE wycieczki SET dostepna = 0 WHERE id = 2; UPDATE wycieczki SET dostepna = 1 WHERE id = 7",
+        ),
     ),
 )
 
@@ -65,23 +72,31 @@ kryterium(
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwaPliku i cel z tabel zdjecia i wycieczki (relacja) dla cena > 1000 (8 rekordów)",
-    zapytanie(
-        3,
-        wierszy=8,
-        kolumn=2,
-        nazwy_kolumn=["nazwaPliku", "cel"],
-        wszystkie_wiersze=[
-            ("2.jpg", "Wlochy, Wenecja"),
-            ("2.jpg", "Wlochy, Wenecja"),
-            ("6.jpg", "Francja, Paryz"),
-            ("6.jpg", "Francja, Paryz"),
-            ("6.jpg", "Francja, Paryz"),
-            ("8.jpg", "Hiszpania, Barcelona"),
-            ("8.jpg", "Hiszpania, Barcelona"),
-            ("8.jpg", "Hiszpania, Barcelona"),
-        ],
-        kolejnosc=False,
-        sql_zawiera=[r"zdjecia", r"wycieczki", r"zdjecia_id"],
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=8,
+            kolumn=2,
+            nazwy_kolumn=["nazwaPliku", "cel"],
+            wszystkie_wiersze=[
+                ("2.jpg", "Wlochy, Wenecja"),
+                ("2.jpg", "Wlochy, Wenecja"),
+                ("6.jpg", "Francja, Paryz"),
+                ("6.jpg", "Francja, Paryz"),
+                ("6.jpg", "Francja, Paryz"),
+                ("8.jpg", "Hiszpania, Barcelona"),
+                ("8.jpg", "Hiszpania, Barcelona"),
+                ("8.jpg", "Hiszpania, Barcelona"),
+            ],
+            kolejnosc=False,
+            sql_zawiera=[r"zdjecia", r"wycieczki", r"zdjecia_id"],
+        ),
+        # ceny 1000 i 1001, których nie ma w danych z arkusza
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nazwaPliku, cel FROM zdjecia JOIN wycieczki ON zdjecia.id = wycieczki.zdjecia_id WHERE cena > 1000",
+            przed="UPDATE wycieczki SET cena = 1000 WHERE id = 1; UPDATE wycieczki SET cena = 1001 WHERE id = 3",
+        ),
     ),
 )
 
@@ -329,11 +344,11 @@ kryterium(
     wszystkie(
         ktorykolwiek(
             css("styl3.css", "img", "height", "100px"),
-            css_dla("styl3.css", b_srodkowy, "height", "100px", selektor_html="img"),
+            css_dla("styl3.css", b_srodkowy, "height", "100px", selektor_html="img", wszystkie=True),
         ),
         ktorykolwiek(
             css("styl3.css", "img", "padding", "7px"),
-            css_dla("styl3.css", b_srodkowy, "padding", "7px", selektor_html="img"),
+            css_dla("styl3.css", b_srodkowy, "padding", "7px", selektor_html="img", wszystkie=True),
         ),
     ),
 )
@@ -343,7 +358,7 @@ kryterium(
     "Styl obrazu z pseudoklasą hover: kolor tła rgb(210, 180, 140)",
     ktorykolwiek(
         css("styl3.css", "img:hover", "background-color", "rgb(210, 180, 140)"),
-        css_dla("styl3.css", b_srodkowy, "background-color", "rgb(210, 180, 140)", selektor_html="img", pseudoklasa="hover"),
+        css_dla("styl3.css", b_srodkowy, "background-color", "rgb(210, 180, 140)", selektor_html="img", pseudoklasa="hover", wszystkie=True),
     ),
 )
 
