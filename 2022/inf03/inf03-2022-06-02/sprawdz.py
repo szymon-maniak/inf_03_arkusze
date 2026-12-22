@@ -1,10 +1,11 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2022-06-02", baza="samochody", uzytkownicy=["jan@localhost"])
+start("inf03-2022-06-02", baza="samochody", uzytkownicy=["jan@localhost"], bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy samochody udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -12,18 +13,32 @@ kryterium("R.1.2", "Zapisany plik kwerendy.txt z co najmniej jednym zapytaniem S
 kryterium(
     "R.1.3",
     "Zapytanie 1: marka i rocznik niebieskich samochodów (Fiat 2007, Opel 2003)",
-    zapytanie(
-        1,
-        wierszy=2,
-        kolumn=2,
-        wszystkie_wiersze=[("Fiat", 2007), ("Opel", 2003)],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=2,
+            kolumn=2,
+            wszystkie_wiersze=[("Fiat", 2007), ("Opel", 2003)],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT marka, rocznik FROM samochody WHERE kolor = 'niebieski'",
+            przed="UPDATE samochody SET kolor = 'szary' WHERE id = 3; UPDATE samochody SET kolor = 'niebieski' WHERE id = 8",
+        ),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: liczba samochodów Toyota lub Opel w stanie 'bardzo dobry' (wartość 2)",
-    zapytanie(2, wartosc=2, sql_zawiera=r"\("),
+    wszystkie(
+        zapytanie(2, wartosc=2),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT COUNT(*) FROM samochody WHERE (marka = 'Toyota' OR marka = 'Opel') AND stan = 'bardzo dobry'",
+            przed="UPDATE samochody SET stan = 'bardzo dobry' WHERE id IN (5, 7)",
+        ),
+    ),
 )
 kryterium(
     "R.1.5",
@@ -31,12 +46,17 @@ kryterium(
     wszystkie(
         zapytanie(3),
         sql_sprawdz(
-            "SELECT COUNT(*) FROM samochody WHERE rocznik < 2004 AND stan != 'dobry'",
-            wartosc=0,
+            "SELECT id, stan FROM samochody ORDER BY id",
+            wszystkie_wiersze=[
+                (1, "bardzo dobry"), (2, "dobry"), (3, "bardzo bobry"), (4, "bardzo dobry"),
+                (5, "dobry"), (6, "bardzo dobry"), (7, "dobry"), (8, "dobry"),
+            ],
         ),
-        sql_sprawdz(
-            "SELECT COUNT(*) FROM samochody WHERE rocznik >= 2004 AND stan = 'bardzo dobry'",
-            min_wierszy=1,
+        # rocznik 2004 nie może zostać zmieniony
+        zapytanie_jak_wzor(
+            3,
+            "UPDATE samochody SET stan = 'dobry' WHERE rocznik < 2004",
+            przed="UPDATE samochody SET stan = 'uszkodzony' WHERE id = 8; UPDATE samochody SET rocznik = 1999 WHERE id = 1",
         ),
     ),
 )
@@ -45,7 +65,7 @@ kryterium(
     "Zapytanie 4: utworzenie użytkownika jan@localhost z hasłem janKowalski1@",
     wszystkie(
         zapytanie(4, sql_zawiera=r"janKowalski1@"),
-        sql_uzytkownik("jan", "localhost"),
+        sql_haslo("jan", "janKowalski1@", "localhost"),
     ),
 )
 kryterium(
@@ -69,6 +89,46 @@ b_menu_o = blok("obliczenia.html", zawiera_selektor="a[href='kwerendy.txt']")
 b_lewy_o = blok("obliczenia.html", zawiera_selektor="h2")
 b_prawy_o = blok("obliczenia.html", zawiera_selektor="img[src^='samochod.']")
 b_stopka_o = blok("obliczenia.html", zawiera_tekst="Stronę opracował")
+
+
+def _osobne_bloki(*bloki):
+    """Czy bloki strony to różne znaczniki?"""
+    return len({id(b.tag) for b in bloki}) == len(bloki), "treść nie jest podzielona na pięć osobnych bloków"
+
+
+# Skrypt: wpisanie danych do obu pól (kolejno: rodzaj paliwa, liczba litrów) i kliknięcie OBLICZ
+POLA = "input:not([type=button]):not([type=submit]):not([type=reset])"
+PRZYCISK = "button, input[type=button], input[type=submit]"
+
+
+def _oblicz(rodzaj, litry):
+    """Strona obliczenia.html po kliknięciu OBLICZ; odczyty pól przez skrypt są zapisywane w konsoli."""
+    return uruchom_js("obliczenia.html", [
+        ("wpisz", (POLA, 0), rodzaj),
+        ("wpisz", (POLA, 1), litry),
+        ("js", f"""
+            window.sprPola = [...document.querySelectorAll('{POLA}')];
+            for (const w of ['value', 'valueAsNumber']) {{
+                const opis = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, w);
+                Object.defineProperty(HTMLInputElement.prototype, w, {{...opis, get() {{
+                    if (window.sprPola.includes(this)) console.log('odczyt pola ' + ['rodzaj', 'litry'][window.sprPola.indexOf(this)]);
+                    return opis.get.call(this);
+                }}}});
+            }}"""),
+        ("klik", PRZYCISK, "OBLICZ"),
+        ("js", "window.sprPola = [];"),
+    ])
+
+
+def _koszt(strona, wartosc):
+    """Czy skrypt wyświetlił (na stronie, w alercie lub w konsoli) podany koszt?"""
+    wzor = re.compile(rf"(?<![\d.,]){wartosc}(?:[.,]0+)?(?![.,]?\d)")
+    return ktorykolwiek(html_tekst(strona, None, wzor), js_komunikat(strona, wzor), js_komunikat(strona, wzor, konsola=True))
+
+
+s_benzyna = _oblicz(1, 12)  # 48 zł
+s_olej = _oblicz(2, 12)  # 42 zł
+s_inny = _oblicz(3, 12)  # 0 zł
 
 # R.2 Zawartość witryny internetowej
 kryterium(
@@ -107,6 +167,7 @@ kryterium(
             html_element(b_lewy_s, "h2"),
             html_element(b_prawy_s, "img"),
             html_element(b_stopka_s, "p"),
+            _osobne_bloki(b_baner_s, b_menu_s, b_lewy_s, b_prawy_s, b_stopka_s),
         ),
         wszystkie(
             html_element(b_baner_o, "h1"),
@@ -114,6 +175,7 @@ kryterium(
             html_element(b_lewy_o, "h2"),
             html_element(b_prawy_o, "img"),
             html_element(b_stopka_o, "p"),
+            _osobne_bloki(b_baner_o, b_menu_o, b_lewy_o, b_prawy_o, b_stopka_o),
         ),
     ),
 )
@@ -124,12 +186,12 @@ kryterium(
         wszystkie(
             html_tekst(b_baner_s, "h1", "Całodobowa stacja paliw"),
             html_tekst(b_lewy_s, "h2", "Godziny otwarcia stacji"),
-            html_tekst(b_stopka_s, "p", "Stronę opracował:"),
+            html_podpis(b_stopka_s, "p", "Stronę opracował:"),
         ),
         wszystkie(
             html_tekst(b_baner_o, "h1", "Całodobowa stacja paliw"),
             html_tekst(b_lewy_o, "h2", "Orientacyjny koszt paliwa"),
-            html_tekst(b_stopka_o, "p", "Stronę opracował:"),
+            html_podpis(b_stopka_o, "p", "Stronę opracował:"),
         ),
     ),
 )
@@ -138,7 +200,10 @@ kryterium(
     "Na stacja.html tabela 3x3 z godzinami otwarcia (table, tr, td)",
     wszystkie(
         html_tabela("stacja.html", wierszy=3, kolumn=3, wymagaj_td=True),
-        html_tekst("stacja.html", "table", ["Dzień", "Od", "Do", "Pn - Sb", "6:00", "24:00", "Nd", "7:00"]),
+        html_wiersze_tabeli(
+            "stacja.html",
+            [("Dzień", "Od", "Do"), (re.compile(r"^pn\s*[-–—]\s*sb", re.I), ["6:00", "06:00"], "24:00"), ("Nd", ["7:00", "07:00"], "24:00")],
+        ),
     ),
 )
 kryterium(
@@ -205,8 +270,9 @@ kryterium(
     "R.3.4",
     "Po kliknięciu OBLICZ wywoływana jest funkcja ze skryptu",
     wszystkie(
-        html_zdarzenie("obliczenia.html", "button, input[type='button'], input[type='submit']", "onclick"),
+        html_zdarzenie("obliczenia.html", "button, input[type='button'], input[type='submit']", "onclick", istnieje_funkcja=True),
         js_funkcja("obliczenia.html"),
+        js_bez_bledow(s_benzyna),
     ),
 )
 kryterium(
@@ -323,11 +389,22 @@ kryterium(
 kryterium(
     "R.5.2",
     "Skrypt pobiera wartości z obu pól edycyjnych (.value)",
-    js_zawiera("obliczenia.html", r"\.value.*\.value", regex=True),
+    wszystkie(*(js_komunikat(s_benzyna, f"odczyt pola {pole}", konsola=True, dokladnie=True) for pole in ("rodzaj", "litry"))),
 )
-recznie("R.5.3", "Koszt paliwa = litry * 4 (rodzaj=1) lub litry * 3.5 (rodzaj=2)")
-recznie("R.5.4", "Dla rodzaju paliwa innego niż 1 lub 2 koszt paliwa = 0")
-recznie("R.5.5", "Wyświetlenie wyniku pod przyciskiem OBLICZ wg wzoru 'koszt paliwa: <wartość> zł'")
+kryterium(
+    "R.5.3",
+    "Koszt paliwa = litry * 4 (rodzaj=1) lub litry * 3.5 (rodzaj=2)",
+    wszystkie(_koszt(s_benzyna, 48), _koszt(s_olej, 42)),
+)
+kryterium("R.5.4", "Dla rodzaju paliwa innego niż 1 lub 2 koszt paliwa = 0", _koszt(s_inny, 0))
+kryterium(
+    "R.5.5",
+    "Wyświetlenie wyniku pod przyciskiem OBLICZ wg wzoru 'koszt paliwa: <wartość> zł'",
+    wszystkie(*(
+        html_tekst_po(s, PRZYCISK, re.compile(rf"koszt paliwa:? ?{ile}(?:[.,]0+)? ?z[łl]", re.I))
+        for s, ile in ((s_benzyna, 48), (s_olej, 42), (s_inny, 0))
+    )),
+)
 
 kryterium("Pliki", "Plik przeglądarka.txt istnieje i nie jest pusty", przegladarka_ok())
 
