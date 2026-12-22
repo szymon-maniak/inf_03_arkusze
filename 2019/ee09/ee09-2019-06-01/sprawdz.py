@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2019-06-01", baza="wedkowanie", import_sql="baza.sql")
+start("ee09-2019-06-01", baza="wedkowanie", import_sql="baza.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -40,36 +40,52 @@ kryterium(
 kryterium(
     "R.1.4",
     "Zapytanie 2: ryby_id i wymiar_ochronny z tabeli okres_ochronny dla wymiar_ochronny < 50 (5 rekordów)",
-    zapytanie(
-        2,
-        wierszy=5,
-        kolumn=2,
-        nazwy_kolumn=["ryby_id", "wymiar_ochronny"],
-        wszystkie_wiersze=[
-            (2, 30),
-            (4, 15),
-            (6, 0),
-            (7, 0),
-            (8, 25),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=5,
+            kolumn=2,
+            nazwy_kolumn=["ryby_id", "wymiar_ochronny"],
+            wszystkie_wiersze=[
+                (2, 30),
+                (4, 15),
+                (6, 0),
+                (7, 0),
+                (8, 25),
+            ],
+            kolejnosc=False,
+        ),
+        # w danych z arkusza nie ma wymiarów między 30 a 50
+        zapytanie_jak_wzor(
+            2,
+            "SELECT ryby_id, wymiar_ochronny FROM okres_ochronny WHERE wymiar_ochronny < 50",
+            przed="UPDATE okres_ochronny SET wymiar_ochronny = 49 WHERE id = 5",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa, akwen, wojewodztwo dla łowisk będących jeziorami (rodzaj = 2, relacja, 2 rekordy)",
-    zapytanie(
-        3,
-        wierszy=2,
-        kolumn=3,
-        nazwy_kolumn=["nazwa", "akwen", "wojewodztwo"],
-        wszystkie_wiersze=[
-            ("Sandacz", "Zbiornik Bukowka", "Dolnoslaskie"),
-            ("Karp", "Jeziorko Bartbetowskie", "Warminsko-Mazurskie"),
-        ],
-        kolejnosc=False,
-        sql_zawiera=r"\b(?:JOIN|,)\s*`?lowisko`?\b",
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=2,
+            kolumn=3,
+            nazwy_kolumn=["nazwa", "akwen", "wojewodztwo"],
+            wszystkie_wiersze=[
+                ("Sandacz", "Zbiornik Bukowka", "Dolnoslaskie"),
+                ("Karp", "Jeziorko Bartbetowskie", "Warminsko-Mazurskie"),
+            ],
+            kolejnosc=False,
+            sql_zawiera=r"\b(?:JOIN|,)\s*`?(?:lowisko|ryby)`?\b",
+        ),
+        # w danych z arkusza nie ma łowiska z rodzaj = 1 (morze)
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nazwa, akwen, wojewodztwo FROM ryby JOIN lowisko ON ryby.id = lowisko.ryby_id WHERE rodzaj = 2",
+            przed="UPDATE lowisko SET rodzaj = 1 WHERE id = 4; UPDATE lowisko SET rodzaj = 2 WHERE id = 6",
+        ),
     ),
 )
 
@@ -137,8 +153,7 @@ kryterium(
     wszystkie(
         html_tekst(b_baner, "h1", "Portal dla wędkarzy"),
         html_tekst(b_lewy, "h2", "Ryby drapieżne naszych wód"),
-        html_element(b_stopka, "p", min_ile=1),
-        html_tekst(b_stopka, "p", "Stronę wykonał"),
+        html_podpis(b_stopka, "p", "Stronę wykonał:"),
     ),
 )
 
