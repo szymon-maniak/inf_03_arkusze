@@ -1,12 +1,15 @@
+import json
 import re
 import sys
 from pathlib import Path
+
+from PIL import Image, ImageStat
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2024-06-09", baza="wycieczki", uzytkownicy=["Ewa@localhost"])
+start("inf03-2024-06-09", baza="wycieczki", uzytkownicy=["Ewa@localhost"], bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy wycieczki udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -14,53 +17,78 @@ kryterium("R.1.2", "Zapisany plik kwerendy.txt z co najmniej jednym zapytaniem S
 kryterium(
     "R.1.3",
     "Zapytanie 1: miejsce i liczbaDni dla wycieczek o cenie < 1000 (5 rekordów)",
-    zapytanie(
-        1,
-        wierszy=5,
-        kolumn=2,
-        nazwy_kolumn=["miejsce", "liczbaDni"],
-        wszystkie_wiersze=[
-            ("Gdańsk", 2),
-            ("Kraków", 3),
-            ("Niedzica", 1),
-            ("Szklarska Poręba", 4),
-            ("Wrocław", 2),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=5,
+            kolumn=2,
+            nazwy_kolumn=["miejsce", "liczbaDni"],
+            wszystkie_wiersze=[
+                ("Gdańsk", 2),
+                ("Kraków", 3),
+                ("Niedzica", 1),
+                ("Szklarska Poręba", 4),
+                ("Wrocław", 2),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT miejsce, liczbaDni FROM wycieczki WHERE cena < 1000",
+            przed="UPDATE wycieczki SET cena = 1000 WHERE id = 4; UPDATE wycieczki SET cena = 999 WHERE id = 6",
+        ),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: liczbaDni i średnia cena (alias sredniaCena) pogrupowane wg liczby dni (5 rekordów)",
-    zapytanie(
-        2,
-        wierszy=5,
-        kolumn=2,
-        nazwy_kolumn={1: "sredniaCena"},
-        wszystkie_wiersze=[
-            (1, 150),
-            (2, 350),
-            (3, 500),
-            (4, 540),
-            (7, 1350),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=5,
+            kolumn=2,
+            nazwy_kolumn={1: "sredniaCena"},
+            wszystkie_wiersze=[
+                (1, 150),
+                (2, 350),
+                (3, 500),
+                (4, 540),
+                (7, 1350),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT liczbaDni, AVG(cena) FROM wycieczki GROUP BY liczbaDni",
+            przed="UPDATE wycieczki SET liczbaDni = 5 WHERE id = 1; UPDATE wycieczki SET cena = 1000 WHERE id = 4",
+        ),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: miejsce i nazwa zdjęcia dla wycieczek o cenie > 500 (3 rekordy)",
-    zapytanie(
-        3,
-        wierszy=3,
-        kolumn=2,
-        nazwy_kolumn=["miejsce", "nazwa"],
-        wszystkie_wiersze=[
-            ("Pieniny", "4.jpg"),
-            ("Szklarska Poręba", "5.jpg"),
-            ("Tatry", "6.jpg"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=3,
+            kolumn=2,
+            nazwy_kolumn=["miejsce", "nazwa"],
+            wszystkie_wiersze=[
+                ("Pieniny", "4.jpg"),
+                ("Szklarska Poręba", "5.jpg"),
+                ("Tatry", "6.jpg"),
+            ],
+            kolejnosc=False,
+        ),
+        # zasady dopuszczają też porównanie kluczy głównych
+        zapytanie_jak_wzor(
+            3,
+            [
+                f"SELECT miejsce, nazwa FROM wycieczki JOIN zdjecia ON wycieczki.id = {klucz} WHERE cena > 500"
+                for klucz in ("Wycieczki_id", "zdjecia.id")
+            ],
+            przed="UPDATE wycieczki SET cena = 501 WHERE id = 1; UPDATE zdjecia SET Wycieczki_id = 1 WHERE id = 2",
+        ),
     ),
 )
 kryterium(
@@ -68,7 +96,7 @@ kryterium(
     "Zapytanie 4: utworzenie użytkownika Ewa@localhost z hasłem Ewa!Ewa",
     wszystkie(
         zapytanie(4, sql_zawiera=r"Ewa!Ewa"),
-        sql_uzytkownik("Ewa", "localhost"),
+        sql_haslo("Ewa", "Ewa!Ewa", "localhost"),
     ),
 )
 
@@ -82,12 +110,59 @@ if b_srodkowy.tag is None:
     b_srodkowy = blok("galeria.html", zawiera_selektor="img[src='1.jpg']")
 b_miniatury = blok("galeria.html", zawiera_selektor="img[src='7.jpg']")
 SEL_PRZYCISK = "button, input[type='button'], input[type='submit']"
+SEMANTYCZNE = ["main", "section", "article", "aside", "nav"]
+
+
+def _blok_semantyczny(b):
+    """Czy blok jest semantycznym znacznikiem HTML5 albo blokiem div zagnieżdżonym w takim znaczniku?"""
+    ok = b.tag is not None and (b.tag.name in SEMANTYCZNE or b.tag.find_parent(SEMANTYCZNE) is not None)
+    return ok, f"blok nie jest semantycznym znacznikiem sekcji: {b.opis}"
+
+
+def _bez_kresek():
+    """Czy na brzegach zdjęcia nie ma czarnych kresek (dopuszczalny 1 px niedokładnego przycięcia)?"""
+    ok, powod = obraz("6.jpg", 640, 427, format="JPG")
+    if not ok:
+        return False, powod
+    im = Image.open(sprawdzarka._sciezka_rozwiazania("6.jpg")).convert("L")
+    czarne = [x for x in range(im.width) if ImageStat.Stat(im.crop((x, 0, x + 1, im.height))).mean[0] < 30]
+    return len(czarne) <= 1, f"6.jpg: widoczna jest czarna kreska ({len(czarne)} px)"
+
+
+def _sciezka(b):
+    """Selektor CSS prowadzący do tego jednego elementu (dla kroków "js" w uruchom_js)."""
+    czesci, el = [], b.tag
+    while el is not None and el.name not in ("body", "html", "[document]"):
+        czesci.append(f"{el.name}:nth-of-type({len(el.find_previous_siblings(el.name)) + 1})")
+        el = el.parent
+    return " > ".join(["body", *reversed(czesci)])
+
+
+def _klikaj(przyciski):
+    """Klika kolejno "<" i ">", a po każdym kliknięciu zapisuje nazwę zdjęcia z bloku środkowego."""
+    zapisz = f"console.log('@zdjecie ' + document.querySelector({json.dumps(_sciezka(b_srodkowy) + ' img')}).src.split('/').pop())"
+    strona = uruchom_js("galeria.html", [
+        krok for znak in przyciski for krok in (("klik", (SEL_PRZYCISK, "<>".index(znak))), ("js", zapisz))
+    ])
+    return strona.blad, [k.split(" ", 1)[1] for k in strona.konsola if k.startswith("@zdjecie ")]
+
+
+def _zdjecia(wynik_klikania, oczekiwane, od=0):
+    """Czy po kliknięciach (licząc od numeru `od`) w bloku środkowym były kolejno zdjęcia o podanych numerach?"""
+    blad, zdjecia = wynik_klikania
+    if blad:
+        return False, blad
+    ocz = [f"{nr}.jpg" for nr in oczekiwane]
+    return zdjecia[od:od + len(ocz)] == ocz, f"kolejne zdjęcia to {', '.join(zdjecia[od:od + len(ocz)])}, oczekiwano {', '.join(ocz)}"
+
+
+w_prawo, w_lewo, w_prawo_i_lewo = _klikaj(">>>>>>>"), _klikaj("<<<"), _klikaj(">><")
 
 # R.2 Zawartość witryny internetowej
 kryterium(
     "R.2.1",
-    "6.jpg przycięto do dokładnych wymiarów 640x427 px (format JPG)",
-    obraz("6.jpg", 640, 427, format="JPG"),
+    "6.jpg przycięto do czarnych kresek (nie są widoczne), dokładne wymiary 640x427 px (format JPG)",
+    wszystkie(_bez_kresek(), obraz_z_oryginalu("6.jpg", kadr=(239, 0, 879, 427))),
 )
 kryterium(
     "R.2.2",
@@ -100,12 +175,7 @@ kryterium(
     "Podział strony na bloki (baner, lewy, środkowy, prawy, miniatur, stopka) ze znacznikami semantycznymi",
     wszystkie(
         html_semantyczne("galeria.html", ["header", "footer"]),
-        ktorykolwiek(
-            html_semantyczne("galeria.html", ["main"]),
-            html_semantyczne("galeria.html", ["section"]),
-            html_semantyczne("galeria.html", ["aside"]),
-            html_semantyczne("galeria.html", ["article"]),
-        ),
+        *(_blok_semantyczny(b) for b in (b_lewy, b_srodkowy, b_prawy, b_miniatury)),
         html_element(b_lewy, SEL_PRZYCISK),
         html_element(b_prawy, SEL_PRZYCISK),
         html_element(b_srodkowy, "img"),
@@ -118,7 +188,7 @@ kryterium(
     wszystkie(
         html_tekst(b_baner, "h1", "Zwiedzamy Polskę"),
         html_tekst(b_stopka, "h3", "Autorem galerii jest:"),
-        html_element(b_stopka, "p", min_ile=1),
+        html_podpis(b_stopka, "p:not(:has(a))"),
     ),
 )
 kryterium(
@@ -174,21 +244,13 @@ recznie("R.3.1", "Układ bloków w przeglądarce zgodny z obrazem 2 w arkuszu")
 kryterium(
     "R.3.2",
     "Odnośnik 'Więcej zdjęć' do http://pixabay.com otwierany w nowej karcie (target='_blank')",
-    wszystkie(
-        ktorykolwiek(
-            html_link(b_stopka, href="http://pixabay.com", tekst="Więcej zdjęć"),
-            html_link(b_stopka, href="http://pixabay.com/", tekst="Więcej zdjęć"),
-            html_link(b_stopka, href="https://pixabay.com", tekst="Więcej zdjęć"),
-            html_link(b_stopka, href="https://pixabay.com/", tekst="Więcej zdjęć"),
-        ),
-        html_atrybut(b_stopka, "a", "target", "_blank"),
-    ),
+    html_link_zewnetrzny(b_stopka, "pixabay.com", tekst="Więcej zdjęć", nowa_karta=True),
 )
 kryterium(
     "R.3.3",
     "Wybranie przynajmniej jednego przycisku wywołuje funkcję skryptu",
     wszystkie(
-        html_zdarzenie("galeria.html", SEL_PRZYCISK, "onclick"),
+        html_zdarzenie("galeria.html", SEL_PRZYCISK, "onclick", istnieje_funkcja=True),
         js_funkcja("galeria.html"),
     ),
 )
@@ -237,7 +299,7 @@ kryterium(
         css_dla("styl.css", b_srodkowy, "height", "527px"),
         css_dla("styl.css", b_prawy, "height", "527px"),
         css_dla("styl.css", b_miniatury, "height", "70px"),
-        css_dla("styl.css", b_miniatury, "height", "70px", selektor_html="img"),
+        css_dla("styl.css", b_miniatury, "height", "70px", selektor_html="img", wszystkie=True),
     ),
 )
 kryterium(
@@ -294,47 +356,41 @@ kryterium(
 )
 
 
-def _dekl_elementu(blok_ref, selektor_html, pseudoklasa=None):
-    if blok_ref.tag is None:
-        return {}, {}
-    reguly, keyframes, blad = sprawdzarka._parsuj_css("styl.css")
-    if blad:
-        return {}, {}
-    soup = blok_ref.strona.soup
-    tagi = blok_ref.tag.select(selektor_html)
-    if not tagi:
-        return {}, keyframes
-    tag = tagi[0]
-    pasujace = []
-    for sel, dekl in reguly.items():
-        if sprawdzarka._selektor_pasuje_do_tagu(soup, tag, sel, wymagana_pseudoklasa=pseudoklasa):
-            pasujace.append((sprawdzarka._specyficznosc_selektora(sel), dekl))
-    pasujace.sort(key=lambda x: x[0])
+def _dekl_elementu(tag, soup, pseudoklasa=None):
+    """Deklaracje CSS dotyczące elementu (z uwzględnieniem ważności selektorów)."""
     out = {}
-    for _, d in pasujace:
+    for d in sprawdzarka._deklaracje_tagu(list(sprawdzarka._parsuj_css("styl.css")[0].items()), soup, tag, pseudoklasa):
         out.update(d)
-    return out, keyframes
+    return out
+
+
+def _animacja(dekl):
+    """Zwraca (nazwa, czas trwania w sekundach, {"0%": deklaracje, "100%": deklaracje}, powód błędu) animacji elementu."""
+    keyframes = sprawdzarka._parsuj_css("styl.css")[1]
+    slowa = f"{dekl.get('animation-name', '')} {dekl.get('animation-duration', '')} {dekl.get('animation', '')}".split()
+    # pierwszy czas w skrócie animation to czas trwania, a drugi - opóźnienie
+    czasy = [float(m.group(1)) / (1000 if m.group(2) == "ms" else 1) for s in slowa if (m := re.fullmatch(r"(\d*\.?\d+)(m?s)", s, re.I))]
+    nazwa = next((s for s in slowa if s in keyframes), None)
+    if nazwa is None:
+        return None, None, {}, f"brak animacji z regułą @keyframes (znaleziono: {list(keyframes)})"
+    klatki = {}
+    for sel, d in sprawdzarka._parsuj_reguly_blokowe(keyframes[nazwa]).items():
+        klatki.setdefault({"from": "0%", "to": "100%"}.get(sel.lower(), sel), {}).update(d)
+    return nazwa, czasy[0] if czasy else None, klatki, None
 
 
 def _sprawdz_animacje_miniatur():
-    dekl, keyframes = _dekl_elementu(b_miniatury, "img")
-    anim = dekl.get("animation", "")
-    anim_name = dekl.get("animation-name", "")
-    anim_dur = dekl.get("animation-duration", "")
-    czas_ok = bool(re.search(r"\b4s\b|\b4000ms\b", anim_dur + " " + anim, re.I))
-    if not czas_ok:
-        return False, "dla obrazów miniatur brak czasu trwania animacji 4s"
-    nazwa = anim_name.strip()
-    if not nazwa and anim:
-        for kf_n in keyframes:
-            if re.search(rf"\b{re.escape(kf_n)}\b", anim):
-                nazwa = kf_n
-                break
-    if not nazwa or nazwa not in keyframes:
-        return False, f"brak reguły @keyframes dla animacji miniatur (znaleziono: {list(keyframes.keys())})"
-    cialo = keyframes[nazwa]
-    if not (re.search(r"padding-left\s*:\s*50px", cialo, re.I) and re.search(r"padding-left\s*:\s*0(?:px)?", cialo, re.I)):
-        return False, f"@keyframes {nazwa} nie zmienia padding-left z 50px na 0px"
+    if b_miniatury.tag is None:
+        return False, "nie znaleziono bloku miniatur"
+    for img in b_miniatury.tag.select("img"):
+        nazwa, czas, klatki, blad = _animacja(_dekl_elementu(img, b_miniatury.strona.soup))
+        if blad:
+            return False, f"dla obrazów miniatur {blad}"
+        if czas != 4:
+            return False, f"animacja miniatur trwa {czas} s, oczekiwano 4 s"
+        for klatka, wartosc in (("0%", "50px"), ("100%", "0")):
+            if not sprawdzarka._sprawdz_dekl(klatki.get(klatka, {}), "padding-left", wartosc):
+                return False, f"@keyframes {nazwa}: w klatce {klatka} brak padding-left: {wartosc}"
     return True, ""
 
 
@@ -345,32 +401,25 @@ kryterium(
 )
 
 
+def _skala(dekl):
+    """Skala elementu jako liczba (120% = 1.2) z właściwości transform: scale(...) albo scale."""
+    m = re.search(r"\bscale\(\s*([\d.]+)(%?)", dekl.get("transform", ""), re.I) or re.match(r"([\d.]+)(%?)", dekl.get("scale", ""))
+    return round(float(m.group(1)) / (100 if m.group(2) else 1), 3) if m else None
+
+
 def _sprawdz_animacje_hover_srodkowy():
-    dekl, keyframes = _dekl_elementu(b_srodkowy, "img", pseudoklasa="hover")
-    skala_str = (dekl.get("transform") or "") + " " + (dekl.get("scale") or "")
-    skala_ok = bool(re.search(r"scale\s*\(\s*(?:120%|1\.2)\s*\)|\b120%|\b1\.2\b", skala_str, re.I))
-    if not skala_ok:
+    if b_srodkowy.tag is None:
+        return False, "nie znaleziono bloku środkowego"
+    dekl = _dekl_elementu(b_srodkowy.tag.select_one("img"), b_srodkowy.strona.soup, "hover")
+    if _skala(dekl) != 1.2:
         return False, "dla :hover obrazu ze środkowego bloku brak skali 120% (scale(1.2) / scale(120%))"
-    anim = dekl.get("animation", "")
-    anim_name = dekl.get("animation-name", "")
-    anim_dur = dekl.get("animation-duration", "")
-    czas_ok = bool(re.search(r"\b5s\b|\b5000ms\b", anim_dur + " " + anim, re.I))
-    if not czas_ok:
-        return False, "dla :hover obrazu ze środkowego bloku brak czasu trwania animacji 5s"
-    nazwa = anim_name.strip()
-    if not nazwa and anim:
-        for kf_n in keyframes:
-            if re.search(rf"\b{re.escape(kf_n)}\b", anim):
-                nazwa = kf_n
-                break
-    if not nazwa or nazwa not in keyframes:
-        return False, f"brak reguły @keyframes dla animacji :hover (znaleziono: {list(keyframes.keys())})"
-    cialo = keyframes[nazwa]
-    ma_100 = bool(re.search(r"scale\s*\(\s*(?:100%|1(?:\.0)?)\s*\)|scale\s*:\s*(?:100%|1(?:\.0)?(?![\d.]))", cialo, re.I))
-    ma_120 = bool(re.search(r"scale\s*\(\s*(?:120%|1\.2)\s*\)|scale\s*:\s*(?:120%|1\.2(?![\d.]))", cialo, re.I))
-    if not (ma_100 and ma_120):
-        return False, f"@keyframes {nazwa} nie zmienia skali ze 100% na 120%"
-    return True, ""
+    nazwa, czas, klatki, blad = _animacja(dekl)
+    if blad:
+        return False, f"dla :hover obrazu ze środkowego bloku {blad}"
+    if czas != 5:
+        return False, f"animacja :hover trwa {czas} s, oczekiwano 5 s"
+    skale = _skala(klatki.get("0%", {})), _skala(klatki.get("100%", {}))
+    return skale == (1, 1.2), f"@keyframes {nazwa} zmienia skalę z {skale[0]} na {skale[1]}, oczekiwano z 1 (100%) na 1.2 (120%)"
 
 
 kryterium(
@@ -385,10 +434,18 @@ kryterium(
     "Skrypt JavaScript podpięty i zawiera instrukcje JS",
     wszystkie(html_skrypt("galeria.html"), js_istnieje("galeria.html")),
 )
-recznie("R.5.2", "Po wybraniu '>' obraz w bloku środkowym zmienia się na następny (np. 1.jpg -> 2.jpg)")
-recznie("R.5.3", "Gdy wyświetlany jest 7.jpg, wybranie '>' wyświetla 1.jpg")
-recznie("R.5.4", "Po wybraniu '<' obraz w bloku środkowym zmienia się na poprzedni (np. 3.jpg -> 2.jpg)")
-recznie("R.5.5", "Gdy wyświetlany jest 1.jpg, wybranie '<' wyświetla 7.jpg")
+kryterium(
+    "R.5.2",
+    "Po wybraniu '>' obraz w bloku środkowym zmienia się na następny (np. 1.jpg -> 2.jpg)",
+    _zdjecia(w_prawo, [2, 3, 4, 5, 6, 7]),
+)
+kryterium("R.5.3", "Gdy wyświetlany jest 7.jpg, wybranie '>' wyświetla 1.jpg", _zdjecia(w_prawo, [7, 1], od=5))
+kryterium(
+    "R.5.4",
+    "Po wybraniu '<' obraz w bloku środkowym zmienia się na poprzedni (np. 3.jpg -> 2.jpg)",
+    ktorykolwiek(_zdjecia(w_prawo_i_lewo, [3, 2], od=1), _zdjecia(w_lewo, [7, 6, 5])),
+)
+kryterium("R.5.5", "Gdy wyświetlany jest 1.jpg, wybranie '<' wyświetla 7.jpg", _zdjecia(w_lewo, [7]))
 recznie("R.5.6", "Znaczące nazewnictwo zmiennych i funkcji w języku polskim lub angielskim")
 
 kryterium("Pliki", "Plik przeglądarka.txt istnieje i nie jest pusty", przegladarka_ok())
