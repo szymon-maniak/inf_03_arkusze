@@ -1,12 +1,13 @@
 """Sprawdzarka e14-2019-01-07."""
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-01-07", baza="sklep", import_sql="baza.sql")
+start("e14-2019-01-07", baza="sklep", import_sql="baza.sql", bez_komentarzy=True)
 
 S = "sklep.php"
 CSS = "styl1.css"
@@ -15,6 +16,12 @@ CSS = "styl1.css"
 # R.1 Operacje na bazie danych
 # ---------------------------------------------------------------------------
 
+# Dodatkowe podzespoły (id, typ, producent, nazwa, opis, dostępność, cena): w danych z arkusza procesory
+# to cztery pierwsze rekordy, a dostępne podzespoły kosztują do 380 albo od 535 zł
+NOWE = """INSERT INTO podzespoly VALUES
+    (20, 1, 9, 'CPU Test', 'Procesor testowy', 1, 400), (21, 2, 1, 'RAM Test', 'RAM testowy', 1, 450),
+    (22, 6, 2, 'HDD Test', 'Dysk testowy', 0, 100), (23, 5, 9, 'GPU Test', 'Karta testowa', 1, 399)"""
+
 recznie("R.1.1", "Import tabel do bazy sklep udokumentowany zrzutem import.png (cały ekran z paskiem zadań)")
 
 kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy_istnieja(4))
@@ -22,36 +29,49 @@ kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa, opis, cena procesorów (4 rekordy: Core i5-7640X, Core i3-6300, Core i7-6700K, X6 FX-6350)",
-    zapytanie(
-        1,
-        wierszy=4,
-        kolumn=3,
-        nazwy_kolumn=["nazwa", "opis", "cena"],
-        warunek_wierszy=lambda w: {str(r[0]) for r in w} == {"Core i5-7640X", "Core i3-6300", "Core i7-6700K", "X6 FX-6350"},
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=4,
+            kolumn=3,
+            nazwy_kolumn=["nazwa", "opis", "cena"],
+            warunek_wierszy=lambda w: {str(r[0]) for r in w} == {"Core i5-7640X", "Core i3-6300", "Core i7-6700K", "X6 FX-6350"},
+        ),
+        zapytanie_jak_wzor(1, "SELECT nazwa, opis, cena FROM podzespoly WHERE typy_id = 1", przed=NOWE),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id i nazwa dostępnych podzespołów o cenie poniżej 400 (id 4, 11, 12)",
-    zapytanie(
-        2,
-        wierszy=3,
-        kolumn=2,
-        nazwy_kolumn=["id", "nazwa"],
-        warunek_wierszy=lambda w: {int(r[0]) for r in w} == {4, 11, 12},
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=3,
+            kolumn=2,
+            nazwy_kolumn=["id", "nazwa"],
+            warunek_wierszy=lambda w: {int(r[0]) for r in w} == {4, 11, 12},
+        ),
+        zapytanie_jak_wzor(2, "SELECT id, nazwa FROM podzespoly WHERE dostepnosc = 1 AND cena < 400", przed=NOWE),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa i kategoria (relacja) dla procesorów (4 rekordy kategorii Procesor)",
-    zapytanie(
-        3,
-        wierszy=4,
-        kolumn=2,
-        nazwy_kolumn=["nazwa", "kategoria"],
-        warunek_wierszy=lambda w: all(str(r[1]) == "Procesor" for r in w),
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=4,
+            kolumn=2,
+            nazwy_kolumn=["nazwa", "kategoria"],
+            warunek_wierszy=lambda w: all(str(r[1]) == "Procesor" for r in w),
+        ),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nazwa, kategoria FROM podzespoly JOIN typy ON podzespoly.typy_id = typy.id WHERE typy_id = 1",
+            przed=NOWE,
+        ),
     ),
 )
 
@@ -95,7 +115,7 @@ def _rozne_bloki(*bloki):
 kryterium(
     "R.2.1",
     "Obraz komputer.png: wysokość 270px, szerokość 330px (±5px), zachowana przezroczystość",
-    obraz("komputer.png", szerokosc=330, wysokosc=270, tolerancja=5, przezroczyste=True, format="PNG"),
+    obraz("komputer.png", szerokosc=330, wysokosc=270, tolerancja_szer=5, przezroczyste=True, format="PNG"),
 )
 
 kryterium(
@@ -115,19 +135,20 @@ else:
 
 kryterium(
     "R.2.5",
-    "Blok formularza: h2 'Hurtownia Komputerowa'; blok główny: h1 'Podzespoły we wskazanej kategorii'; stopka: h3 'Hurtownia działa od poniedziałku do soboty w godzinach ...' i paragraf z PESEL",
+    "Blok formularza: h2 'Hurtownia Komputerowa'; blok główny: h1 'Podzespoły we wskazanej kategorii'; stopka: h3 'Hurtownia działa od poniedziałku do soboty w godzinach 700-1600' i paragraf z PESEL",
     wszystkie(
         html_tekst(b_form, "h2", "Hurtownia Komputerowa"),
         html_tekst(b_glowny, "h1", "Podzespoły we wskazanej kategorii"),
         html_tekst(b_stopka, "h3", "Hurtownia działa od poniedziałku do soboty w godzinach"),
-        html_tekst(b_stopka, "p", "Stronę wykonał:"),
+        html_tekst(b_stopka, "h3", re.compile(r"godzinach\W*7\W*00\W*16\W*00")),
+        html_podpis(b_stopka, "p", "Stronę wykonał:"),
     ),
 )
 
 kryterium(
     "R.2.6",
     "Godziny zapisane z indeksem górnym <sup> (7<sup>00</sup>-16<sup>00</sup>)",
-    html_element(b_stopka, "h3 sup", min_ile=1),
+    html_tekst(b_stopka, "h3 sup", "00", dokladnie=True, wszystkie=True),
 )
 
 kryterium(
@@ -162,8 +183,7 @@ kryterium(
     "Blok listy: lista punktowana 'Sprzęt' (zagnieżdżona lista numerowana z 6 elementami) i 'Oprogramowanie'",
     wszystkie(
         _lista(),
-        html_element(b_lista, "ul ol li", dokladnie=6),
-        html_tekst(b_lista, "ol li", ["Procesory", "Pamięci RAM", "Monitory", "Obudowy", "Karty graficzne", "Dyski twarde"]),
+        html_wartosci(b_lista, "ul ol li", ["Procesory", "Pamięci RAM", "Monitory", "Obudowy", "Karty graficzne", "Dyski twarde"]),
     ),
 )
 
@@ -211,8 +231,8 @@ kryterium(
     "R.3.5",
     "Odnośniki 'Intel' -> http://intel.pl oraz 'AMD' -> http://amd.pl",
     wszystkie(
-        html_tekst(b_stopka, "a[href*='intel.pl']", "Intel"),
-        html_tekst(b_stopka, "a[href*='amd.pl']", "AMD"),
+        html_link_zewnetrzny(b_stopka, "intel.pl", "Intel"),
+        html_link_zewnetrzny(b_stopka, "amd.pl", "AMD"),
     ),
 )
 
@@ -342,26 +362,32 @@ kryterium(
     kod_php(S, r"\b(while|for|foreach)\b\s*\("),
 )
 
-_G_POST = blok(s_post, zawiera_selektor="h1")
-_G_POST2 = blok(s_post2, zawiera_selektor="h1")
+# Każdy typ podzespołu na danych z dodatkowymi rekordami, więc wyniki muszą pochodzić z bazy
+wykonaj_sql(NOWE)
+PODZESPOLY = sql_wiersze("SELECT typy_id, nazwa, opis, cena FROM podzespoly")
+S_TYPY = {typ: wyslij_formularz(S, [str(typ)]) for typ in (1, 2, 5, 6)}
+wykonaj_sql("DELETE FROM podzespoly WHERE id >= 20")
+
+
+def _podzespoly_typu(typ):
+    """Czy dla wpisanego typu są wszystkie jego podzespoły, każdy w osobnym akapicie, i żadnych innych?"""
+    b = blok(S_TYPY[typ], zawiera_selektor="h1")
+    ok, powod = html_wartosci(
+        b, "p", [f"{nazwa} {opis} CENA: {cena:g}" for t, nazwa, opis, cena in PODZESPOLY if t == typ],
+        dokladnie=False, tylko_te=False, kolejnosc=False,
+    )
+    if not ok:
+        return False, f"kategoria {typ}: {powod}"
+    inne = [opis for t, _, opis, _ in PODZESPOLY if t != typ and html_tekst(b, None, opis)[0]]
+    return not inne, f"dla kategorii {typ} wyświetlono podzespół innego typu: {inne[0] if inne else ''}"
+
 
 kryterium(
     "R.5.7",
-    "Rekordy zgodne z wartością pola (1 – procesory, 2 – RAM) w formacie '<nazwa> <opis> CENA: <cena>', każdy w osobnym akapicie",
+    "Rekordy zgodne z wartością pola (1 – procesory, 2 – RAM itd.) w formacie '<nazwa> <opis> CENA: <cena>', każdy w osobnym akapicie",
     wszystkie(
-        html_element(_G_POST, "p", min_ile=4),
-        html_tekst(
-            _G_POST,
-            "p",
-            [
-                "Core i5-7640X Procesor Intel Core i5-7640X 4,2 GHz LGA 2066 Box CENA: 1000",
-                "X6 FX-6350 Procesor AMD X6 FX-6350 s.AM3+ BOX CENA: 380",
-            ],
-        ),
-        nie_(html_tekst(_G_POST, "p", "Savage"), "dla kategorii 1 wyświetlono pamięci RAM"),
-        html_tekst(_G_POST2, "p", "Signature RAM Patriot Signature DDR3 8GB (2x4GB) 1600 CL9 PSD38G1600KH CENA: 250"),
-        nie_(html_tekst(_G_POST2, "p", "Core i5"), "dla kategorii 2 wyświetlono procesory"),
-        kod_php(S, r"SELECT\s+.+\s+FROM\s+`?podzespoly`?\s+WHERE\s+.*typy_id"),
+        (bool(PODZESPOLY), "brak danych w tabeli podzespoly"),
+        *[_podzespoly_typu(typ) for typ in S_TYPY],
     ),
 )
 
