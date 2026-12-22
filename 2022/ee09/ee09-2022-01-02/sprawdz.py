@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2022-01-02", baza="prognoza", import_sql="baza2.sql")
+start("ee09-2022-01-02", baza="prognoza", import_sql="baza2.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,40 +21,65 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: wszystkie pola z tabeli pogoda dla miasta_id=1, rosnąco wg data_prognozy (9 rekordów)",
-    zapytanie(
-        1,
-        wierszy=9,
-        kolumn=7,
-        warunek_wierszy=lambda w: [int(r[0]) for r in w] == [2, 3, 4, 5, 6, 7, 8, 9, 1],
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=9,
+            kolumn=7,
+            warunek_wierszy=lambda w: ([int(r[0]) for r in w] == [2, 3, 4, 5, 6, 7, 8, 9, 1], "zła kolejność lub zły wybór rekordów (id kolejno: 2, 3, 4, 5, 6, 7, 8, 9, 1)"),
+        ),
+        # rekord innego miasta przypisany do miasta nr 1 i data wymagająca sortowania
+        zapytanie_jak_wzor(
+            1,
+            "SELECT * FROM pogoda WHERE miasta_id = 1 ORDER BY data_prognozy",
+            przed="UPDATE pogoda SET miasta_id = 1, data_prognozy = '2019-04-01' WHERE id = 17; UPDATE pogoda SET miasta_id = 2 WHERE id = 3",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id i data_prognozy z tabeli pogoda dla opady > 30 (id: 1, 7, 8)",
-    zapytanie(
-        2,
-        wierszy=3,
-        kolumn=2,
-        nazwy_kolumn=["id", "data_prognozy"],
-        warunek_wierszy=lambda w: {int(r[0]) for r in w} == {1, 7, 8},
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=3,
+            kolumn=2,
+            nazwy_kolumn=["id", "data_prognozy"],
+            wszystkie_wiersze=[(1, "2019-05-31"), (7, "2019-05-15"), (8, "2019-05-16")],
+            kolejnosc=False,
+        ),
+        # opady na granicy warunku: 30 (nie) i 31 (tak)
+        zapytanie_jak_wzor(
+            2,
+            "SELECT id, data_prognozy FROM pogoda WHERE opady > 30",
+            przed="UPDATE pogoda SET opady = 31 WHERE id = 10; UPDATE pogoda SET opady = 30 WHERE id = 7",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: data_prognozy, temperatura_noc i nazwa miasta dla temperatura_noc < 6",
-    zapytanie(
-        3,
-        wierszy=3,
-        kolumn=3,
-        nazwy_kolumn=["data_prognozy", "temperatura_noc", "nazwa"],
-        warunek_wierszy=lambda w: {(str(r[0]), int(r[1]), str(r[2])) for r in w}
-        == {
-            ("2019-05-14", 5, "Wroclaw"),
-            ("2019-05-12", 5, "Poznan"),
-            ("2019-05-13", 5, "Poznan"),
-        },
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=3,
+            kolumn=3,
+            nazwy_kolumn=["data_prognozy", "temperatura_noc", "nazwa"],
+            wszystkie_wiersze=[
+                ("2019-05-14", 5, "Wroclaw"),
+                ("2019-05-12", 5, "Poznan"),
+                ("2019-05-13", 5, "Poznan"),
+            ],
+            kolejnosc=False,
+        ),
+        # inne miasta oraz temperatury na granicy warunku: 6 (nie) i 4 (tak)
+        zapytanie_jak_wzor(
+            3,
+            "SELECT data_prognozy, temperatura_noc, nazwa FROM pogoda JOIN miasta ON miasta.id = pogoda.miasta_id WHERE temperatura_noc < 6",
+            przed="UPDATE pogoda SET miasta_id = 6 WHERE id = 11; UPDATE pogoda SET temperatura_noc = 6 WHERE id = 12; UPDATE pogoda SET temperatura_noc = 4 WHERE id = 1",
+        ),
     ),
 )
 
@@ -65,12 +90,13 @@ kryterium(
         zapytanie(4),
         sql_sprawdz(
             "SHOW COLUMNS FROM miasta",
-            warunek_wierszy=lambda w: any(
-                r[0].lower() == "wojewodztwo"
-                and any(t in str(r[1]).lower() for t in ("text", "char"))
-                for r in w
+            warunek_wierszy=lambda w: (
+                any(r[0].lower() == "wojewodztwo" and any(t in str(r[1]).lower() for t in ("text", "char")) for r in w),
+                "brak kolumny wojewodztwo typu tekstowego",
             ),
         ),
+        # pozostałe kolumny i dane bez zmian
+        sql_sprawdz("SELECT id, nazwa FROM miasta", wierszy=15),
     ),
 )
 
@@ -90,14 +116,20 @@ b_stopka = blok(s, selektor="footer")
 
 kryterium(
     "R.2.1",
-    "Plik logo.png przeskalowany z zachowaniem proporcji: 84×80 px (±5 px), PNG",
-    obraz("logo.png", szerokosc=84, wysokosc=80, tolerancja=5, format="PNG"),
+    "Plik logo.png przeskalowany z zachowaniem proporcji: wysokość 80 px, szerokość 84 px (±5 px), PNG",
+    wszystkie(
+        obraz("logo.png", szerokosc=84, wysokosc=80, tolerancja_szer=5, format="PNG"),
+        obraz_z_oryginalu("logo.png"),
+    ),
 )
 
 kryterium(
     "R.2.2",
-    "Plik obraz.jpg przeskalowany z zachowaniem proporcji: 200×200 px (±5 px), JPEG",
-    obraz("obraz.jpg", szerokosc=200, wysokosc=200, tolerancja=5, format="JPEG"),
+    "Plik obraz.jpg przeskalowany z zachowaniem proporcji: wysokość 200 px, szerokość 200 px (±5 px), JPEG",
+    wszystkie(
+        obraz("obraz.jpg", szerokosc=200, wysokosc=200, tolerancja_szer=5, format="JPEG"),
+        obraz_z_oryginalu("obraz.jpg"),
+    ),
 )
 
 kryterium("R.2.3", "Plik logo.png ma przezroczyste tło", obraz("logo.png", przezroczyste=True))
@@ -121,16 +153,17 @@ kryterium(
         html_element(b_lewy, "img"),
         html_element(b_prawy, "a"),
         html_element(b_stopka, "p"),
+        (len({id(b.tag) for b in (b_baner_l, b_baner_s, b_baner_p, b_glowny, b_lewy, b_prawy, b_stopka)}) == 7, "treść nie jest podzielona na siedem osobnych bloków"),
     ),
 )
 
 kryterium(
     "R.2.7",
-    "Nagłówek h1 'Prognoza dla Wrocławia', paragraf 'maj, 2019 r.' oraz 'Stronę wykonał:' w stopce",
+    "Nagłówek h1 'Prognoza dla Wrocławia', paragraf 'maj, 2019 r.' oraz 'Stronę wykonał:' z numerem zdającego w stopce",
     wszystkie(
         html_tekst(b_baner_s, "h1", "Prognoza dla Wrocławia"),
         html_tekst(b_baner_p, "p", "maj, 2019 r."),
-        html_tekst(b_stopka, "p", "Stronę wykonał:"),
+        html_podpis(b_stopka, "p", "Stronę wykonał:"),
     ),
 )
 
@@ -143,24 +176,15 @@ kryterium(
 kryterium(
     "R.2.9",
     "Wiersz nagłówkowy tabeli (<tr>, <th>): DATA, TEMPERATURA W NOCY, TEMPERATURA W DZIEŃ, OPADY [mm/h], CIŚNIENIE [hPa]",
-    wszystkie(
-        html_element(b_glowny, "table th", dokladnie=5),
-        html_tekst(b_glowny, "table th", "DATA"),
-        html_tekst(b_glowny, "table th", "TEMPERATURA W NOCY"),
-        html_tekst(b_glowny, "table th", "TEMPERATURA W DZIEŃ"),
-        html_tekst(b_glowny, "table th", "OPADY [mm/h]"),
-        html_tekst(b_glowny, "table th", "CIŚNIENIE [hPa]"),
-    ),
+    html_wartosci(b_glowny, "table tr > th", ["DATA", "TEMPERATURA W NOCY", "TEMPERATURA W DZIEŃ", "OPADY [mm/h]", "CIŚNIENIE [hPa]"]),
 )
 
 kryterium(
     "R.2.10",
     "Obrazy: logo.png (alt='meteo') w lewym banerze oraz obraz.jpg (alt='Polska, Wrocław') w bloku lewym",
     wszystkie(
-        html_atrybut(b_baner_l, "img", "src", "logo.png"),
-        html_atrybut(b_baner_l, "img[src='logo.png']", "alt", "meteo"),
-        html_atrybut(b_lewy, "img", "src", "obraz.jpg"),
-        html_atrybut(b_lewy, "img[src='obraz.jpg']", "alt", "Polska, Wrocław"),
+        html_znacznik(b_baner_l, "img", {"src": "logo.png", "alt": "meteo"}),
+        html_znacznik(b_lewy, "img", {"src": "obraz.jpg", "alt": "Polska, Wrocław"}),
     ),
 )
 
@@ -292,16 +316,16 @@ kryterium(
 kryterium(
     "R.4.9",
     "Komórki danych (td): obramowanie 1px solid niebieskie",
-    css_dla("styl2.css", b_glowny, "border", _OBRAM_NIEBIESKIE, selektor_html="td"),
+    css_dla("styl2.css", b_glowny, "border", _OBRAM_NIEBIESKIE, selektor_html="td", wszystkie=True),
 )
 
 kryterium(
     "R.4.10",
     "Nagłówki tabeli (th): niebieskie tło, biały kolor czcionki, obramowanie 1px solid niebieskie",
     wszystkie(
-        css_dla("styl2.css", b_glowny, "background-color", _NIEBIESKIE, selektor_html="th"),
-        css_dla("styl2.css", b_glowny, "color", "white", selektor_html="th"),
-        css_dla("styl2.css", b_glowny, "border", _OBRAM_NIEBIESKIE, selektor_html="th"),
+        css_dla("styl2.css", b_glowny, "background-color", _NIEBIESKIE, selektor_html="th", wszystkie=True),
+        css_dla("styl2.css", b_glowny, "color", "white", selektor_html="th", wszystkie=True),
+        css_dla("styl2.css", b_glowny, "border", _OBRAM_NIEBIESKIE, selektor_html="th", wszystkie=True),
     ),
 )
 
@@ -309,36 +333,56 @@ kryterium(
 # R.5 Skrypt
 # ---------------------------------------------------------------------------
 
+POGODA = "SELECT data_prognozy, temperatura_noc, temperatura_dzien, opady, cisnienie FROM pogoda WHERE miasta_id = 1 ORDER BY data_prognozy"
+PROGNOZA = [tuple(map(str, wiersz)) for wiersz in sql_wiersze(POGODA)]
+
+# Druga strona po zmianie danych w bazie: skrypt ma wypisywać dane z bazy, w kolejności dat
+wykonaj_sql("UPDATE pogoda SET data_prognozy = '2019-06-15', opady = 44 WHERE id = 2")
+wykonaj_sql("UPDATE pogoda SET miasta_id = 1 WHERE id = 17")
+PROGNOZA2 = [tuple(map(str, wiersz)) for wiersz in sql_wiersze(POGODA)]
+s2 = pobierz_php("pogoda.php")
+b_glowny2 = blok(s2, zawiera_selektor="table")
+wykonaj_sql("UPDATE pogoda SET data_prognozy = '2019-05-10', opady = 0 WHERE id = 2")
+wykonaj_sql("UPDATE pogoda SET miasta_id = 2 WHERE id = 17")
+
 kryterium(
     "R.5.1",
     "Połączenie z bazą prognoza i brak błędów PHP",
     wszystkie(
         php_ok(s),
-        php_polaczenie("pogoda.php", "prognoza"),
+        php_ok(s2),
+        php_polaczenie("pogoda.php", "prognoza", wymagaj_localhost_root=True),
     ),
 )
 
-kryterium("R.5.2", "Zamknięcie połączenia z bazą danych", php_zamkniecie("pogoda.php"))
+kryterium(
+    "R.5.2",
+    "Ostatnią operacją na bazie jest zamknięcie połączenia",
+    wszystkie(
+        php_zamkniecie("pogoda.php"),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php("pogoda.php", r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
 
 kryterium(
     "R.5.3",
     "Skrypt wysyła do bazy danych zapytanie 1",
     kod_php(
         "pogoda.php",
-        r"SELECT\s+.*FROM\s+`?pogoda`?\s+WHERE\s+`?miasta_id`?\s*(?:=|LIKE)\s*'?1'?\s+ORDER\s+BY\s+`?data_prognozy`?",
+        r"SELECT\s+.*FROM\s+`?pogoda`?\s+WHERE\s+`?miasta_id`?\s*(?:=|LIKE)\s*'?1'?\s+ORDER\s+BY\s+`?data_prognozy`?(?!\s+DESC)",
     ),
 )
 
 kryterium(
     "R.5.4",
-    "Skrypt wyświetla 9 rekordów prognozy w osobnych wierszach tabeli w bloku głównym",
+    "Skrypt wyświetla 9 rekordów prognozy w osobnych wierszach i w odpowiednich kolumnach tabeli w bloku głównym",
     wszystkie(
         html_tabela(b_glowny, wierszy=10, kolumn=5, wymagaj_td=True),
-        html_tekst(b_glowny, "table", "2019-05-10"),
-        html_tekst(b_glowny, "table", "2019-05-14"),
-        html_tekst(b_glowny, "table", "2019-05-31"),
-        html_tekst(b_glowny, "table", "1020"),
-        html_tekst(b_glowny, "table", "997"),
+        html_wiersze_tabeli(b_glowny, PROGNOZA),
+        # po zmianie danych w bazie: 10 rekordów w kolejności dat
+        html_tabela(b_glowny2, wierszy=11, kolumn=5, wymagaj_td=True),
+        html_wiersze_tabeli(b_glowny2, PROGNOZA2),
     ),
 )
 
