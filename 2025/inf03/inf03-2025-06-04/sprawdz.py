@@ -1,11 +1,12 @@
+import re
 import sys
+from urllib.parse import parse_qsl, urlsplit
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2025-06-04", baza="przewozy")
+start("inf03-2025-06-04", baza="przewozy", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabeli do bazy przewozy udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -13,7 +14,14 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: id_zadania, zadanie, data z tabeli zadania (7 lub 8 rekordów)",
-    zapytanie(1, kolumn=3, nazwy_kolumn=["id_zadania", "zadanie", "data"], warunek_wierszy=lambda w: (len(w) in (7, 8), f"zwrócono {len(w)} rekordów, oczekiwano 7 lub 8")),
+    wszystkie(
+        zapytanie(1, kolumn=3, warunek_wierszy=lambda w: (len(w) in (7, 8), f"zwrócono {len(w)} rekordów, oczekiwano 7 lub 8")),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT id_zadania, zadanie, data FROM zadania",
+            przed="INSERT INTO zadania (zadanie, data, osoba_id) VALUES ('Mycie auta', '2030-01-01', 6), ('Mycie auta', '2010-01-01', 5)",
+        ),
+    ),
 )
 kryterium(
     "R.1.4",
@@ -26,18 +34,30 @@ kryterium(
 kryterium(
     "R.1.5",
     "Zapytanie 3: usunięcie rekordu o id_zadania = 2",
-    wszystkie(zapytanie(3, sql_zawiera=r"DELETE\s+FROM\s+`?zadania`?\s+WHERE\s+`?id_zadania`?\s*=\s*2"), sql_sprawdz("SELECT COUNT(*) FROM zadania WHERE id_zadania = 2", wartosc=0)),
+    wszystkie(
+        sql_sprawdz("SELECT COUNT(*) FROM zadania WHERE id_zadania = 2", wartosc=0),
+        zapytanie_jak_wzor(3, "DELETE FROM zadania WHERE id_zadania = 2", przed="UPDATE zadania SET zadanie = 'Mycie auta' WHERE id_zadania = 2"),
+    ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: imię, nazwisko, telefon, zadanie, data",
-    zapytanie(4, min_wierszy=1, kolumn=5, nazwy_kolumn=["imie", "nazwisko", "telefon", "zadanie", "data"], sql_zawiera=r"JOIN|WHERE"),
+    wszystkie(
+        zapytanie(4, min_wierszy=1, kolumn=5),
+        # zasady dopuszczają także LEFT JOIN (od strony osób: również osoby bez zadań)
+        zapytanie_jak_wzor(
+            4,
+            [
+                "SELECT imie, nazwisko, telefon, zadanie, data FROM zadania JOIN osoby ON id_osoba = osoba_id",
+                "SELECT imie, nazwisko, telefon, zadanie, data FROM osoby LEFT JOIN zadania ON id_osoba = osoba_id",
+            ],
+        ),
+    ),
 )
 
 # Strona przewozy.php
 S = "przewozy.php"
 s_get = pobierz_php(S)
-_ile_przed = len(s_get.soup.select("section#lewy table tr")) if s_get.soup.select("table") else 0
 b_header = blok(s_get, selektor="header")
 b_nav = blok(s_get, selektor="nav")
 b_main = blok(s_get, selektor="main")
@@ -57,12 +77,12 @@ kryterium(
 )
 kryterium(
     "R.2.6",
-    "h1 'Firma przewozowa Półdarmo' w nagłówku; h2 'Zadania do wykonania' w sekcji lewej; h3 'Nasza specjalność' w prawej; p w stopce",
+    "h1 'Firma przewozowa Półdarmo' w nagłówku; h2 'Zadania do wykonania' w sekcji lewej; h3 'Nasza specjalność' w prawej; paragraf z numerem zdającego w stopce",
     wszystkie(
         html_tekst(b_header, "h1", "Firma przewozowa Półdarmo"),
         html_tekst(b_lewy, "h2", "Zadania do wykonania"),
         html_tekst(b_prawy, "h3", "Nasza specjalność"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Stronę wykonał:"),
     ),
 )
 kryterium(
@@ -82,7 +102,7 @@ kryterium(
         (b_lewy.tag is not None and b_lewy.tag.find("tr") is not None and len(b_lewy.tag.find("tr").find_all("th")) == 3, "pierwszy wiersz tabeli nie zawiera 3 komórek <th>"),
     ),
 )
-kryterium("R.2.9", "W sekcji prawej obraz auta z alt='auto firmowe'", html_atrybut(b_prawy, "img", "alt", "auto firmowe"))
+kryterium("R.2.9", "W sekcji prawej obraz auto.png z alt='auto firmowe'", html_znacznik(b_prawy, "img", {"src": "auto.png", "alt": "auto firmowe"}))
 kryterium("R.2.10", "W sekcji prawej jedna lista punktowana z 5 elementami", wszystkie(html_element(b_prawy, "ul", dokladnie=1), html_element(b_prawy, "ul li", dokladnie=5)))
 
 # R.3 Działanie witryny internetowej
@@ -95,16 +115,22 @@ kryterium(
 kryterium("R.3.3", "Formularz wysyła dane metodą POST do tego samego pliku", html_formularz(b_lewy, metoda="post", ten_sam_plik=True, plik_strony=S))
 kryterium("R.3.4", "Przycisk realizuje funkcję wysłania danych z formularza (submit)", html_przycisk_submit(b_lewy))
 kryterium("R.3.5", "Pole edycyjne do wpisania daty jest typu date", html_element(b_lewy, "form input[type=date]"))
-_linki_kw = [a for a in b_nav.tag.select("a")] if b_nav.tag is not None else []
-kryterium(
-    "R.3.6",
-    "Wybranie przynajmniej jednego odnośnika powoduje wyświetlenie lub pobranie zrzutu ekranu z kwerendą",
-    (
-        any((a.get("href") or "").lower().endswith((".png", ".jpg", ".jpeg", ".gif")) and plik_istnieje(a["href"].lstrip("./"))[0] for a in _linki_kw),
-        "żaden odnośnik w bloku nawigacyjnym nie prowadzi do istniejącego pliku ze zrzutem ekranu"
-        + "".join(f" ({a['href']}: brak pliku)" for a in _linki_kw[:1] if a.get("href") and not plik_istnieje(a["href"].lstrip("./"))[0]),
-    ),
-)
+
+
+def _odnosniki_do_zrzutow():
+    """R.3.6: odnośniki w nawigacji do plików graficznych. Otwarcie pliku zostaje do sprawdzenia ręcznego, gdy nie ma zrzutów."""
+    opis = "Wybranie przynajmniej jednego odnośnika powoduje wyświetlenie lub pobranie zrzutu ekranu z kwerendą"
+    pliki = [(a.get("href") or "").strip().removeprefix("./") for a in s_get.soup.select("nav a")]
+    graficzne = [p for p in pliki if re.search(r"\.(png|jpe?g|gif|bmp|webp)$", p, re.I)]
+    if not graficzne:
+        kryterium("R.3.6", opis, (False, f"żaden odnośnik w bloku nawigacyjnym nie prowadzi do pliku graficznego: {', '.join(pliki) or 'brak'}"))
+    elif any(plik_istnieje(p)[0] for p in graficzne):
+        kryterium("R.3.6", opis, True)
+    else:
+        recznie("R.3.6", f"{opis} (odnośniki poprawne, brak plików ze zrzutami: {', '.join(graficzne)})")
+
+
+_odnosniki_do_zrzutow()
 
 # R.4 Styl CSS witryny internetowej
 kryterium(
@@ -145,17 +171,17 @@ kryterium(
 )
 kryterium(
     "R.4.7",
-    "Padding: nagłówek i stopka 30px, nawigacja 20px, komórki tabeli 5px; table margin: góra i dół 30px, pozostałe auto",
+    "Padding: nagłówek i stopka 30px, nawigacja 20px, wszystkie komórki tabeli (td, th) 5px; table margin: góra i dół 30px, pozostałe auto",
     wszystkie(
         css_dla("styles.css", b_header, "padding", "30px"),
         css_dla("styles.css", b_footer, "padding", "30px"),
         css_dla("styles.css", b_nav, "padding", "20px"),
-        css("styles.css", "td", "padding", "5px"),
+        css_dla("styles.css", b_lewy, "padding", "5px", selektor_html="td, th", wszystkie=True),
         css("styles.css", "table", "margin", ["30px auto", "30px auto 30px auto"]),
     ),
 )
 kryterium("R.4.8", "Tabela: obramowanie 1px dashed DarkGreen", css("styles.css", "table", "border", "1px dashed DarkGreen"))
-kryterium("R.4.9", "ul: list-style-type circle", css("styles.css", "ul", "list-style-type", "circle"))
+kryterium("R.4.9", "ul: list-style-type circle", ktorykolwiek(css("styles.css", "ul", "list-style-type", "circle"), css("styles.css", "ul", "list-style", "circle")))
 kryterium(
     "R.4.10",
     "Wiersz tabeli po najechaniu: tło DarkGreen, kolor czcionki biały",
@@ -191,22 +217,37 @@ kryterium(
     "Skrypt 1 wyświetla w wierszach tabeli dane zwrócone zapytaniem, wpisane do pierwszych dwóch kolumn tabeli",
     sql_sprawdz("SELECT id_zadania, zadanie, data FROM zadania", warunek_wierszy=_wiersze_zgodne),
 )
-s_po_usunieciu = pobierz_php(S, get={"usun": 1})
+
+
+def _usuniecie_z_wiersza(id_zadania):
+    """Czy wybranie odnośnika z wiersza tabeli z tym zadaniem usuwa z bazy ten (i tylko ten) rekord?"""
+    przed = dict(sql_wiersze("SELECT id_zadania, zadanie FROM zadania"))
+    if id_zadania not in przed:
+        return False, f"zadanie o id {id_zadania} zostało usunięte wcześniej, choć nie wybrano jego odnośnika"
+    odnosniki = [
+        tr.select_one("a[href]") for tr in pobierz_php(S).soup.select("table tr")
+        if normalizuj_tekst(przed[id_zadania]) in normalizuj_tekst(tr.get_text(" "))
+    ]
+    if not odnosniki or odnosniki[0] is None:
+        return False, f"brak odnośnika w wierszu tabeli z zadaniem o id {id_zadania}"
+    adres = urlsplit(odnosniki[0]["href"])
+    ok, powod = php_ok(pobierz_php(adres.path.removeprefix("./") or S, get=dict(parse_qsl(adres.query))))
+    if not ok:
+        return False, powod
+    usuniete = sorted(set(przed) - {r[0] for r in sql_wiersze("SELECT id_zadania FROM zadania")})
+    return usuniete == [id_zadania], f"odnośnik z wiersza zadania o id {id_zadania} usunął rekordy o id: {usuniete or 'żaden'}"
+
+
 kryterium(
     "R.5.6",
-    "Skrypt 1 usuwa z bazy rekord o id_zadania odpowiadającym wierszowi odnośnika (usuń id=1)",
-    wszystkie(
-        php_ok(s_po_usunieciu),
-        html_element(b_lewy, "table a[href]", min_ile=1),
-        sql_sprawdz("SELECT COUNT(*) FROM zadania WHERE id_zadania = 1", wartosc=0),
-    ),
+    "Skrypt 1 usuwa z bazy rekord o id_zadania odpowiadającym wierszowi odnośnika (sprawdzone dla id 4 i 1)",
+    wszystkie(_usuniecie_z_wiersza(4), _usuniecie_z_wiersza(1)),
 )
-_pola = [e.get("name") for e in b_lewy.tag.select("form input:not([type=submit])")] if b_lewy.tag is not None else []
-s_po_dodaniu = wyslij_formularz(S, wartosci=dict(zip(_pola, ["Testowe zadanie", "2024-06-01"])) if len(_pola) == 2 and all(_pola) else None)
+s_po_dodaniu = wyslij_formularz(S, ["Testowe zadanie", "2024-06-01"])
 kryterium(
     "R.5.7",
-    "Skrypt 2 wstawia do bazy nowy rekord z danymi z formularza",
-    wszystkie(php_ok(s_po_dodaniu), sql_sprawdz("SELECT zadanie, data FROM zadania WHERE zadanie = 'Testowe zadanie'", wierszy=1, zawiera_wiersz=("Testowe zadanie", "2024-06-01"))),
+    "Skrypt 2 wstawia do bazy nowy rekord z danymi z formularza (dla osoby o id 1)",
+    wszystkie(php_ok(s_po_dodaniu), sql_sprawdz("SELECT zadanie, data, osoba_id FROM zadania WHERE zadanie = 'Testowe zadanie'", wierszy=1, zawiera_wiersz=("Testowe zadanie", "2024-06-01", 1))),
 )
 kryterium("R.5.8", "Skrypt pobiera dane z tablicy globalnej ($_POST, $_GET lub $_REQUEST)", kod_php(S, r"\$_(POST|GET|REQUEST)\s*\["))
 kryterium("R.5.9", "Zastosowana zmienna oraz znaczące nazewnictwo", php_zmienna(S))
