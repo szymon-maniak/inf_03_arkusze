@@ -343,7 +343,11 @@ kryterium(
     "R.5.3",
     "Skrypt 1 wysyła zapytanie 1 lub skrypt 2 - zapytanie 2, lub skrypt 3 - zapytanie 4",
     ktorykolwiek(
-        kod_php("video.php", r"SELECT.+id.+nazwa.+opis.+zdjecie.+FROM\s+`?produkty`?[^;]*WHERE"),
+        # [^;] - całość w jednym zapytaniu, z warunkiem z zapytania 1 (id 18, 22, 23, 25) lub 2 (rodzaj 12)
+        kod_php(
+            "video.php",
+            r"SELECT[^;]+\bid\b[^;]+nazwa[^;]+opis[^;]+zdjecie[^;]+FROM\s+`?produkty`?[^;]*WHERE[^;]*(?:\b18\b[^;]*\b25\b|Rodzaje_id[^;]*\b12\b)",
+        ),
         kod_php("video.php", r"DELETE\s+FROM\s+`?produkty`?[^;]*WHERE[^;]*?(?:\$|\?|:\w+)"),
     ),
 )
