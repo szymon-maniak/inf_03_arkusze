@@ -326,7 +326,7 @@ kryterium(
     wszystkie(
         js_zawiera(K, r"toUpperCase\s*\(|toLocaleUpperCase\s*\(", regex=True),
         # gdy skrypt nic nie wyświetla, zasady każą sprawdzić samą funkcję w kodzie
-        ktorykolwiek(html_tekst(s_ze_zgoda, "body", "ANNA NOWAK", wielkosc_liter=True), (b_wynik.tag is None and not s_ze_zgoda.blad, "imię lub nazwisko nie jest zapisane wielkimi literami")),
+        ktorykolwiek(html_tekst(s_ze_zgoda, "body", "ANNA NOWAK", wielkosc_liter=True), (b_wynik.tag is None and not s_ze_zgoda.blad, s_ze_zgoda.blad or "imię lub nazwisko nie jest zapisane wielkimi literami")),
     ),
 )
 kryterium("R.5.8", "Znaczące nazewnictwo wszystkich zmiennych i funkcji (nazwy typu a, x są błędem)", wszystkie(js_funkcja(K), _nazwy_znaczace()))
