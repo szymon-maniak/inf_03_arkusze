@@ -46,6 +46,8 @@ W rozwiązaniach nie ma zrzutów ekranu (np. `kw1.png`), których wymaga częś�
 
 W folderze każdego egzaminu jest skrypt `sprawdz.py` (korzysta ze wspólnego modułu `sprawdzarka.py`), który sprawdza rozwiązanie kryterium po kryterium z zasad oceniania. Strony PHP są uruchamiane na lokalnym serwerze, zapytania wykonywane na prawdziwej bazie, a skrypty JS – w przeglądarce bez okna.
 
+Sprawdzarkę (`sprawdzarka.py` i skrypty `sprawdz.py`) napisały modele AI – Claude i Gemini – na podstawie oficjalnych zasad oceniania. Może się mylić, więc w razie wątpliwości decydują zasady oceniania w pliku `…-zasady.pdf`.
+
 Wymagania:
 - Python 3 oraz pakiety: `pip install pymysql pillow beautifulsoup4`
 - uruchomiony serwer MySQL / MariaDB (`localhost`, użytkownik `root`, bez hasła – ustawienia na górze `sprawdzarka.py`)
@@ -72,6 +74,8 @@ Wszystko robi jeden skrypt `repo.py` (`python3 repo.py` wypisuje listę poleceń
 - `python3 repo.py readme` – odświeża w tym pliku postęp i spis arkuszy (po dodaniu arkusza albo rozwiązania),
 - `python3 repo.py sprawdz [rok | id]` – uruchamia `sprawdz.py` na wszystkich wersjach rozwiązań i podsumowuje wyniki,
 - `python3 repo.py nowy <id>` – przygotowuje folder nowego egzaminu: nazwy plików, `materialy/` z archiwum, szablon `sprawdz.py` (do 7z i zip z AES: `pip install py7zr pyzipper`, do odczytu hasła z arkusza: `pdftotext` z pakietu poppler).
+
+Skrypt `repo.py` napisał Claude.
 
 <!-- postep:start -->
 ## 📊 Postęp
@@ -347,6 +351,6 @@ Kliknij rok, żeby rozwinąć listę. 📄 – treść zadania, 📋 – zasady 
 
 Arkusze egzaminacyjne, zasady oceniania, klucze odpowiedzi i materiały do zadań (pliki `*-arkusz.pdf`, `*-zasady.*`, `*-odpowiedzi.pdf`, `*-pliki.*`, foldery `materialy/` oraz pochodzące z nich pliki w rozwiązaniach) pochodzą z **Centralnej Komisji Egzaminacyjnej (CKE)** i nie są moją własnością. Udostępniam je wyłącznie w celach edukacyjnych, do nauki do egzaminu zawodowego.
 
-Licencja [MIT](LICENSE.txt) obejmuje tylko moje rozwiązania (`rozwiazanie*/`) i skrypty (`sprawdz.py`, `sprawdzarka.py`, `repo.py`).
+Licencja [MIT](LICENSE.txt) obejmuje tylko rozwiązania (`rozwiazanie*/`) i skrypty (`sprawdz.py`, `sprawdzarka.py`, `repo.py`).
 
 **Powodzenia na egzaminie!** 💪
