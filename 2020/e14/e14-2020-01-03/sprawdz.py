@@ -382,7 +382,7 @@ kryterium("R.5.1", "Skrypt napisano w języku JavaScript", wszystkie(html_skrypt
 
 def _wzorzec(nazwa):
     """Wyświetlany tekst z tolerancją dla polskich znaków, wielkości liter i cudzysłowów."""
-    tekst = "".join({"ó": "[óo]", "ł": "[łl]", "ś": "[śs]", "ż": "[żz]", " ": r"\W+"}.get(z, z) for z in f"Twoje zamówienie to cukierek {nazwa}")
+    tekst = "".join({"ó": "[óo]", "ł": "[łl]", "ś": "[śs]", "ć": "[ćc]", "ż": "[żz]", " ": r"\W+"}.get(z, z) for z in f"Twoje zamówienie to cukierek {nazwa}")
     return re.compile(rf"(?<!\w){tekst}(?!\w)", re.I)
 
 
