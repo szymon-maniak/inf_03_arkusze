@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2020-01-04", baza="baza", import_sql="baza2.sql")
+start("e14-2020-01-04", baza="baza", import_sql="baza2.sql", bez_komentarzy=True)
 
 S = "gromady.php"
 CSS = "style12.css"
@@ -15,6 +15,12 @@ CSS = "style12.css"
 # R.1 Operacje na bazie danych
 # ---------------------------------------------------------------------------
 
+# Dodatkowe zwierzęta (id, gromada, odżywianie, gatunek, występowanie, zagrożony, obraz): w danych z arkusza
+# ryby, ptaki i ssaki mają kolejne id, więc warunek na id dawałby ten sam wynik co warunek na gromadę
+NOWE = """INSERT INTO zwierzeta VALUES
+    (20, 5, 4, 'Lis testowy', 'Azja', 0, 'lis.jpg'), (21, 4, 2, 'Kos testowy', 'Afryka', 1, 'kos.jpg'),
+    (22, 1, 3, 'Karp testowy', 'Ameryka', 0, 'karp.jpg'), (23, 3, 1, 'Gad testowy', 'Australia', 1, 'gad.jpg')"""
+
 recznie("R.1.1", "Import tabel do bazy baza udokumentowany zrzutem import.png (cały ekran z paskiem zadań)")
 
 kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy_istnieja(4))
@@ -22,31 +28,44 @@ kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy
 kryterium(
     "R.1.3",
     "Zapytanie 1: gatunek i obraz ptaków (3 rekordy: wrona, puszczyk, sroka)",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=2,
-        nazwy_kolumn=["gatunek", "obraz"],
-        zawiera_wiersz=[("Wrona siwa", "wrona.jpg"), ("Puszczyk zwyczajny", "puszczyk.jpg"), ("Sroka zwyczajna", "sroka.jpg")],
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=3,
+            kolumn=2,
+            nazwy_kolumn=["gatunek", "obraz"],
+            zawiera_wiersz=[("Wrona siwa", "wrona.jpg"), ("Puszczyk zwyczajny", "puszczyk.jpg"), ("Sroka zwyczajna", "sroka.jpg")],
+        ),
+        zapytanie_jak_wzor(1, "SELECT gatunek, obraz FROM zwierzeta WHERE Gromady_id = 4", przed=NOWE),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id, Gromady_id, gatunek, wystepowanie dla ptaków i ssaków (7 rekordów)",
-    zapytanie(
-        2,
-        wierszy=7,
-        kolumn=4,
-        nazwy_kolumn=["id", "Gromady_id", "gatunek", "wystepowanie"],
-        warunek_wierszy=lambda w: {int(r[1]) for r in w} == {4, 5},
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=7,
+            kolumn=4,
+            nazwy_kolumn=["id", "Gromady_id", "gatunek", "wystepowanie"],
+            warunek_wierszy=lambda w: {int(r[1]) for r in w} == {4, 5},
+        ),
+        zapytanie_jak_wzor(2, "SELECT id, Gromady_id, gatunek, wystepowanie FROM zwierzeta WHERE Gromady_id IN (4, 5)", przed=NOWE),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: gatunek oraz id i rodzaj odżywiania (relacja) – 9 rekordów",
-    zapytanie(3, wierszy=9, kolumn=3, zawiera_wiersz=[("Sum pospolity", 1, "drapieznik")]),
+    wszystkie(
+        zapytanie(3, wierszy=9, kolumn=3, zawiera_wiersz=[("Sum pospolity", 1, "drapieznik")]),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT gatunek, odzywianie.id, rodzaj FROM zwierzeta JOIN odzywianie ON odzywianie.id = zwierzeta.Odzywianie_id",
+            przed=NOWE,
+        ),
+    ),
 )
 
 kryterium(
@@ -114,15 +133,12 @@ kryterium(
 kryterium(
     "R.2.6",
     "Blok główny prawy: obraz sroka.jpg z alt 'Sroka zwyczajna, gromada ptaki'",
-    wszystkie(
-        html_atrybut(b_prawy, "img", "src", "sroka.jpg"),
-        html_atrybut(b_prawy, "img", "alt", "Sroka zwyczajna, gromada ptaki"),
-    ),
+    html_znacznik(b_prawy, "img", {"src": "sroka.jpg", "alt": "Sroka zwyczajna, gromada ptaki"}),
 )
 
 kryterium("R.2.7", "Blok główny prawy: lista numerowana (ol, li)", html_element(b_prawy, "ol li", min_ile=1))
 
-kryterium("R.2.8", "Stopka: 'Stronę o kręgowcach przygotował:' + numer PESEL", html_tekst(b_stopka, None, "Stronę o kręgowcach przygotował:"))
+kryterium("R.2.8", "Stopka: 'Stronę o kręgowcach przygotował:' + numer PESEL", html_podpis(b_stopka, None, "Stronę o kręgowcach przygotował:"))
 
 # ---------------------------------------------------------------------------
 # R.3 Działanie witryny internetowej
@@ -228,13 +244,12 @@ kryterium(
     "R.4.7",
     "Wyłącznie odnośniki menu: zielone tło, żółty kolor czcionki, padding 20px 50px 20px 50px",
     wszystkie(
-        css_dla(CSS, b_menu, "background-color", "green", selektor_html="a"),
-        css_dla(CSS, b_menu, "color", "yellow", selektor_html="a"),
-        css_dla(CSS, b_menu, "padding-top", "20px", selektor_html="a"),
-        css_dla(CSS, b_menu, "padding-right", "50px", selektor_html="a"),
-        css_dla(CSS, b_menu, "padding-bottom", "20px", selektor_html="a"),
-        css_dla(CSS, b_menu, "padding-left", "50px", selektor_html="a"),
-        nie_(css_dla(CSS, b_prawy, "background-color", "green", selektor_html="a"), "zielone tło dotyczy także odnośników poza menu"),
+        css_tylko_dla(CSS, b_menu, "background-color", "green", "a"),
+        css_tylko_dla(CSS, b_menu, "color", "yellow", "a"),
+        css_tylko_dla(CSS, b_menu, "padding-top", "20px", "a"),
+        css_tylko_dla(CSS, b_menu, "padding-right", "50px", "a"),
+        css_tylko_dla(CSS, b_menu, "padding-bottom", "20px", "a"),
+        css_tylko_dla(CSS, b_menu, "padding-left", "50px", "a"),
     ),
 )
 
@@ -267,7 +282,15 @@ kryterium("R.5.1", "Skrypt PHP działa bez błędów PHP i zawiera instrukcje j�
 
 kryterium("R.5.2", "Połączenie z serwerem bazy danych i wybór bazy baza", php_polaczenie(S, "baza"))
 
-kryterium("R.5.3", "Ostatnią operacją na bazie jest jej zamknięcie", php_zamkniecie(S))
+kryterium(
+    "R.5.3",
+    "Ostatnią operacją na bazie jest jej zamknięcie",
+    wszystkie(
+        php_zamkniecie(S),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php(S, r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
 
 kryterium(
     "R.5.4",
@@ -275,19 +298,58 @@ kryterium(
     kod_php(S, r"SELECT\s+.*gromady_id.*FROM\s+`?zwierzeta`?\s+WHERE\s+.*gromady_id"),
 )
 
-_P = ["3. Wrona siwa", "Występowanie: Europa, gromada ptaki", "6. Wilk szary", "Występowanie: Europa, Ameryka, gromada ssaki", "9. Dingo australijski", "Występowanie: Australia, gromada ssaki"]
+# Strona na danych z dodatkowymi zwierzętami, więc wyniki muszą pochodzić z bazy
+wykonaj_sql(NOWE)
+ZWIERZETA = sql_wiersze("SELECT id, Gromady_id, gatunek, wystepowanie, obraz FROM zwierzeta")
+s_nowe = pobierz_php(S)
+wykonaj_sql("DELETE FROM zwierzeta WHERE id >= 20")
+
+
+def _akapity_zwierzat():
+    """Czy każdy ptak i ssak ma dwa kolejne akapity z właściwą nazwą gromady, a innych zwierząt nie ma?"""
+    b = blok(s_nowe, zawiera_selektor="hr")
+    if b.tag is None:
+        return False, "nie znaleziono bloku głównego lewego"
+    if not ZWIERZETA:
+        return False, "brak danych w tabeli zwierzeta"
+    akapity = [normalizuj_tekst(p.get_text(" ", strip=True)) for p in b.tag.find_all("p")]
+    pary = set(zip(akapity, akapity[1:]))
+    for nr, gromada, gatunek, wystepowanie, _ in ZWIERZETA:
+        if gromada not in (4, 5):
+            if html_tekst(b, None, gatunek)[0]:
+                return False, f"wypisano zwierzę spoza gromad ptaków i ssaków: {gatunek}"
+            continue
+        opis = (f"{nr}. {gatunek}", f"Występowanie: {wystepowanie}, gromada {'ptaki' if gromada == 4 else 'ssaki'}")
+        if tuple(normalizuj_tekst(t) for t in opis) not in pary:
+            return False, f"brak dwóch kolejnych akapitów '{opis[0]}' i '{opis[1]}'"
+    return True, ""
+
+
+def _lista_ptakow():
+    """Czy lista zawiera wszystkie ptaki z bazy (i tylko je), a nazwy są odnośnikami do ich obrazów?"""
+    b = blok(s_nowe, zawiera_selektor="ol")
+    ptaki = [(gatunek, obraz_p) for _, gromada, gatunek, _, obraz_p in ZWIERZETA if gromada == 4]
+    ok, powod = html_wartosci(b, "ol li", [gatunek for gatunek, _ in ptaki], kolejnosc=False)
+    if not ok:
+        return False, powod
+    odnosniki = {normalizuj_tekst(a.get_text(" ", strip=True)): str(a.get("href", "")).split("/")[-1] for a in b.tag.select("ol a")}
+    for gatunek, obraz_p in ptaki:
+        href = odnosniki.get(normalizuj_tekst(gatunek))
+        if href != obraz_p:
+            return False, f"odnośnik '{gatunek}' prowadzi do {href!r}, oczekiwano {obraz_p!r}"
+    return bool(ptaki), "brak danych w tabeli zwierzeta"
+
 
 kryterium(
     "R.5.5",
     "Skrypt 1: w dwóch akapitach '<id>. <gatunek>' i 'Występowanie: <wystepowanie>, gromada <ptaki/ssaki>' (dane z bazy)",
     wszystkie(
-        html_tekst(b_lewy, "p", _P),
         html_element(b_lewy, "p", dokladnie=14),
-        nie_(html_tekst(b_lewy, "p", "Sum pospolity"), "wypisano zwierzę spoza gromad ptaków i ssaków"),
+        _akapity_zwierzat(),
     ),
 )
 
-kryterium("R.5.6", "Wyświetlone rekordy rozdzielone linią horyzontalną (hr)", html_element(b_lewy, "hr", min_ile=6))
+kryterium("R.5.6", "Wyświetlone rekordy rozdzielone linią horyzontalną (hr)", html_kolejnosc(b_lewy, ["p", "p", "hr"] * 6 + ["p", "p"]))
 
 kryterium(
     "R.5.7",
@@ -297,10 +359,10 @@ kryterium(
 
 kryterium(
     "R.5.8",
-    "Skrypt 2: w elementach listy numerowanej nazwy gatunków (Wrona siwa, Puszczyk zwyczajny, Sroka zwyczajna) – dane z bazy",
+    "Skrypt 2: w elementach listy numerowanej nazwy gatunków (Wrona siwa, Puszczyk zwyczajny, Sroka zwyczajna) i nazwy plików z bazy",
     wszystkie(
-        html_element(b_prawy, "ol li", dokladnie=3),
-        html_tekst(b_prawy, "ol li", ["Wrona siwa", "Puszczyk zwyczajny", "Sroka zwyczajna"]),
+        html_wartosci(b_prawy, "ol li", ["Wrona siwa", "Puszczyk zwyczajny", "Sroka zwyczajna"], kolejnosc=False),
+        _lista_ptakow(),
     ),
 )
 
