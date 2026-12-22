@@ -1,3 +1,4 @@
+import re
 import sys
 from pathlib import Path
 
@@ -5,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2024-01-06", baza="podroze")
+start("inf03-2024-01-06", baza="podroze", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy podroze udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -13,39 +14,64 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwaPliku i podpis z tabeli zdjecia rosnąco po podpisie (9 rekordów, kolejne nazwy plików 8, 3, 5, 1, 9, 7, 6, 4, 2)",
-    zapytanie(
-        1,
-        wierszy=9,
-        kolumn=2,
-        nazwy_kolumn=["nazwaPliku", "podpis"],
-        sql_zawiera=r"ORDER\s+BY\s+`?podpis`?",
-        warunek_wierszy=lambda w: ([str(r[0]).replace(".jpg", "") for r in w] == ["8", "3", "5", "1", "9", "7", "6", "4", "2"], f"nazwy plików: {[r[0] for r in w]}"),
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=9,
+            kolumn=2,
+            nazwy_kolumn=["nazwaPliku", "podpis"],
+            sql_zawiera=r"ORDER\s+BY\s+`?podpis`?",
+            warunek_wierszy=lambda w: ([str(r[0]).replace(".jpg", "") for r in w] == ["8", "3", "5", "1", "9", "7", "6", "4", "2"], f"nazwy plików: {[r[0] for r in w]}"),
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT nazwaPliku, podpis FROM zdjecia ORDER BY podpis",
+            przed="INSERT INTO zdjecia (id, nazwaPliku, podpis) VALUES (10, '10.jpg', 'Zakopane'), (11, '11.jpg', 'Ateny')",
+        ),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: cel i dataWyjazdu wycieczek niedostępnych (3 rekordy: Francja Paryz 2019-07-14; Hiszpania Barcelona 2019-07-14; Hiszpania Barcelona 2019-08-14)",
-    zapytanie(
-        2,
-        wierszy=3,
-        kolumn=2,
-        warunek_wierszy=lambda w: (sorted((r[0], str(r[1])) for r in w) == sorted([("Francja, Paryz", "2019-07-14"), ("Hiszpania, Barcelona", "2019-07-14"), ("Hiszpania, Barcelona", "2019-08-14")]), f"rekordy: {w}"),
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=3,
+            kolumn=2,
+            warunek_wierszy=lambda w: (sorted((r[0], str(r[1])) for r in w) == sorted([("Francja, Paryz", "2019-07-14"), ("Hiszpania, Barcelona", "2019-07-14"), ("Hiszpania, Barcelona", "2019-08-14")]), f"rekordy: {w}"),
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT cel, dataWyjazdu FROM wycieczki WHERE dostepna = 0",
+            przed="UPDATE wycieczki SET dostepna = 0 WHERE id = 3; UPDATE wycieczki SET dostepna = 1 WHERE id = 5",
+        ),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: cel, cena, podpis dla wycieczek droższych niż 1300 zł (4 rekordy)",
-    zapytanie(
-        3,
-        wierszy=4,
-        kolumn=3,
-        warunek_wierszy=lambda w: (sorted((r[0], float(r[1]), r[2]) for r in w) == sorted([("Francja, Paryz", 1350, "Paryz"), ("Hiszpania, Barcelona", 1500, "Barcelona"), ("Hiszpania, Barcelona", 1500, "Barcelona"), ("Hiszpania, Barcelona", 1400, "Barcelona")]), f"rekordy: {w}"),
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=4,
+            kolumn=3,
+            warunek_wierszy=lambda w: (sorted((r[0], float(r[1]), r[2]) for r in w) == sorted([("Francja, Paryz", 1350, "Paryz"), ("Hiszpania, Barcelona", 1500, "Barcelona"), ("Hiszpania, Barcelona", 1500, "Barcelona"), ("Hiszpania, Barcelona", 1400, "Barcelona")]), f"rekordy: {w}"),
+        ),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT cel, cena, podpis FROM wycieczki JOIN zdjecia ON zdjecia.id = zdjecia_id WHERE cena > 1300",
+            przed="UPDATE wycieczki SET cena = 1301 WHERE id = 3; UPDATE zdjecia SET podpis = 'Luwr' WHERE id = 6",
+        ),
     ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: usunięta tabela uzytkownik",
-    wszystkie(zapytanie(4, sql_zawiera=r"DROP\s+TABLE\s+`?uzytkownik`?"), sql_sprawdz("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'uzytkownik'", wartosc=0)),
+    wszystkie(
+        zapytanie(4, sql_zawiera=r"DROP\s+TABLE\s+(IF\s+EXISTS\s+)?`?uzytkownik`?"),
+        zapytanie_jak_wzor(4, "DROP TABLE uzytkownik"),
+        sql_sprawdz("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'uzytkownik'", wartosc=0),
+    ),
 )
 
 # Strona biuro.php
@@ -57,6 +83,16 @@ b_srodek = blok(s_get, selektor="body > section", indeks=1)
 b_prawy = blok(s_get, selektor="body > section", indeks=2)
 b_dane = blok(s_get, selektor="body > section", indeks=3)
 b_stopka = blok(s_get, selektor="footer")
+ZDJECIA = sql_wiersze("SELECT nazwaPliku, podpis FROM zdjecia ORDER BY podpis")
+NIEDOSTEPNE = sql_wiersze("SELECT cel, dataWyjazdu FROM wycieczki WHERE dostepna = 0")
+
+
+def _nazwy_znaczace():
+    """Odrzuca nazwy zmiennych i funkcji PHP typu $a, $x, $x1 (dozwolone: licznik pętli i wyjątek)."""
+    nazwy = re.findall(r"\$(\w+)|\bfunction\s+(\w+)", sprawdzarka._wyciagnij_kod_php(S) or "")
+    zle = sorted({n for para in nazwy for n in para if re.fullmatch(r"[A-Za-z_]\d*", n)} - set("ijke"))
+    return not zle, f"nic nieznaczące nazwy: {', '.join(zle)}"
+
 
 # R.2 Zawartość witryny internetowej
 kryterium("R.2.1", "Witryna zapisana w pliku PHP o nazwie biuro", plik_istnieje(S))
@@ -81,7 +117,7 @@ kryterium(
 )
 kryterium("R.2.6", "W bloku z danymi jedna lista numerowana (ol, li)", wszystkie(html_element(b_dane, "ol", dokladnie=1), html_element(b_dane, "ol li")))
 kryterium("R.2.7", "W bloku lewym tabela o 2 kolumnach i 3 wierszach", html_tabela(b_lewy, wierszy=3, kolumn=2, wymagaj_td=True))
-kryterium("R.2.8", "W bloku środkowym przynajmniej jeden obraz z tekstem alternatywnym", html_atrybut(b_srodek, "img", "alt"))
+kryterium("R.2.8", "W bloku środkowym przynajmniej jeden obraz z tekstem alternatywnym", html_znacznik(b_srodek, "img", {"alt": None}))
 
 # R.3 Działanie witryny internetowej
 recznie("R.3.1", "Układ bloków w przeglądarce zgodny z obrazem 2 w arkuszu")
@@ -142,26 +178,24 @@ kryterium(
     "Skrypt 1 wyświetla obrazy: pole nazwaPliku jest źródłem obrazu, pole podpis tekstem alternatywnym (9 obrazów)",
     wszystkie(
         html_element(b_srodek, "img", dokladnie=9),
-        sql_sprawdz("SELECT nazwaPliku, podpis FROM zdjecia ORDER BY podpis", warunek_wierszy=lambda w: ([(i.get("src"), i.get("alt")) for i in b_srodek.tag.select("img")] == [(str(r[0]), str(r[1])) for r in w], "obrazy w bloku środkowym nie mają src z pola nazwaPliku i alt z pola podpis")),
+        html_wartosci(b_srodek, "img", [nazwa for nazwa, _ in ZDJECIA], atrybut="src"),
+        html_wartosci(b_srodek, "img", [podpis for _, podpis in ZDJECIA], atrybut="alt"),
     ),
 )
 kryterium(
     "R.5.5",
     "Skrypt 1 definiuje atrybut title każdego obrazu z tekstem z pola podpis",
-    sql_sprawdz("SELECT nazwaPliku, podpis FROM zdjecia ORDER BY podpis", warunek_wierszy=lambda w: ([i.get("title") for i in b_srodek.tag.select("img")] == [str(r[1]) for r in w], "atrybuty title obrazów nie zawierają pola podpis")),
+    wszystkie(html_element(b_srodek, "img", dokladnie=9), html_wartosci(b_srodek, "img", [podpis for _, podpis in ZDJECIA], atrybut="title")),
 )
 kryterium(
     "R.5.6",
     "Skrypt 2 wyświetla każdy zwrócony wiersz w elemencie listy: 'Dnia <data> pojechaliśmy do <cel>' (3 elementy)",
     wszystkie(
         html_element(b_dane, "ol li", dokladnie=3),
-        sql_sprawdz(
-            "SELECT cel, dataWyjazdu FROM wycieczki WHERE dostepna = 0",
-            warunek_wierszy=lambda w: (sorted(li.get_text(strip=True) for li in b_dane.tag.select("ol li")) == sorted(f"Dnia {r[1]} pojechaliśmy do {r[0]}" for r in w), "elementy listy nie mają postaci 'Dnia <data> pojechaliśmy do <cel>'"),
-        ),
+        html_wartosci(b_dane, "ol li", [f"Dnia {data} pojechaliśmy do {cel}" for cel, data in NIEDOSTEPNE], kolejnosc=False),
     ),
 )
-kryterium("R.5.7", "Zastosowana zmienna oraz znaczące nazewnictwo", php_zmienna(S))
+kryterium("R.5.7", "Zastosowana zmienna oraz znaczące nazewnictwo (nazwy typu $a, $x są błędem)", wszystkie(php_zmienna(S), _nazwy_znaczace()))
 
 kryterium("Pliki", "Plik przeglądarka.txt istnieje i nie jest pusty", przegladarka_ok())
 
