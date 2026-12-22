@@ -1,5 +1,6 @@
 """Sprawdzarka e14-2019-01-11."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -8,7 +9,7 @@ from PIL import Image as _Image, ImageChops as _ImageChops, ImageFilter as _Imag
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-01-11")
+start("e14-2019-01-11", bez_komentarzy=True)
 
 CSS = "styl5.css"
 STRONY = ("index.html", "psy.html", "koty.html")
@@ -155,17 +156,17 @@ kryterium(
 
 def _pochylony_pesel(s):
     b = B[s]["stopka"]
-    if b.tag is None:
-        return False, f"{s}: nie znaleziono stopki"
-    txt = b.tag.get_text(" ", strip=True)
-    if "galerie zdjec opracowal" not in normalizuj_tekst(txt):
-        return False, f"{s}: w stopce brak napisu 'Galerię zdjęć opracował:'"
-    po = txt.split(":", 1)[1].strip() if ":" in txt else ""
-    if not po:
-        return False, f"{s}: w stopce brak numeru PESEL"
-    if not (b.tag.find(["i", "em"]) or css_dla(CSS, b, "font-style", "italic")[0]):
-        return False, f"{s}: PESEL w stopce nie jest pochylony"
-    return True, ""
+    etykieta = "Galerię zdjęć opracował:"
+    ok, powod = html_podpis(b, None, etykieta)
+    if not ok:
+        return False, powod
+    if css_dla(CSS, b, "font-style", "italic")[0]:
+        return True, ""
+    # znacznik, w którym jest PESEL: i, em albo inny z odpowiednim stylem
+    style = [t for t in {e.name for e in b.tag.find_all()} if css_dla(CSS, b, "font-style", "italic", selektor_html=t)[0]]
+    if html_podpis(b, None, etykieta, ", ".join(["i, em", *style]))[0]:
+        return True, ""
+    return False, f"{s}: PESEL w stopce nie jest pochylony"
 
 
 kryterium(
@@ -235,7 +236,7 @@ _IMG = "img"
 
 
 def _zdarzenie(s, *nazwy):
-    return ktorykolwiek(*[html_zdarzenie(B[s]["p1"], _IMG, z) for z in nazwy])
+    return ktorykolwiek(*[html_zdarzenie(B[s]["p1"], _IMG, z, istnieje_funkcja=True) for z in nazwy])
 
 
 kryterium(
@@ -328,6 +329,7 @@ kryterium(
         css_dla(CSS, BP["p1"], "width", "15%", selektor_html="img"),
         css_dla(CSS, BP["p1"], "margin", "20px", selektor_html="img"),
         nie_(css_dla(CSS, BP["p2"], "width", "15%", selektor_html="img"), "szerokość 15% dotyczy także obrazu w panelu prawym dolnym"),
+        nie_(css_dla(CSS, BP["p2"], "margin", "20px", selektor_html="img"), "margines 20px dotyczy także obrazu w panelu prawym dolnym"),
     ),
 )
 
@@ -358,32 +360,76 @@ P = "psy.html"
 
 kryterium("R.5.1", "Skrypt napisano w języku JavaScript", wszystkie(html_skrypt(P), js_istnieje(P)))
 
+
+def _miniatury(plik):
+    """Uruchamia skrypt na wszystkich miniaturach strony i zwraca (błąd, obrazy widoczne po każdym zdarzeniu).
+
+    Obrazy to numery wśród wszystkich <img> strony, bo identyfikatory nie są narzucone przez arkusz.
+    """
+    p1 = B[plik]["p1"]
+    if p1.tag is None:
+        return f"{plik}: nie znaleziono panelu prawego górnego", []
+    wszystkie_img = p1.strona.soup.find_all("img")
+    numery = [i for i, img in enumerate(wszystkie_img) if any(r is p1.tag for r in img.parents)]
+    zapisz = ("js", "console.log('OBRAZY:' + JSON.stringify([...document.images].map(o => o.getAttribute('src'))))")
+    podmien = ("js", f"[...document.images].forEach((o, i) => {{ if (!{numery}.includes(i)) o.src = 'inny.jpg'; }})")
+    kroki = []
+    for i in numery:
+        img = ("img", i)
+        # kliknięcie po najechaniu, tak jak w przeglądarce: miniatura pokazuje wtedy obraz zmodyfikowany
+        kroki += [("najedz", img), zapisz, ("wyjedz", img), zapisz, podmien, ("najedz", img), ("klik", img), zapisz, ("wyjedz", img)]
+    s = uruchom_js(plik, kroki)
+    if s.blad:
+        return s.blad, []
+    stany = [
+        [str(src or "").split("/")[-1].lower() for src in json.loads(t[len("OBRAZY:"):])]
+        for t in s.konsola if t.startswith("OBRAZY:")
+    ]
+    wyniki = []
+    for nr, i in enumerate(numery):
+        najechanie, opuszczenie, klik = stany[3 * nr:3 * nr + 3]
+        wyniki.append({
+            "plik": Path(wszystkie_img[i].get("src") or "").name.lower(),
+            "najechanie": najechanie[i],
+            "opuszczenie": opuszczenie[i],
+            "klik": [src for k, src in enumerate(klik) if k not in numery],
+        })
+    return "", wyniki
+
+
+_MINIATURY = [_miniatury(p) for p in ("psy.html", "koty.html")]
+
+
+def _miniatura(warunek, powod):
+    """Czy warunek spełnia przynajmniej jedna miniatura (psy lub kot)?"""
+    if any(warunek(m) for _, wyniki in _MINIATURY for m in wyniki):
+        return True, ""
+    return False, next((blad for blad, _ in _MINIATURY if blad), powod)
+
+
+def _zmodyfikowany(m):
+    return m["plik"].replace(".jpg", "-szary.jpg")
+
+
 kryterium(
     "R.5.2",
     "Po najechaniu na miniaturę skrypt zmienia ją na obraz zmodyfikowany (-szary)",
-    wszystkie(
-        js_zawiera(P, r"\.src\s*=|setAttribute\s*\(\s*['\"]src['\"]", regex=True),
-        ktorykolwiek(js_zawiera(P, r"-szary", bez_wielkosci=True), plik_zawiera(P, r"-szary")),
-        ktorykolwiek(html_zdarzenie(BP["p1"], "img", "onmouseover"), html_zdarzenie(BP["p1"], "img", "onmouseenter")),
-    ),
+    _miniatura(lambda m: m["najechanie"] == _zmodyfikowany(m), "po najechaniu żadna miniatura nie zmienia się na obraz -szary"),
 )
 
 kryterium(
     "R.5.3",
     "Po opuszczeniu miniatury skrypt zmienia ją z powrotem na obraz pierwotny",
-    wszystkie(
-        js_zawiera(P, r"\.src\s*=|setAttribute\s*\(\s*['\"]src['\"]", regex=True),
-        ktorykolwiek(html_zdarzenie(BP["p1"], "img", "onmouseout"), html_zdarzenie(BP["p1"], "img", "onmouseleave")),
+    _miniatura(
+        lambda m: m["najechanie"] != m["plik"] and m["opuszczenie"] == m["plik"],
+        "po opuszczeniu żadna miniatura nie wraca do obrazu pierwotnego",
     ),
 )
 
 kryterium(
     "R.5.4",
     "Po kliknięciu miniatury skrypt wyświetla kolorowy obraz w panelu prawym dolnym",
-    wszystkie(
-        html_zdarzenie(BP["p1"], "img", "onclick"),
-        js_zawiera(P, r"function\s+\w+\s*\([^)]*\)\s*\{[^}]*\.src\s*=[^}]*\.src\s*=|function\s+\w+\s*\([^)]*\)\s*\{[^}]*\.src\s*=[^}]*getElementById", regex=True),
-    ),
+    _miniatura(lambda m: m["plik"] in m["klik"], "po kliknięciu miniatury w panelu prawym dolnym nie ma jej obrazu pierwotnego"),
 )
 
 # ---------------------------------------------------------------------------
