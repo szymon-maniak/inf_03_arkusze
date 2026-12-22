@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2024-06-04", baza="galeria")
+start("inf03-2024-06-04", baza="galeria", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy galeria udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -14,12 +14,19 @@ kryterium("R.1.2", "Zapisany plik kwerendy.txt z co najmniej jednym zapytaniem S
 kryterium(
     "R.1.3",
     "Zapytanie 1: tytul i plik dla polubienia >= 100 ('Slava Ukraini!', 'kiev.jpg')",
-    zapytanie(
-        1,
-        wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["tytul", "plik"],
-        wszystkie_wiersze=[("Slava Ukraini!", "kiev.jpg")],
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["tytul", "plik"],
+            wszystkie_wiersze=[("Slava Ukraini!", "kiev.jpg")],
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT tytul, plik FROM zdjecia WHERE polubienia >= 100",
+            przed="UPDATE zdjecia SET polubienia = 99 WHERE id = 8; UPDATE zdjecia SET polubienia = 250 WHERE id = 6",
+        ),
     ),
 )
 
@@ -34,29 +41,45 @@ def _posortowane_nazwiska(wiersze):
 kryterium(
     "R.1.4",
     "Zapytanie 2: plik, tytul, polubienia, imie, nazwisko posortowane rosnąco wg nazwiska (12 wierszy)",
-    zapytanie(
-        2,
-        wierszy=12,
-        kolumn=5,
-        nazwy_kolumn=["plik", "tytul", "polubienia", "imie", "nazwisko"],
-        warunek_wierszy=_posortowane_nazwiska,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=12,
+            kolumn=5,
+            nazwy_kolumn=["plik", "tytul", "polubienia", "imie", "nazwisko"],
+            warunek_wierszy=_posortowane_nazwiska,
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT plik, tytul, polubienia, imie, nazwisko FROM zdjecia JOIN autorzy ON autorzy_id = autorzy.id",
+            przed="UPDATE zdjecia SET autorzy_id = 11 WHERE id = 5",
+            kolejnosc=False,
+        ),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: imie i liczba zdjęć (Ewa 1, Ewelina 2, Jadwiga 4, Jan 2, Jolanta 3)",
-    zapytanie(
-        3,
-        wierszy=5,
-        kolumn=2,
-        wszystkie_wiersze=[
-            ("Ewa", 1),
-            ("Ewelina", 2),
-            ("Jadwiga", 4),
-            ("Jan", 2),
-            ("Jolanta", 3),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=5,
+            kolumn=2,
+            wszystkie_wiersze=[
+                ("Ewa", 1),
+                ("Ewelina", 2),
+                ("Jadwiga", 4),
+                ("Jan", 2),
+                ("Jolanta", 3),
+            ],
+            kolejnosc=False,
+        ),
+        # dwoje autorów o tym samym imieniu: zdjęcia mają być liczone dla imienia
+        zapytanie_jak_wzor(
+            3,
+            "SELECT imie, COUNT(*) FROM zdjecia JOIN autorzy ON autorzy_id = autorzy.id GROUP BY imie",
+            przed="UPDATE autorzy SET imie = 'Ewa' WHERE id = 9",
+        ),
     ),
 )
 kryterium(
@@ -78,16 +101,42 @@ b_karta0 = blok(strona, zawiera_tekst="Pobierz")
 b_srodkowy = rodzic(b_karta0, "blok środkowy") if b_karta0.tag is not None else blok(strona, zawiera_selektor="a[download]")
 
 
-def _karty_w_srodkowym():
-    if b_srodkowy.tag is None:
+ZDJECIA_SQL = "SELECT plik, tytul, polubienia, imie, nazwisko FROM zdjecia JOIN autorzy ON autorzy_id = autorzy.id"
+SEMANTYCZNE = ["main", "section", "article", "aside", "nav"]
+
+
+def _blok_semantyczny(b):
+    """Czy blok jest semantycznym znacznikiem HTML5 albo blokiem div zagnieżdżonym w takim znaczniku?"""
+    ok = b.tag is not None and (b.tag.name in SEMANTYCZNE or b.tag.find_parent(SEMANTYCZNE) is not None)
+    return ok, f"blok nie jest semantycznym znacznikiem sekcji: {b.opis}"
+
+
+def _karty_w_srodkowym(b):
+    """Bloki wygenerowane przez skrypt 1 (tylko te, które zawierają obraz)."""
+    if b.tag is None:
         return []
     return [
-        el for el in b_srodkowy.tag.find_all(["div", "section", "article", "figure"], recursive=False)
+        ElementRef(b.strona, el, "blok ze skryptu 1")
+        for el in b.tag.find_all(["div", "section", "article", "figure"], recursive=False)
         if el.find("img")
     ]
 
 
-karty = _karty_w_srodkowym()
+karty = _karty_w_srodkowym(b_srodkowy)
+ZDJECIA = sql_wiersze(ZDJECIA_SQL)
+
+# To samo na zmienionych danych: treść strony ma pochodzić z bazy, a nie z kodu
+PRZED_ZMIANA = sql_wiersze("SELECT polubienia, autorzy_id, id FROM zdjecia WHERE id IN (2, 5, 6)")
+wykonaj_sql(
+    "UPDATE zdjecia SET polubienia = 100, autorzy_id = 5 WHERE id = 2; UPDATE zdjecia SET polubienia = 99 WHERE id = 5; "
+    "UPDATE zdjecia SET polubienia = 39 WHERE id = 6"
+)
+strona2 = pobierz_php("galeria.php")
+ZDJECIA2 = sql_wiersze(ZDJECIA_SQL)
+for polubienia, autor, nr in PRZED_ZMIANA:
+    wykonaj_sql(f"UPDATE zdjecia SET polubienia = {polubienia}, autorzy_id = {autor} WHERE id = {nr}")
+karty2 = _karty_w_srodkowym(rodzic(blok(strona2, zawiera_tekst="Pobierz"), "blok środkowy"))
+b_prawy2 = blok(strona2, zawiera_tekst="Najbardziej lubiane")
 
 # R.2 Zawartość witryny internetowej
 kryterium(
@@ -106,12 +155,7 @@ kryterium(
     "Podział strony na bloki (baner, lewy, środkowy, prawy, stopka) ze znacznikami semantycznymi HTML5",
     wszystkie(
         html_semantyczne(strona, ["header", "footer"]),
-        ktorykolwiek(
-            html_semantyczne(strona, ["main"]),
-            html_semantyczne(strona, ["section"]),
-            html_semantyczne(strona, ["aside"]),
-            html_semantyczne(strona, ["article"]),
-        ),
+        *(_blok_semantyczny(b) for b in (b_lewy, b_srodkowy, b_prawy)),
         html_element(b_lewy, "ol"),
         html_element(b_srodkowy, "img"),
         html_element(b_prawy, "strong"),
@@ -119,12 +163,12 @@ kryterium(
 )
 kryterium(
     "R.2.5",
-    "Nagłówki h1 ('Zdjęcia'), h2 ('Tematy zdjęć', 'Najbardziej lubiane'), h5 w stopce",
+    "Nagłówki h1 ('Zdjęcia'), h2 ('Tematy zdjęć', 'Najbardziej lubiane'), h5 z numerem zdającego w stopce",
     wszystkie(
         html_tekst(b_baner, "h1", "Zdjęcia"),
         html_tekst(b_lewy, "h2", "Tematy zdjęć"),
         html_tekst(b_prawy, "h2", "Najbardziej lubiane"),
-        html_tekst(b_stopka, "h5", "Stronę wykonał:"),
+        html_podpis(b_stopka, "h5", "Stronę wykonał:"),
     ),
 )
 kryterium(
@@ -143,10 +187,7 @@ kryterium(
 kryterium(
     "R.2.8",
     "W bloku prawym obraz z tekstem alternatywnym",
-    wszystkie(
-        html_element(b_prawy, "img", min_ile=1),
-        html_atrybut(b_prawy, "img", "alt"),
-    ),
+    html_znacznik(b_prawy, "img", {"src": None, "alt": None}),
 )
 kryterium(
     "R.2.9",
@@ -159,10 +200,7 @@ recznie("R.3.1", "Układ bloków w przeglądarce zgodny z obrazem 2 w arkuszu")
 kryterium(
     "R.3.2",
     "Co najmniej jeden odnośnik 'Pobierz' z atrybutem download wskazujący na plik graficzny",
-    wszystkie(
-        html_tekst(strona, "a[download]", "Pobierz"),
-        html_atrybut(strona, "a[download]", "href", ".jpg", zawiera=True),
-    ),
+    html_znacznik(strona, "a[download]", {"href": re.compile(r"^\w+\.jpg$", re.I)}, tekst="Pobierz"),
 )
 kryterium(
     "R.3.3",
@@ -277,7 +315,7 @@ kryterium(
 
 
 def _css_hover_w_bloku(plik_css, blok_ref, selektor_dziecka, wlasciwosc, wartosc):
-    """Sprawdza regułę :hover działającą na dziecko po najechaniu na blok (np. '.karta:hover img')."""
+    """Sprawdza regułę :hover działającą na dziecko po najechaniu na blok (np. '.karta:hover img', a nie 'img:hover')."""
     if blok_ref.tag is None:
         return False, "brak bloku ze skryptu 1"
     reguly, _, blad = sprawdzarka._parsuj_css(plik_css)
@@ -291,17 +329,28 @@ def _css_hover_w_bloku(plik_css, blok_ref, selektor_dziecka, wlasciwosc, wartosc
     for dziecko in dzieci:
         dekl_hover = {}
         for sel, dekl in reguly.items():
-            if ":hover" not in sel.lower():
+            # kursor ma być na bloku ze skryptu 1, więc :hover musi dotyczyć tego bloku
+            czesci = re.split(r":hover\b", sel, flags=re.I)
+            if len(czesci) != 2 or not czesci[1].strip():
                 continue
-            sel_bez = re.sub(r":hover\b", "", sel, flags=re.I)
             try:
-                if dziecko in soup.select(sel_bez):
+                if any(el is blok_ref.tag for el in soup.select(czesci[0])) and any(el is dziecko for el in soup.select("".join(czesci))):
                     dekl_hover.update(dekl)
             except Exception:
                 continue
         if sprawdzarka._sprawdz_dekl(dekl_hover, wlasciwosc, wartosc):
             return True, ""
     return False, f"w {plik_css} brak :hover dla {selektor_dziecka} z {wlasciwosc}: {wartosc}"
+
+
+def _przejscie_05s_ease(wartosc):
+    """Czy wartość transition to przejście (opacity / all) trwające 0.5s z efektem ease?"""
+    for przejscie in wartosc.lower().split(","):
+        slowa = przejscie.split()
+        inne = [s for s in slowa if s not in ("0.5s", ".5s", "500ms", "ease", "opacity", "all", "0s")]
+        if not inne and "ease" in slowa and any(s in slowa for s in ("0.5s", ".5s", "500ms")):
+            return True
+    return False
 
 
 def _img_transition_05s_ease():
@@ -321,9 +370,8 @@ def _img_transition_05s_ease():
             continue
         sel_bez = re.sub(r":hover\b", "", sel, flags=re.I)
         try:
-            if img in soup.select(sel_bez):
-                if re.search(r"(?:0?\.5s|500ms)", tr, re.I) and re.search(r"\bease\b", tr, re.I):
-                    return True, ""
+            if any(el is img for el in soup.select(sel_bez)) and _przejscie_05s_ease(tr):
+                return True, ""
         except Exception:
             continue
     return False, "w styl.css brak transition: 0.5s ease dla zdjęcia"
@@ -352,8 +400,8 @@ kryterium(
     "R.5.3",
     "Skrypt 1 wysyła zapytanie 2 lub skrypt 2 zapytanie 1",
     ktorykolwiek(
-        kod_php("galeria.php", r"FROM\s+zdjecia.+autorzy"),
-        kod_php("galeria.php", r"polubienia\s*>=\s*100"),
+        kod_php("galeria.php", r"SELECT[^;]+FROM\s+`?(zdjecia`?[^;]+autorzy|autorzy`?[^;]+zdjecia)"),
+        kod_php("galeria.php", r"SELECT[^;]+FROM\s+`?zdjecia`?\s+WHERE[^;]+polubienia`?\s*(>=\s*100|>\s*99)"),
     ),
 )
 kryterium(
@@ -366,30 +414,27 @@ kryterium(
     "W każdym bloku wyświetlono zdjęcie z pola <plik> z bazy",
     wszystkie(
         (len(karty) == 12, f"znaleziono {len(karty)} bloków, oczekiwano 12"),
-        html_atrybut(b_srodkowy, "img", "src", "car.jpg"),
-        html_atrybut(b_srodkowy, "img", "src", "kiev.jpg"),
-        html_atrybut(b_srodkowy, "img", "src", "motyl.jpg"),
-        html_atrybut(b_srodkowy, "img", "src", "woodpecker.jpg"),
+        html_wartosci(b_srodkowy, "img", [z[0] for z in ZDJECIA], atrybut="src", kolejnosc=False),
+        kod_php("galeria.php", r"mysqli_fetch|->\s*fetch|foreach"),
     ),
 )
 
 
-def _sprawdz_zawartosc_kart():
-    if len(karty) != 12:
-        return False, f"oczekiwano 12 bloków, znaleziono {len(karty)}"
-    for k in karty:
-        img = k.find("img")
-        h3 = k.find("h3")
-        p = k.find("p")
-        a = k.find("a")
-        if not (img and h3 and p and a):
-            return False, "nie wszystkie bloki zawierają img, h3, p i a"
-        src = (img.get("src") or "").strip().lstrip("./")
-        href = (a.get("href") or "").strip().lstrip("./")
-        if not src or src != href:
-            return False, f"href odnośnika ({href!r}) nie zgadza się ze źródłem obrazu ({src!r})"
-        if not h3.get_text(strip=True) or not p.get_text(strip=True):
-            return False, "pusty tytuł lub autor w jednym z bloków"
+def _sprawdz_zawartosc_kart(bloki, zdjecia):
+    """Czy w bloku każdego zdjęcia jest jego tytuł, autor i odnośnik do jego pliku?"""
+    if len(bloki) != len(zdjecia):
+        return False, f"oczekiwano {len(zdjecia)} bloków, znaleziono {len(bloki)}"
+    for plik, tytul, _, imie, nazwisko in zdjecia:
+        b = next((k for k in bloki if html_atrybut(k, "img", "src", (plik, f"./{plik}"))[0]), None)
+        if b is None:
+            return False, f"brak bloku ze zdjęciem {plik}"
+        ok, powod = wszystkie(
+            html_tekst(b, "h3", tytul, dokladnie=True),
+            html_tekst(b, "p", f"{imie} {nazwisko}"),
+            html_znacznik(b, "a", {"href": plik}, tekst="Pobierz"),
+        )
+        if not ok:
+            return False, f"blok ze zdjęciem {plik}: {powod}"
     return True, ""
 
 
@@ -397,43 +442,39 @@ kryterium(
     "R.5.6",
     "W każdym bloku wyświetlono tytuł, imię i nazwisko oraz odnośnik do pliku graficznego",
     wszystkie(
-        _sprawdz_zawartosc_kart(),
-        html_tekst(b_srodkowy, "h3", ["Motyl", "Slava Ukraini!", "Rajd Monte Carlo"]),
-        html_tekst(b_srodkowy, "p", ["Jadwiga Kowalska", "Jolanta Biała"]),
+        _sprawdz_zawartosc_kart(karty, ZDJECIA),
+        _sprawdz_zawartosc_kart(karty2, ZDJECIA2),
     ),
 )
 
 
-def _sprawdz_polubienia_40():
-    if len(karty) != 12:
-        return False, f"oczekiwano 12 bloków, znaleziono {len(karty)}"
-    z_napisem = []
-    bez_napisu = []
-    for k in karty:
-        img = k.find("img")
-        src = (img.get("src") or "").strip().lstrip("./") if img else ""
-        txt = normalizuj_tekst(k.get_text(" ", strip=True))
-        if "wiele osob polubilo ten obraz" in txt:
-            z_napisem.append(src)
-        else:
-            bez_napisu.append(src)
-    ocz_tak = {"kiev.jpg", "motyl.jpg", "prague.jpg", "woodpecker.jpg", "wroclaw.jpg"}
-    if set(z_napisem) != ocz_tak:
-        return False, f"napis 'Wiele osób polubiło ten obraz' wystąpił przy {sorted(z_napisem)}, oczekiwano {sorted(ocz_tak)}"
+def _sprawdz_polubienia_40(bloki, zdjecia):
+    """Czy napis jest dokładnie przy zdjęciach, które mają w bazie więcej niż 40 polubień?"""
+    if len(bloki) != len(zdjecia):
+        return False, f"oczekiwano {len(zdjecia)} bloków, znaleziono {len(bloki)}"
+    z_napisem = {
+        sprawdzarka._wartosc_atrybutu(k.tag.find("img"), "src") for k in bloki if html_tekst(k, None, "Wiele osób polubiło ten obraz")[0]
+    }
+    oczekiwane = {plik for plik, _, polubienia, _, _ in zdjecia if polubienia > 40}
+    if z_napisem != oczekiwane:
+        return False, f"napis 'Wiele osób polubiło ten obraz' wystąpił przy {sorted(map(str, z_napisem))}, oczekiwano {sorted(oczekiwane)}"
     return True, ""
 
 
 kryterium(
     "R.5.7",
     "Dla polubień > 40 wyświetlono 'Wiele osób polubiło ten obraz' (5 zdjęć), dla pozostałych 7 brak",
-    _sprawdz_polubienia_40(),
+    wszystkie(_sprawdz_polubienia_40(karty, ZDJECIA), _sprawdz_polubienia_40(karty2, ZDJECIA2)),
 )
 kryterium(
     "R.5.8",
     "Skrypt 2 wyświetla obraz z zapytania 1 (kiev.jpg) z alt pobranym z pola tytul ('Slava Ukraini!')",
     wszystkie(
-        html_atrybut(b_prawy, "img", "src", "kiev.jpg"),
-        html_atrybut(b_prawy, "img[src='kiev.jpg']", "alt", "Slava Ukraini!", tolerancyjnie=True),
+        html_element(b_prawy, "img", dokladnie=1),
+        html_znacznik(b_prawy, "img", {"src": "kiev.jpg", "alt": "Slava Ukraini!"}),
+        # po zmianie polubień w bazie zapytanie 1 zwraca inne zdjęcie
+        html_element(b_prawy2, "img", dokladnie=1),
+        html_znacznik(b_prawy2, "img", {"src": "cat.jpg", "alt": "Moja kotka niezbyt lubi psa sąsiadów"}),
     ),
 )
 recznie("R.5.9", "Znaczące nazewnictwo zmiennych i funkcji w języku polskim lub angielskim")
