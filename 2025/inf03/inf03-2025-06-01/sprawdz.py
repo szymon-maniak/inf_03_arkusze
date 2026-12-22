@@ -5,26 +5,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2025-06-01", baza="gry")
+start("inf03-2025-06-01", baza="gry", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy gry udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
 kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQL", kwerendy_istnieja(1))
-kryterium("R.1.3", "Zapytanie 1: id, nazwa, zdjecie z tabeli gry (min. 8 rekordów)", zapytanie(1, min_wierszy=8, kolumn=3, nazwy_kolumn=["id", "nazwa", "zdjecie"]))
+kryterium(
+    "R.1.3",
+    "Zapytanie 1: id, nazwa, zdjecie z tabeli gry (min. 8 rekordów)",
+    wszystkie(
+        zapytanie(1, min_wierszy=8, kolumn=3),
+        zapytanie_jak_wzor(1, "SELECT id, nazwa, zdjecie FROM gry", przed="INSERT INTO gry (nazwa, zdjecie) VALUES ('Inna gra', 'inna.jpg')"),
+    ),
+)
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwa, pierwsze 100 znaków opisu (LEFT), punkty, cena dla id = 1 (1 rekord)",
-    zapytanie(2, wierszy=1, kolumn=4, sql_zawiera=r"\b(LEFT|SUBSTR|SUBSTRING|MID)\s*\(", warunek_wierszy=lambda w: (len(str(w[0][1])) <= 100, "opis nie został obcięty do 100 znaków")),
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=4),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT nazwa, LEFT(opis, 100), punkty, cena FROM gry WHERE id = 1",
+            przed="UPDATE gry SET nazwa = 'Test', punkty = 1000 WHERE id = 1",
+        ),
+    ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa i punkty 5 gier o najwyższej punktacji, malejąco po punktach",
-    zapytanie(
-        3,
-        wierszy=5,
-        kolumn=2,
-        sql_zawiera=r"ORDER\s+BY\s+`?punkty`?\s+DESC",
-        warunek_wierszy=lambda w: ([int(r[1]) for r in w] == sorted((int(r[1]) for r in w), reverse=True), "punkty nie są posortowane malejąco"),
+    wszystkie(
+        zapytanie(3, wierszy=5, kolumn=2),
+        zapytanie_jak_wzor(3, "SELECT nazwa, punkty FROM gry ORDER BY punkty DESC LIMIT 5"),
     ),
 )
 kryterium(
@@ -33,6 +44,13 @@ kryterium(
     wszystkie(
         zapytanie(4, sql_zawiera=r"INSERT\s+INTO\s+`?gry`?"),
         sql_sprawdz("SELECT nazwa, punkty, cena, zdjecie FROM gry WHERE nazwa = 'Zamczysko'", wierszy=1, zawiera_wiersz=("Zamczysko", 200, 50, "zamczysko.jpg")),
+        # po dodaniu innej gry klucz ma nadać baza, a nie liczba wpisana w zapytaniu (zgodność opisu można pominąć)
+        zapytanie_jak_wzor(
+            4,
+            "INSERT INTO gry (nazwa, opis, punkty, cena, zdjecie) VALUES ('Zamczysko', '', 200, 50, 'zamczysko.jpg')",
+            przed="INSERT INTO gry (nazwa, opis, punkty, cena, zdjecie) VALUES ('Inna gra', '', 1, 1, 'inna.jpg')",
+            kontrola="SELECT id, nazwa, punkty, cena, zdjecie FROM gry",
+        ),
     ),
 )
 
@@ -91,7 +109,7 @@ kryterium(
     ),
 )
 kryterium("R.2.9", "Liczba punktów w sekcji lewej w dodatkowym elemencie (np. <span>)", html_element(b_lewy, "li span"))
-kryterium("R.2.10", "W sekcji środkowej obraz z alt i atrybutem title", html_element(b_srodek, "img[alt][title]"))
+kryterium("R.2.10", "W sekcji środkowej obraz z alt i atrybutem title", html_znacznik(b_srodek, "img", {"alt": None, "title": None}))
 
 # R.3 Działanie witryny internetowej
 recznie("R.3.1", "Układ bloków w przeglądarce zgodny z ilustracją 3 w arkuszu (dla ekranów szerszych niż 800 px)")
@@ -118,6 +136,26 @@ kryterium(
 kryterium("R.3.5", "Przycisk z przynajmniej jednego formularza wysyła dane do skryptu (submit)", html_przycisk_submit(s_get))
 
 # R.4 Styl CSS witryny internetowej
+_WASKI_EKRAN = r"max-width\s*:\s*800px"
+
+
+def _jedna_pod_druga():
+    """Czy w @media (max-width: 800px) KAŻDA z trzech sekcji zajmuje całą szerokość (albo zmienia się układ ich rodzica)?"""
+    def styl(cel, wlasciwosc, wartosc, selektor=None):
+        return css_dla("styl.css", cel, wlasciwosc, wartosc, selektor_html=selektor, media=_WASKI_EKRAN)
+
+    rodzic_sekcji = "main" if s_get.soup.select_one("main > section") else "body"
+    return ktorykolwiek(
+        wszystkie(*(
+            ktorykolwiek(styl(b, "width", ["100%", "auto"]), styl(b, "float", "none"), styl(b, "display", "block"))
+            for b in (b_lewy, b_srodek, b_prawy)
+        )),
+        styl(s_get, "display", "block", rodzic_sekcji),
+        styl(s_get, "flex-direction", "column", rodzic_sekcji),
+        styl(s_get, "grid-template-columns", ["1fr", "100%", "auto"], rodzic_sekcji),
+    )
+
+
 kryterium("R.4.1", "*: font-family Garamond, kolor czcionki biały", wszystkie(css("styl.css", "*", "font-family", "Garamond"), css("styl.css", "*", "color", "white")))
 kryterium(
     "R.4.2",
@@ -148,15 +186,7 @@ kryterium(
         css_dla("styl.css", b_lewy, "width", "20%", akceptuj_flex_grid=True),
         css_dla("styl.css", b_srodek, "width", "60%", akceptuj_flex_grid=True),
         css_dla("styl.css", b_prawy, "width", "20%", akceptuj_flex_grid=True),
-        plik_zawiera("styl.css", r"@media[^{]*max-width\s*:\s*800px", regex=True),
-        ktorykolwiek(
-            *(
-                css_media("styl.css", r"max-width\s*:\s*800px", sel, "width", "100%")
-                for sel in ("#lewy", "#srodkowy", "#prawy", "section", ".lewy", ".srodkowy", ".prawy")
-            ),
-            *(css_media("styl.css", r"max-width\s*:\s*800px", sel, "display", "block") for sel in ("section", "main", "body")),
-            *(css_media("styl.css", r"max-width\s*:\s*800px", sel, "flex-direction", "column") for sel in ("main", "body", "section")),
-        ),
+        _jedna_pod_druga(),
     ),
 )
 kryterium("R.4.6", "Nagłówek: text-align center", css_dla("styl.css", b_header, "text-align", "center"))
@@ -172,12 +202,13 @@ kryterium(
 kryterium("R.4.8", "Sekcja środkowa: overflow scroll", css_dla("styl.css", b_srodek, "overflow", "scroll"))
 kryterium(
     "R.4.9",
-    "Oznaczenie liczby punktów (klasa): tło Tomato, border-radius 50%, padding 5px (nie id)",
+    "Jedynie oznaczenie liczby punktów (klasa): tło Tomato, border-radius 50%, padding 5px (nie id)",
     wszystkie(
         (KLASA_PUNKTY is not None, "element z liczbą punktów nie ma klasy (zastosowanie id jest błędem)"),
         css_dla("styl.css", b_lewy, "background-color", "Tomato", selektor_html="li span", zakaz_id=True),
         css_dla("styl.css", b_lewy, "border-radius", "50%", selektor_html="li span", zakaz_id=True),
         css_dla("styl.css", b_lewy, "padding", "5px", selektor_html="li span", zakaz_id=True),
+        css_tylko_dla("styl.css", b_lewy, "background-color", "Tomato", selektor_html="li span", poza="li, ul, h3, p"),
     ),
 )
 kryterium(
@@ -197,11 +228,26 @@ kryterium(
 
 # R.5 Skrypty PHP
 s_dodaj = wyslij_formularz(S, wartosci=["TestowaGra", "Opis testowy", "25", "test.jpg"], przycisk_value="DODAJ")
-s_opis = wyslij_formularz(S, wartosci={"id": 1}, przycisk_value="Pokaż opis")
-_pole_id = b_footer.tag.select_one("form input:not([type=submit])") if b_footer.tag is not None else None
-if _pole_id is not None and _pole_id.get("name"):
-    s_opis = wyslij_formularz(S, wartosci={_pole_id["name"]: 1}, przycisk_value="Pokaż opis")
-b_footer_opis = blok(s_opis, selektor="footer")
+_ile_przed = len(sql_wiersze("SELECT id FROM gry"))
+s_dodaj_pusty = wyslij_formularz(S, wartosci=["", "Opis bez nazwy", "25", "test.jpg"], przycisk_value="DODAJ")
+_dodano_pusty = len(sql_wiersze("SELECT id FROM gry")) - _ile_przed
+wykonaj_sql("DELETE FROM gry WHERE opis = 'Opis bez nazwy'")
+s_opisy = {nr: wyslij_formularz(S, wartosci=[nr], przycisk_value="Pokaż opis") for nr in (1, 3)}
+s_opis_pusty = wyslij_formularz(S, wartosci=[""], przycisk_value="Pokaż opis")
+
+
+def _opis_gry(nr):
+    """Czy po wysłaniu id stopka zawiera '<nazwa>, <punkty> punktów, <cena> zł' i opis tej gry?"""
+    b = blok(s_opisy[nr], selektor="footer")
+    return sql_sprawdz(
+        f"SELECT nazwa, punkty, cena, LEFT(opis, 40) FROM gry WHERE id = {nr}",
+        wierszy=1,
+        warunek_wierszy=lambda w: wszystkie(
+            ktorykolwiek(*(html_tekst(b, None, f"{w[0][0]}, {w[0][1]} punktów, {cena} zł") for cena in (f"{w[0][2]:g}", f"{w[0][2]:.2f}"))),
+            html_tekst(b, None, w[0][3]),
+        ),
+    )
+
 
 kryterium("R.5.1", "Połączenie z serwerem bazy danych i wybór bazy gry", php_polaczenie(S, "gry"))
 kryterium("R.5.2", "Ostatnią operacją na bazie jest jej zamknięcie", php_zamkniecie(S))
@@ -217,7 +263,18 @@ kryterium(
 kryterium(
     "R.5.4",
     "Skrypt formularza działa tylko po wypełnieniu pola nazwa (skrypt 4) lub id (skrypt 3)",
-    kod_php(S, r"(isset|empty)\s*\(\s*\$_(POST|GET|REQUEST)\s*\[|if\s*\(\s*\$_(POST|GET|REQUEST)\s*\["),
+    ktorykolwiek(
+        wszystkie(
+            php_ok(s_dodaj_pusty),
+            (_dodano_pusty == 0, "po wysłaniu formularza z pustym polem nazwa skrypt 4 i tak wstawia rekord"),
+            kod_php(S, r"\bif\s*\(|\?"),
+        ),
+        # samo isset() jest prawdziwe także dla pustego pola
+        wszystkie(
+            php_ok(s_opis_pusty),
+            kod_php(S, r"!\s*empty\s*\(|[!=]==?\s*(''|\"\")|(''|\"\")\s*[!=]==?|\bif\s*\(\s*@?\$\w+\s*(\[[^\]]*\]\s*)?\)|is_numeric\s*\(|strlen\s*\("),
+        ),
+    ),
 )
 kryterium("R.5.5", "Skrypt pobiera dane z tablicy globalnej ($_POST, $_GET, $_REQUEST)", kod_php(S, r"\$_(POST|GET|REQUEST)\s*\["))
 kryterium(
@@ -251,18 +308,7 @@ kryterium(
 kryterium(
     "R.5.8",
     "Skrypt 3: napis '<nazwa>, <punkty> punktów, <cena> zł' oraz opis dla id z pola edycyjnego",
-    sql_sprawdz(
-        "SELECT nazwa, punkty, cena, LEFT(opis, 40) FROM gry WHERE id = 1",
-        warunek_wierszy=lambda w: (
-            len(w) == 1
-            and any(
-                normalizuj_tekst(f"{w[0][0]}, {w[0][1]} punktów, {c} zł") in normalizuj_tekst(b_footer_opis.tag.get_text(" ")) if b_footer_opis.tag is not None else False
-                for c in {str(w[0][2]), str(w[0][2]).rstrip("0").rstrip("."), str(int(w[0][2])) if float(w[0][2]).is_integer() else str(w[0][2])}
-            )
-            and normalizuj_tekst(w[0][3]) in normalizuj_tekst(b_footer_opis.tag.get_text(" ")),
-            "stopka po wysłaniu id=1 nie zawiera napisu '<nazwa>, <punkty> punktów, <cena> zł' i opisu",
-        ),
-    ),
+    wszystkie(*(php_ok(s) for s in s_opisy.values()), *(_opis_gry(nr) for nr in s_opisy)),
 )
 kryterium(
     "R.5.9",
