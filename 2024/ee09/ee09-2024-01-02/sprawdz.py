@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2024-01-02", baza="egzamin", import_sql="egzamin.sql")
+start("ee09-2024-01-02", baza="egzamin", import_sql="egzamin.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # A.1 Operacje na bazie danych
@@ -27,15 +27,23 @@ kryterium(
 kryterium(
     "A.1.3",
     "Zapytanie 1: czas, kierunek, nr_rejsu, status_lotu z tabeli przyloty posortowane rosnąco wg czasu (8 rekordów)",
-    zapytanie(
-        1,
-        wierszy=8,
-        kolumn=4,
-        nazwy_kolumn=["czas", "kierunek", "nr_rejsu", "status_lotu"],
-        warunek_wierszy=lambda w: (
-            [str(r[2]) for r in w] == ["W63454", "LX3447", "LX5473", "LX5728", "LH9829", "LH9898", "LH3331", "W68546"]
-            and [str(r[1]) for r in w] == ["Warszawa", "Londyn LT", "Malta", "Wieden", "Berlin", "Hamburg", "Monachium", "Zurych"],
-            f"kolejność rejsów: {[r[2] for r in w]}",
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=8,
+            kolumn=4,
+            nazwy_kolumn=["czas", "kierunek", "nr_rejsu", "status_lotu"],
+            warunek_wierszy=lambda w: (
+                [str(r[2]) for r in w] == ["W63454", "LX3447", "LX5473", "LX5728", "LH9829", "LH9898", "LH3331", "W68546"]
+                and [str(r[1]) for r in w] == ["Warszawa", "Londyn LT", "Malta", "Wieden", "Berlin", "Hamburg", "Monachium", "Zurych"],
+                f"kolejność rejsów: {[r[2] for r in w]}",
+            ),
+        ),
+        # w danych z arkusza przyloty są już ułożone według czasu
+        zapytanie_jak_wzor(
+            1,
+            "SELECT czas, kierunek, nr_rejsu, status_lotu FROM przyloty ORDER BY czas",
+            przed="UPDATE przyloty SET czas = '10:40:00' WHERE id = 1",
         ),
     ),
 )
@@ -43,7 +51,16 @@ kryterium(
 kryterium(
     "A.1.4",
     "Zapytanie 2: zliczenie przylotów w godzinach 10:00 – 10:59 (wynik 7)",
-    zapytanie(2, wartosc=7),
+    wszystkie(
+        zapytanie(2, wartosc=7),
+        # w danych z arkusza nie ma przylotów po 10:59
+        zapytanie_jak_wzor(
+            2,
+            "SELECT COUNT(*) FROM przyloty WHERE czas >= '10:00:00' AND czas <= '10:59:00'",
+            przed="UPDATE przyloty SET czas = '10:00:00' WHERE id = 2; UPDATE przyloty SET czas = '10:59:00' WHERE id = 3; "
+            "UPDATE przyloty SET czas = '11:00:00' WHERE id = 4; UPDATE przyloty SET czas = '09:59:00' WHERE id = 5",
+        ),
+    ),
 )
 
 kryterium(
@@ -67,6 +84,8 @@ kryterium(
             "SELECT status_lotu FROM odloty WHERE nr_rejsu='LX5673'",
             wartosc="opoznienie 20 min",
         ),
+        # statusy pozostałych lotów bez zmian
+        zapytanie_jak_wzor(4, "UPDATE odloty SET status_lotu = 'opoznienie 20 min' WHERE nr_rejsu = 'LX5673'"),
     ),
 )
 
@@ -77,6 +96,10 @@ kryterium(
 wlacz_sesje()
 s = pobierz_php("lotnisko.php")     # pierwsze wejście (bez ciasteczka)
 s2 = pobierz_php("lotnisko.php")    # drugie wejście (z ciasteczkiem)
+# w danych z arkusza przyloty są już ułożone według czasu, więc sortowanie widać dopiero po zmianie czasu
+wykonaj_sql("UPDATE przyloty SET czas = '10:40:00' WHERE nr_rejsu = 'W63454'")
+s_sort = pobierz_php("lotnisko.php")
+wykonaj_sql("UPDATE przyloty SET czas = '09:45:00' WHERE nr_rejsu = 'W63454'")
 
 b_baner1 = blok(s, zawiera_selektor="img[src='zad5.png']")
 b_baner2 = blok(s, zawiera_tekst="Przyloty")
@@ -147,14 +170,14 @@ kryterium(
     "Blok główny: tabela o 4 kolumnach z nagłówkami 'czas', 'kierunek', 'numer rejsu', 'status'",
     wszystkie(
         html_tabela(b_glowny, min_wierszy=2, kolumn=4, wymagaj_th=True, wymagaj_td=True),
-        html_tekst(b_glowny, "th", ["czas", "kierunek", "numer rejsu", "status"]),
+        html_wartosci(b_glowny, "th", ["czas", "kierunek", "numer rejsu", "status"]),
     ),
 )
 
 kryterium(
     "A.2.9",
-    "Drugi blok stopki: tekst 'Autor: ...'",
-    html_tekst(b_stopka2, None, "Autor:"),
+    "Drugi blok stopki: tekst 'Autor: ...' z numerem zdającego",
+    html_podpis(b_stopka2, None, "Autor:"),
 )
 
 # ---------------------------------------------------------------------------
@@ -229,8 +252,7 @@ kryterium(
     wszystkie(
         css_dla("styl5.css", b_stopka2, "text-align", "right"),
         css_dla("styl5.css", b_stopka2, "width", "50%", akceptuj_flex_grid=True),
-        css_dla("styl5.css", b_stopka2, "padding-top", "100px"),
-        nie_(css_dla("styl5.css", b_stopka2, "padding-left", "100px"), "stopka 2 ma mieć wyłącznie padding-top 100px"),
+        css_jedynie("styl5.css", b_stopka2, "padding", {"top": "100px"}),
     ),
 )
 
@@ -296,18 +318,33 @@ kryterium(
 
 kryterium("A.5.2", "Po wykonaniu operacji na bazie skrypt zamyka połączenie z serwerem", php_zamkniecie("lotnisko.php"))
 
+# czas, kierunek, numer rejsu i status kolejnych przylotów
+PRZYLOTY = [
+    ("09:45", "Warszawa", "W63454", "wyladowal"),
+    ("10:03", "Londyn LT", "LX3447", "opoznienie 10 min"),
+    ("10:06", "Malta", "LX5473", "planowy"),
+    ("10:13", "Wieden", "LX5728", ""),
+    ("10:16", "Berlin", "LH9829", ""),
+    ("10:19", "Hamburg", "LH9898", ""),
+    ("10:22", "Monachium", "LH3331", ""),
+    ("10:33", "Zurych", "W68546", ""),
+]
+
 kryterium(
     "A.5.3",
-    "Skrypt 1 wysyła do bazy danych zapytanie 1",
-    kod_php("lotnisko.php", r"SELECT.+czas.+kierunek.+nr_rejsu.+status_lotu.+FROM\s+`?przyloty`?"),
+    "Skrypt 1 wysyła do bazy danych zapytanie 1 (posortowane rosnąco według czasu)",
+    wszystkie(
+        kod_php("lotnisko.php", r"SELECT.+czas.+kierunek.+nr_rejsu.+status_lotu.+FROM\s+`?przyloty`?"),
+        html_wiersze_tabeli(s_sort, [(None, None, w[2], None) for w in [*PRZYLOTY[1:], PRZYLOTY[0]]]),
+    ),
 )
 
 kryterium(
     "A.5.4",
-    "Skrypt 1 wyświetla dane z bazy w kolejnych wierszach tabeli (8 wierszy danych + wiersz nagłówkowy)",
+    "Skrypt 1 wyświetla dane z bazy w kolejnych wierszach tabeli, w odpowiednich komórkach (8 wierszy danych + nagłówek)",
     wszystkie(
         html_tabela(b_glowny, wierszy=9, kolumn=4, wymagaj_td=True),
-        html_tekst(b_glowny, "table td", ["09:45:00", "Warszawa", "W63454", "wyladowal", "10:33:00", "Zurych", "W68546"]),
+        html_wiersze_tabeli(b_glowny, [([w[0], f"{w[0]}:00"], *w[1:]) for w in PRZYLOTY]),
     ),
 )
 
