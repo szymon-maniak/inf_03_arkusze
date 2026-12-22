@@ -1,3 +1,4 @@
+import re
 import sys
 from pathlib import Path
 
@@ -5,9 +6,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2024-01-08", baza="fryzjer")
+start("inf03-2024-01-08", baza="fryzjer", bez_komentarzy=True)
 
 G, F = "index.html", "fryzura.html"
+PRZYCISK = "button, input[type=button], input[type=submit]"
 
 
 def _uklad(plik):
@@ -27,18 +29,43 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: imie, nazwisko, stanowisko pracowników fryzjer / stylista (Aleksandra Wilk stylista, Katarzyna Nowak fryzjer)",
-    zapytanie(1, wierszy=2, kolumn=3, wszystkie_wiersze=[("Aleksandra", "Wilk", "stylista"), ("Katarzyna", "Nowak", "fryzjer")], kolejnosc=False),
+    wszystkie(
+        zapytanie(1, wierszy=2, kolumn=3, wszystkie_wiersze=[("Aleksandra", "Wilk", "stylista"), ("Katarzyna", "Nowak", "fryzjer")], kolejnosc=False),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT imie, nazwisko, stanowisko FROM kadra WHERE stanowisko IN ('fryzjer', 'stylista')",
+            przed="INSERT INTO kadra (id, imie, nazwisko, stanowisko) VALUES (6, 'Ewa', 'Lis', 'stylista'), (7, 'Jan', 'Kos', 'recepcjonista'); UPDATE kadra SET stanowisko = 'fryzjer' WHERE id = 1",
+        ),
+    ),
 )
-kryterium("R.1.4", "Zapytanie 2: liczba usług fryzjerskich i najwyższa cena (3 i 50)", zapytanie(2, wierszy=1, kolumn=2, pierwszy_wiersz=(3, 50)))
+kryterium(
+    "R.1.4",
+    "Zapytanie 2: liczba usług fryzjerskich i najwyższa cena (3 i 50)",
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=2, pierwszy_wiersz=(3, 50)),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT COUNT(*), MAX(cena) FROM uslugi WHERE rodzaj = 2",
+            przed="INSERT INTO uslugi (id, kadra_id, rodzaj, nazwa, cena) VALUES (11, 3, 2, 'Koloryzacja', 120), (12, 4, 3, 'Konsultacja', 300)",
+        ),
+    ),
+)
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa usługi i imię osoby dla rodzaju fryzjerskie albo inne (5 rekordów)",
-    zapytanie(
-        3,
-        wierszy=5,
-        kolumn=2,
-        wszystkie_wiersze=[("Ustalenie diety", "Anna"), ("Farbowanie", "Katarzyna"), ("Strzyzenie", "Katarzyna"), ("Czesanie", "Katarzyna"), ("Masaz twarzy", "Piotr")],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=5,
+            kolumn=2,
+            wszystkie_wiersze=[("Ustalenie diety", "Anna"), ("Farbowanie", "Katarzyna"), ("Strzyzenie", "Katarzyna"), ("Czesanie", "Katarzyna"), ("Masaz twarzy", "Piotr")],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nazwa, imie FROM uslugi JOIN kadra ON kadra.id = kadra_id WHERE rodzaj IN (2, 3)",
+            przed="INSERT INTO uslugi (id, kadra_id, rodzaj, nazwa, cena) VALUES (11, 2, 2, 'Koloryzacja', 120); UPDATE kadra SET imie = 'Zofia' WHERE id = 4",
+        ),
     ),
 )
 kryterium(
@@ -49,6 +76,43 @@ kryterium(
         sql_sprawdz("SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'uslugi' AND COLUMN_NAME = 'opinia'", warunek_wierszy=lambda w: (len(w) == 1 and w[0][0].lower() in ("varchar", "char", "text", "tinytext", "mediumtext", "longtext"), f"kolumna opinia: {w}")),
     ),
 )
+
+
+def _oblicz(*pola):
+    """Strona fryzura.html po zaznaczaniu kolejnych pól radio (numery od 0) i wciskaniu przycisku."""
+    return uruchom_js(F, [krok for nr in pola for krok in (("zaznacz", ("input[type=radio]", nr)), ("klik", PRZYCISK))])
+
+
+# (strona po obliczeniu, cena promocyjna); kolejność pól: Krótkie, Średnie, Półdługie, Długie
+OBLICZONE = [(_oblicz(0), 15), (_oblicz(1), 20), (_oblicz(2), 30), (_oblicz(0, 3), 40)]
+
+
+def _ceny_ok(w_akapicie=False):
+    """Czy skrypt wyświetla właściwe ceny promocyjne (w_akapicie=True: według wzoru w akapicie pod przyciskiem)?"""
+    for s, cena in OBLICZONE:
+        if s.blad:
+            return False, s.blad
+        # tylko drugi blok lewy, bo te same liczby są w tabeli z cenami
+        b = _uklad(s)[1][2]
+        wzor = re.compile(rf"{'cena promocyjna:? *' if w_akapicie else ''}(?<![\d.,]){cena}(?![.,]?\d)", re.I)
+        if w_akapicie:
+            if not wszystkie(html_tekst(b, "p", wzor), html_tekst_po(b, PRZYCISK, wzor))[0]:
+                return False, f"w akapicie pod przyciskiem brak tekstu 'cena promocyjna: {cena}'"
+        elif not ktorykolwiek(html_tekst(b, None, wzor), js_komunikat(s, wzor))[0]:
+            return False, f"skrypt nie wyświetla właściwej ceny promocyjnej {cena}"
+    return True, ""
+
+
+def _nazwy_znaczace():
+    """Odrzuca nazwy zmiennych i funkcji typu a, x, x1 (dozwolone: licznik pętli i zdarzenie)."""
+    kod, blad = sprawdzarka._wczytaj_js(F)
+    if blad:
+        return False, blad
+    kod = sprawdzarka._usun_napisy_js(kod)
+    nazwy = re.findall(r"\b(?:let|var|const|function)\s+([A-Za-z_$][\w$]*)|(?<![\w.$])([A-Za-z_$][\w$]*)\s*=(?![=>])", kod)
+    zle = sorted({n for para in nazwy for n in para if re.fullmatch(r"[A-Za-z_$]\d*", n)} - set("ijke"))
+    return not zle, f"nic nieznaczące nazwy: {', '.join(zle)}"
+
 
 # R.2 Zawartość witryny internetowej
 kryterium(
@@ -84,8 +148,9 @@ kryterium(
     "fryzura.html: cztery kontrolki radio z opisami Krótkie, Średnie, Półdługie, Długie oraz przycisk 'Odkryj promocję'",
     wszystkie(
         html_element(F, "input[type=radio]", dokladnie=4),
-        html_tekst(lewy2_f, None, ["Krótkie", "Średnie", "Półdługie", "Długie"]),
-        html_tekst(F, "button", "Odkryj promocję") if s_f.soup.select("button") else html_przycisk_submit(F, selektor_rodzica=None, tekst="Odkryj promocję"),
+        html_tekst(lewy2_f, None, re.compile(r"Kr[óo]tkie.*[ŚS]rednie.*P[óo][łl]d[łl]ugie.*\bD[łl]ugie", re.I)),
+        html_element(F, PRZYCISK, dokladnie=1),
+        ktorykolwiek(html_tekst(F, "button", "Odkryj promocję"), html_atrybut(F, "input[type=button], input[type=submit]", "value", "Odkryj promocję", tolerancyjnie=True)),
     ),
 )
 
@@ -93,11 +158,12 @@ kryterium(
 recznie("R.3.1", "Układ bloków w przeglądarce zgodny z obrazem 2 w arkuszu")
 kryterium("R.3.2", "Odnośnik 'Ceny strzyżenia' otwiera fryzura.html", html_link(G, href="fryzura.html", tekst="Ceny strzyżenia"))
 kryterium("R.3.3", "Odnośnik 'SALON FRYZJERSKI' otwiera index.html", html_link(G, href="index.html", tekst="SALON FRYZJERSKI"))
-kryterium("R.3.4", "Wybranie przycisku uruchamia funkcję skryptu", html_zdarzenie(F, selektor="button, input[type=button]", zdarzenie="onclick", plik_js="skrypt.js"))
+kryterium("R.3.4", "Wybranie przycisku uruchamia funkcję skryptu", html_zdarzenie(F, selektor=PRZYCISK, zdarzenie="onclick", istnieje_funkcja=True))
+_radio = s_f.soup.select("input[type=radio]")
 kryterium(
     "R.3.5",
     "W jednym momencie można wybrać tylko jeden przycisk radio (wspólny atrybut name)",
-    (len(s_f.soup.select("input[type=radio]")) > 0 and len({r.get("name") for r in s_f.soup.select("input[type=radio]")}) == 1 and None not in {r.get("name") for r in s_f.soup.select("input[type=radio]")}, "pola radio nie mają wspólnego atrybutu name"),
+    (len({r.get("name") for r in _radio}) == 1 and bool(_radio[0].get("name")), "pola radio nie mają wspólnego atrybutu name"),
 )
 kryterium("R.3.6", "Działające połączenie z styl8.css, formatowanie jedynie z tego arkusza", ktorykolwiek(html_arkusz_css(G, "styl8.css", tylko_zewnetrzny=True, sprawdz_selektory=True), html_arkusz_css(F, "styl8.css", tylko_zewnetrzny=True, sprawdz_selektory=True)))
 
@@ -125,7 +191,8 @@ kryterium(
     wszystkie(
         css_dla("styl8.css", stopka, "padding", "20px"),
         css("styl8.css", "img", "padding", "20px"),
-        css_dla("styl8.css", F, "margin", "7px", selektor_html="input[type=radio]"),
+        css_dla("styl8.css", F, "margin", "7px", selektor_html="input[type=radio]", wszystkie=True),
+        (len({r["id"] for r in _radio if r.get("id")}) == len([r for r in _radio if r.get("id")]), "pola radio mają to samo id"),
         css("styl8.css", "table", "margin", ["auto", "0 auto"]),
     ),
 )
@@ -135,19 +202,20 @@ kryterium("R.4.9", "Obraz: border-radius 40px", css("styl8.css", "img", "border-
 kryterium("R.4.10", "Wiersz tabeli po najechaniu: tło Sienna, kolor czcionki biały", wszystkie(css("styl8.css", "tr:hover", "background-color", "Sienna"), css("styl8.css", "tr:hover", "color", "white")))
 
 # R.5 Skrypt JavaScript
-kryterium("R.5.1", "Skrypt JavaScript istnieje, jest podpięty i zawiera instrukcje", wszystkie(js_istnieje("skrypt.js"), html_skrypt(F, "skrypt.js")))
-kryterium("R.5.2", "Skrypt wykorzystuje przynajmniej jedną metodę DOM", js_zawiera("skrypt.js", r"document\.(getElementById|querySelector|querySelectorAll|getElementsBy\w+)\(", regex=True))
-kryterium("R.5.3", "Skrypt stosuje własność checked do sprawdzenia stanu pola radio", js_zawiera("skrypt.js", r"\.checked\b", regex=True))
+kryterium("R.5.1", "Skrypt JavaScript istnieje, jest podpięty i zawiera instrukcje", wszystkie(js_istnieje(F), html_skrypt(F)))
+kryterium("R.5.2", "Skrypt wykorzystuje przynajmniej jedną metodę DOM", js_zawiera(F, r"document\.(getElementById|querySelector|querySelectorAll|getElementsBy\w+)\(", regex=True))
+kryterium("R.5.3", "Skrypt stosuje własność checked do sprawdzenia stanu pola radio", js_zawiera(F, r"\.checked\b", regex=True))
 kryterium(
     "R.5.4",
     "Cena promocyjna wg zaznaczonego pola: krótkie 15, średnie 20, półdługie 30, długie 40 (cena z tabeli minus 10 zł: 25, 30, 40, 50)",
-    ktorykolwiek(
-        wszystkie(*(js_zawiera("skrypt.js", rf"\b{c}\b", regex=True) for c in (15, 20, 30, 40))),
-        wszystkie(*(js_zawiera("skrypt.js", rf"\b{c}\b", regex=True) for c in (25, 30, 40, 50)), js_zawiera("skrypt.js", r"-=\s*10|-\s*10", regex=True)),
+    # niedziałający skrypt zasady każą sprawdzić w kodzie
+    _ceny_ok() if not any(s.bledy_js for s, _ in OBLICZONE) else ktorykolwiek(
+        wszystkie(*(js_zawiera(F, rf"\b{c}\b", regex=True) for c in (15, 20, 30, 40))),
+        wszystkie(*(js_zawiera(F, rf"\b{c}\b", regex=True) for c in (25, 30, 40, 50)), js_zawiera(F, r"-=\s*10|-\s*10", regex=True)),
     ),
 )
-kryterium("R.5.5", "Wynik w akapicie pod przyciskiem: 'cena promocyjna: <wartość>'", wszystkie(js_zawiera("skrypt.js", r"cena promocyjna:\s*['\"]?\s*\+", regex=True, bez_wielkosci=True), html_element(lewy2_f, "button + p, button ~ p")))
-kryterium("R.5.6", "Znaczące nazewnictwo zmiennych i funkcji", js_funkcja("skrypt.js"))
+kryterium("R.5.5", "Wynik w akapicie pod przyciskiem: 'cena promocyjna: <wartość>'", _ceny_ok(w_akapicie=True))
+kryterium("R.5.6", "Znaczące nazewnictwo zmiennych i funkcji (nazwy typu a, x są błędem)", wszystkie(js_funkcja(F), _nazwy_znaczace()))
 
 kryterium("Pliki", "Plik przeglądarka.txt istnieje i nie jest pusty", przegladarka_ok())
 
