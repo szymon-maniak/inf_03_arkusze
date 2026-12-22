@@ -1,3 +1,5 @@
+import copy
+import re
 import sys
 from pathlib import Path
 
@@ -5,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2022-06-01", baza="forumpsy", import_sql="baza.sql")
+start("ee09-2022-06-01", baza="forumpsy", import_sql="baza.sql", bez_komentarzy=True)
 
 
 def _ile(sql):
@@ -55,44 +57,75 @@ def _lata(w):
     return True, ""
 
 
+# Zapytanie 2 ma liczyć lata poprawnie dla innych danych, a także wtedy, gdy zmieni się bieżący rok
+# (zmieniona data sesji nie działa na SYSDATE(), więc wzór używa tej samej funkcji co zapytanie)
+_teraz = "SYSDATE()" if "SYSDATE" in sprawdzarka._stan.surowe_zapytania.get(2, "").upper() else "CURDATE()"
+LATA = f"SELECT nick, YEAR({_teraz}) - rejestracja AS latNaForum FROM konta WHERE nick IN ('Jacek', 'Tomek', 'Monika')"
+zapytanie_2_inne_dane = zapytanie_jak_wzor(
+    2, LATA, przed="UPDATE konta SET rejestracja = 2010 WHERE id = 1; UPDATE konta SET nick = 'Tomek' WHERE id = 2; UPDATE konta SET nick = 'Ewa' WHERE id = 9"
+)
+wykonaj_sql(f"SET TIMESTAMP = UNIX_TIMESTAMP('{_rok + 3}-06-01')")
+zapytanie_2_inny_rok = zapytanie_jak_wzor(2, LATA)
+wykonaj_sql("SET TIMESTAMP = DEFAULT")
+
 kryterium(
     "R.1.4",
     "Zapytanie 2: nick i latNaForum (bieżący rok - rejestracja) dla Jacek, Tomek, Monika (3 rekordy)",
-    zapytanie(
-        2,
-        wierszy=3,
-        kolumn=2,
-        nazwy_kolumn=["nick", "latNaForum"],
-        warunek_wierszy=_lata,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=3,
+            kolumn=2,
+            nazwy_kolumn=["nick", "latNaForum"],
+            warunek_wierszy=_lata,
+        ),
+        zapytanie_2_inne_dane,
+        zapytanie_2_inny_rok,
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: nick, postow, pytanie dla pytania o id 1 (Jacek, 50, 'Mam pytanie w jaki sposób dbać ...')",
-    zapytanie(
-        3,
-        wierszy=1,
-        kolumn=3,
-        nazwy_kolumn=["nick", "postow", "pytanie"],
-        warunek_wierszy=lambda w: (
-            (str(w[0][0]), int(w[0][1])) == ("Jacek", 50) and str(w[0][2]).startswith("Mam pytanie w jaki sposób dbać"),
-            f"wiersz {w[0]}",
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=1,
+            kolumn=3,
+            nazwy_kolumn=["nick", "postow", "pytanie"],
+            warunek_wierszy=lambda w: (
+                (str(w[0][0]), int(w[0][1])) == ("Jacek", 50) and str(w[0][2]).startswith("Mam pytanie w jaki sposób dbać"),
+                f"wiersz {w[0]}",
+            ),
+        ),
+        # pytanie nr 1 zadał ktoś inny: bez relacji wynik się nie zgodzi
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nick, postow, pytanie FROM konta JOIN pytania ON konta.id = konta_id WHERE pytania.id = 1",
+            przed="UPDATE pytania SET konta_id = 6 WHERE id = 1",
         ),
     ),
 )
 
 kryterium(
     "R.1.6",
-    "Zapytanie 4: id, odpowiedz i nick dla pytania o id 1 (rekordy o id 1, 2, 3)",
-    zapytanie(
-        4,
-        min_wierszy=3,
-        kolumn=3,
-        nazwy_kolumn=["id", "odpowiedz", "nick"],
-        warunek_wierszy=lambda w: (
-            {1, 2, 3} <= {int(r[0]) for r in w},
-            f"brak rekordów o id 1, 2, 3 (jest {sorted(int(r[0]) for r in w)})",
+    "Zapytanie 4: id, odpowiedz i nick dla pytania o id 1 (tylko rekordy o id 1, 2, 3 i dodany zapytaniem 1)",
+    wszystkie(
+        zapytanie(
+            4,
+            min_wierszy=3,
+            kolumn=3,
+            nazwy_kolumn=["id", "odpowiedz", "nick"],
+            warunek_wierszy=lambda w: (
+                {1, 2, 3} <= {int(r[0]) for r in w} and not {4, 5, 6, 7} & {int(r[0]) for r in w},
+                f"oczekiwano rekordów o id 1, 2, 3 (i dodanego zapytaniem 1), jest {sorted(int(r[0]) for r in w)}",
+            ),
+        ),
+        # inny autor odpowiedzi nr 1 i inne odpowiedzi na pytanie nr 1
+        zapytanie_jak_wzor(
+            4,
+            "SELECT odpowiedzi.id, odpowiedz, nick FROM odpowiedzi JOIN konta ON konta_id = konta.id WHERE Pytania_id = 1",
+            przed="UPDATE odpowiedzi SET konta_id = 10 WHERE id = 1; UPDATE odpowiedzi SET Pytania_id = 2 WHERE id = 2; UPDATE odpowiedzi SET Pytania_id = 1 WHERE id = 5",
         ),
     ),
 )
@@ -108,13 +141,26 @@ ile_przed_pustego = _ile("SELECT COUNT(*) FROM odpowiedzi")
 s_pusty = wyslij_formularz("index.php", [""])
 ile_po_pustym = _ile("SELECT COUNT(*) FROM odpowiedzi")
 s_post = wyslij_formularz("index.php", [TEKST_TEST])
+ODPOWIEDZI = "SELECT odpowiedz, nick FROM odpowiedzi JOIN konta ON konta_id = konta.id WHERE Pytania_id {} 1 ORDER BY odpowiedzi.id"
+odpowiedzi_1 = sql_wiersze(ODPOWIEDZI.format("="))
+odpowiedzi_inne = sql_wiersze(ODPOWIEDZI.format("<>"))
+
+# Strona po zmianie autora pytania w bazie: skrypt 1 ma wypisywać dane z bazy
+wykonaj_sql("UPDATE pytania SET konta_id = 3 WHERE id = 1")
+s2 = pobierz_php("index.php")
+wykonaj_sql("UPDATE pytania SET konta_id = 1 WHERE id = 1")
 
 b_baner = blok(s, zawiera_selektor="h1")
 b_lewy = blok(s, zawiera_selektor="video")
 b_prawy = blok(s, zawiera_selektor="textarea")
 b_stopka = blok(s, zawiera_tekst="Autor:")
-b_lewy_post = blok(s_post, zawiera_selektor="video")
+b_lewy2 = blok(s2, zawiera_selektor="video")
 b_prawy_post = blok(s_post, zawiera_selektor="textarea")
+
+# stopka bez odnośnika, który stoi zaraz za numerem zdającego
+b_stopka_tekst = ElementRef(b_stopka.strona, copy.copy(b_stopka.tag), b_stopka.opis)
+for odnosnik in b_stopka_tekst.tag.select("a") if b_stopka_tekst.tag is not None else []:
+    odnosnik.decompose()
 
 SEL_PRZYCISK = "input[type='submit'], button, input[type='button']"
 
@@ -136,14 +182,15 @@ kryterium("R.2.4", "Tytuł strony: Forum o psach", html_tytul(s, "Forum o psach"
 
 kryterium(
     "R.2.5",
-    "Podział na bloki (znaczniki sekcji): baner, lewy, prawy, stopka",
+    "Podział na bloki (znaczniki sekcji): baner, lewy, prawy, stopka z numerem zdającego",
     wszystkie(
         html_element(s, "header, section, div, article, aside, main, nav", min_ile=2),
         html_element(b_baner, "h1"),
         html_element(b_lewy, "video"),
         html_element(b_prawy, "textarea"),
-        html_tekst(b_stopka, None, "Autor:"),
+        html_podpis(b_stopka_tekst, None, "Autor:"),
         html_element(s, "footer"),
+        (len({id(b.tag) for b in (b_baner, b_lewy, b_prawy, b_stopka)}) == 4, "treść nie jest podzielona na cztery osobne bloki"),
     ),
 )
 
@@ -153,7 +200,7 @@ kryterium(
     wszystkie(
         html_tekst(b_baner, "h1", "Forum miłośników psów"),
         html_tekst(b_prawy, "h2", "Odpowiedzi na pytanie"),
-        html_element(s_post, "p", min_ile=1),
+        html_tekst(s_post, "p", re.compile(r"\w")),
     ),
 )
 
@@ -169,10 +216,7 @@ kryterium(
 kryterium(
     "R.2.8",
     "W bloku lewym obraz Avatar z tekstem alternatywnym 'Użytkownik forum'",
-    wszystkie(
-        html_atrybut(b_lewy, "img", "src", "Avatar.", zawiera=True),
-        html_atrybut(b_lewy, "img", "alt", "Użytkownik forum"),
-    ),
+    html_znacznik(b_lewy, "img", {"src": re.compile(r"^Avatar\.(png|gif|webp)$"), "alt": "Użytkownik forum"}),
 )
 
 kryterium(
@@ -203,11 +247,8 @@ recznie("R.3.1", "Układ bloków w przeglądarce zgodny z obrazem 2 w arkuszu (b
 
 kryterium(
     "R.3.2",
-    "Odnośnik do http://mojestrony.pl/ otwierany w nowej karcie (target='_blank')",
-    wszystkie(
-        html_atrybut(b_stopka, "a", "href", "mojestrony.pl", zawiera=True),
-        html_atrybut(b_stopka, "a", "target", "_blank"),
-    ),
+    "Odnośnik do http://mojestrony.pl/ (lub https) otwierany w nowej karcie (target='_blank')",
+    html_link_zewnetrzny(b_stopka, "mojestrony.pl", nowa_karta=True),
 )
 
 kryterium(
@@ -233,7 +274,7 @@ kryterium("R.3.6", "Na filmie widoczne są przyciski sterujące (controls)", htm
 kryterium(
     "R.3.7",
     "W bloku prawym nicki osób publikujących odpowiedzi wyróżnione znacznikiem <em>",
-    html_tekst(b_prawy_post, "ol li em", ["Anna", "Gosia", "Tomek"]),
+    html_wartosci(b_prawy_post, "ol li em", [nick for _, nick in odpowiedzi_1], kolejnosc=False),
 )
 
 kryterium(
@@ -365,14 +406,19 @@ kryterium(
         php_ok(s),
         php_ok(s_pusty),
         php_ok(s_post),
-        php_polaczenie("index.php", "forumpsy"),
+        php_ok(s2),
+        php_polaczenie("index.php", "forumpsy", wymagaj_localhost_root=True),
     ),
 )
 
 kryterium(
     "R.5.2",
     "Ostatnią operacją na bazie jest jej zamknięcie",
-    php_zamkniecie("index.php"),
+    wszystkie(
+        php_zamkniecie("index.php"),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php("index.php", r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
 )
 
 kryterium(
@@ -386,11 +432,14 @@ kryterium(
 
 kryterium(
     "R.5.4",
-    "Skrypt 1: h4 'Użytkownik: Jacek', paragraf '50 postów na forum', paragraf z pytaniem",
+    "Skrypt 1: h4 'Użytkownik: Jacek', paragraf '50 postów na forum', paragraf z pytaniem (dane z bazy)",
     wszystkie(
-        html_tekst(b_lewy, "h4", "Użytkownik: Jacek"),
-        html_tekst(b_lewy, "p", "50 postów na forum"),
+        html_tekst(b_lewy, "h4", "Użytkownik: Jacek", dokladnie=True),
+        html_tekst(b_lewy, "p", "50 postów na forum", dokladnie=True),
         html_tekst(b_lewy, "p", "Mam pytanie w jaki sposób dbać o sierść sznaucera"),
+        # po zmianie autora pytania w bazie
+        html_tekst(b_lewy2, "h4", "Użytkownik: Jan", dokladnie=True),
+        html_tekst(b_lewy2, "p", "90 postów na forum", dokladnie=True),
     ),
 )
 
@@ -415,23 +464,25 @@ kryterium(
 
 kryterium(
     "R.5.7",
-    "Skrypt 3 wyświetla pola odpowiedz i nick każdego zwróconego wiersza",
+    "Skrypt 3 wyświetla pola odpowiedz i nick każdego zwróconego wiersza (tylko odpowiedzi na pytanie 1)",
     wszystkie(
-        html_tekst(b_prawy_post, "ol", "Bardzo delikatnie czesz łapki i brodę i ogonek."),
-        html_tekst(b_prawy_post, "ol", "Gosia"),
-        html_tekst(b_prawy_post, "ol", "Nagradzaj spokój"),
-        html_tekst(b_prawy_post, "ol", "Tomek"),
-        html_tekst(b_prawy_post, "ol", TEKST_TEST),
-        html_tekst(b_prawy_post, "ol", "Anna"),
+        (len(odpowiedzi_1) >= 4, "w bazie brak odpowiedzi dodanej formularzem"),
+        *(html_tekst(b_prawy_post, None, [odpowiedz, nick]) for odpowiedz, nick in odpowiedzi_1),
+        *(nie_(html_tekst(b_prawy_post, None, odpowiedz), f"wyświetlono odpowiedź na inne pytanie: {odpowiedz[:30]}...") for odpowiedz, _ in odpowiedzi_inne),
     ),
 )
 
 kryterium(
     "R.5.8",
     "Skrypt 3 wyświetla dane w elementach listy (po jednym <li> na odpowiedź do pytania 1)",
-    (
-        len(b_prawy_post.tag.select("ol > li")) >= 4 if b_prawy_post.tag is not None else False,
-        "za mało elementów <li> w liście",
+    wszystkie(
+        (len(odpowiedzi_1) >= 4, "w bazie brak odpowiedzi dodanej formularzem"),
+        html_element(b_prawy_post, "ol > li", dokladnie=len(odpowiedzi_1)),
+        # odpowiedź i nick jej autora w tym samym elemencie listy
+        *(
+            html_tekst(b_prawy_post, "ol > li", re.compile("|".join(f"{re.escape(a.strip())}.*{re.escape(b.strip())}" for a, b in ((odpowiedz, nick), (nick, odpowiedz)))))
+            for odpowiedz, nick in odpowiedzi_1
+        ),
     ),
 )
 
