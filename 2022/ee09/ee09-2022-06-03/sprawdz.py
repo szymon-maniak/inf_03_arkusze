@@ -1,10 +1,11 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2022-06-03", baza="hurtownia", import_sql="baza.sql")
+start("ee09-2022-06-03", baza="hurtownia", import_sql="baza.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,43 +22,72 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: imie, nazwisko, punkty trzech klientów z największą liczbą punktów, malejąco",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=3,
-        nazwy_kolumn=["imie", "nazwisko", "punkty"],
-        wszystkie_wiersze=[
-            ("Jan", "Nowak", 3305),
-            ("Judy", "Beck", 3055),
-            ("Ewa", "Nowakowska", 2045),
-        ],
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=3,
+            kolumn=3,
+            nazwy_kolumn=["imie", "nazwisko", "punkty"],
+            wszystkie_wiersze=[
+                ("Jan", "Nowak", 3305),
+                ("Judy", "Beck", 3055),
+                ("Ewa", "Nowakowska", 2045),
+            ],
+        ),
+        # inni klienci mają najwięcej punktów
+        zapytanie_jak_wzor(
+            1,
+            "SELECT imie, nazwisko, punkty FROM klienci ORDER BY punkty DESC LIMIT 3",
+            przed="UPDATE klienci SET punkty = 9000 WHERE id = 3; UPDATE klienci SET punkty = 8000 WHERE id = 9; UPDATE klienci SET punkty = 5 WHERE id = 4",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwa typu i liczba klientów (platynowy 2, złoty 3, zwykły 4)",
-    zapytanie(
-        2,
-        wierszy=3,
-        kolumn=2,
-        nazwy_kolumn={0: "nazwa"},
-        wszystkie_wiersze=[("platynowy", 2), ("złoty", 3), ("zwykły", 4)],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=3,
+            kolumn=2,
+            nazwy_kolumn={0: "nazwa"},
+            wszystkie_wiersze=[("platynowy", 2), ("złoty", 3), ("zwykły", 4)],
+            kolejnosc=False,
+        ),
+        # klienci przypisani do innych typów
+        zapytanie_jak_wzor(
+            2,
+            "SELECT nazwa, COUNT(*) FROM klienci JOIN typy ON Typy_id = typy.id GROUP BY nazwa",
+            przed="UPDATE klienci SET Typy_id = 3 WHERE id IN (1, 7, 8)",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: zdjecie, imie, opinia dla klientów typu 2 i 3 (Anna, Ewa, Jan, John, Judy)",
-    zapytanie(
-        3,
-        wierszy=5,
-        kolumn=3,
-        nazwy_kolumn=["zdjecie", "imie", "opinia"],
-        warunek_wierszy=lambda w: (
-            {str(r[1]) for r in w} == {"Anna", "Ewa", "Jan", "John", "Judy"},
-            f"imiona: {[r[1] for r in w]}",
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=5,
+            kolumn=3,
+            nazwy_kolumn=["zdjecie", "imie", "opinia"],
+            wszystkie_wiersze=[
+                ("anna.jpg", "Anna", "Dobra współpraca, zawsze świeże towary i miła obsługa"),
+                ("ewa.jpg", "Ewa", "Polecam hurtownię za profesjonalne podejście do klienta"),
+                ("janek.jpg", "Jan", "Polecam hurtownię za profesjonalne podejście do klienta"),
+                ("john.jpg", "John", "Wszystkie transakcje przebiegły sprawnie"),
+                ("judy.jpg", "Judy", "Truskawki, które zakupiłam były nieświeże, poza tym wszystko ok"),
+            ],
+            kolejnosc=False,
+        ),
+        # zamienieni autorzy opinii i inny typ klienta
+        zapytanie_jak_wzor(
+            3,
+            "SELECT zdjecie, imie, opinia FROM klienci JOIN opinie ON klienci.id = Klienci_id WHERE Typy_id = 2 OR Typy_id = 3",
+            przed="UPDATE opinie SET Klienci_id = 6 WHERE id = 1; UPDATE opinie SET Klienci_id = 1 WHERE id = 6; "
+            "UPDATE klienci SET Typy_id = 2 WHERE id = 3; UPDATE klienci SET Typy_id = 1 WHERE id = 2",
         ),
     ),
 )
@@ -74,6 +104,8 @@ kryterium(
                 "brak kolumny adres typu varchar(50)",
             ),
         ),
+        # pozostałe kolumny i dane bez zmian
+        sql_sprawdz("SELECT id, Typy_id, imie, nazwisko, zdjecie, punkty FROM klienci", wierszy=9),
     ),
 )
 
@@ -82,6 +114,17 @@ kryterium(
 # ---------------------------------------------------------------------------
 
 s = pobierz_php("opinie.php")
+OPINIE = "SELECT zdjecie, imie, opinia FROM klienci JOIN opinie ON klienci.id = Klienci_id WHERE Typy_id IN (2, 3)"
+NAJLEPSI = "SELECT CONCAT(imie, ' ', nazwisko, ', ', punkty, ' pkt.') FROM klienci ORDER BY punkty DESC LIMIT 3"
+opinie = sql_wiersze(OPINIE)
+najlepsi = [wiersz[0] for wiersz in sql_wiersze(NAJLEPSI)]
+
+# Strona po zmianie danych w bazie: Krystyna ma typ 2 i najwięcej punktów, a skrypty mają wypisywać dane z bazy
+wykonaj_sql("UPDATE klienci SET Typy_id = 2, punkty = 9000 WHERE id = 3")
+s2 = pobierz_php("opinie.php")
+opinie2 = sql_wiersze(OPINIE)
+najlepsi2 = [wiersz[0] for wiersz in sql_wiersze(NAJLEPSI)]
+wykonaj_sql("UPDATE klienci SET Typy_id = 1, punkty = 100 WHERE id = 3")
 
 b_baner = blok(s, zawiera_selektor="h1")
 b_glowny = blok(s, zawiera_tekst="Opinie naszych klientów")
@@ -90,14 +133,16 @@ b_stopka1 = blok(s, zawiera_selektor="a")
 b_stopka2 = blok(s, zawiera_selektor="ol")
 b_stopka3 = blok(s, zawiera_tekst="Skontaktuj się")
 b_stopka4 = blok(s, zawiera_tekst="Autor:")
+b_glowny2 = blok(s2, zawiera_tekst="Opinie naszych klientów")
+b_stopka22 = blok(s2, zawiera_selektor="ol")
 b_stopki = [b_stopka1, b_stopka2, b_stopka3, b_stopka4]
 
 kryterium(
     "R.2.1",
     "Obraz ewa.jpg: skalowany z zachowaniem proporcji do szerokości 150 px, wysokość 200 px (±2 px)",
     wszystkie(
-        obraz("ewa.jpg", szerokosc=150, tolerancja=0, format="JPEG"),
-        obraz("ewa.jpg", wysokosc=200, tolerancja=2),
+        obraz("ewa.jpg", szerokosc=150, wysokosc=200, tolerancja_wys=2, format="JPEG"),
+        obraz_z_oryginalu("ewa.jpg"),
     ),
 )
 
@@ -128,15 +173,15 @@ kryterium(
 
 kryterium(
     "R.2.6",
-    "Baner h1 'Hurtownia spożywcza'; główny h2 'Opinie naszych klientów' i h4; stopki: h3 i paragraf 'telefon 111222333'",
+    "Baner h1 'Hurtownia spożywcza'; główny h2 'Opinie naszych klientów' i h4; stopki: h3 (Autor: z numerem zdającego) i paragraf 'telefon 111222333'",
     wszystkie(
         html_tekst(b_baner, "h1", "Hurtownia spożywcza"),
         html_tekst(b_glowny, "h2", "Opinie naszych klientów"),
-        html_element(b_glowny, "h4", min_ile=1),
+        html_tekst(b_glowny, "h4", re.compile(r"\w")),
         html_tekst(b_stopka1, "h3", "Współpracują z nami"),
         html_tekst(b_stopka2, "h3", "Nasi top klienci"),
         html_tekst(b_stopka3, "h3", "Skontaktuj się"),
-        html_tekst(b_stopka4, "h3", "Autor:"),
+        html_podpis(b_stopka4, "h3", "Autor:"),
         ktorykolwiek(
             html_tekst(b_stopka3, "p", "telefon: 111222333"),
             html_tekst(b_stopka3, "p", "telefon 111222333"),
@@ -297,10 +342,18 @@ kryterium(
 kryterium(
     "R.5.1",
     "Połączenie z serwerem bazy danych i wybór bazy hurtownia; brak błędów PHP",
-    wszystkie(php_ok(s), php_polaczenie("opinie.php", "hurtownia")),
+    wszystkie(php_ok(s), php_ok(s2), php_polaczenie("opinie.php", "hurtownia", wymagaj_localhost_root=True)),
 )
 
-kryterium("R.5.2", "Ostatnią operacją na bazie jest jej zamknięcie", php_zamkniecie("opinie.php"))
+kryterium(
+    "R.5.2",
+    "Ostatnią operacją na bazie jest zamknięcie połączenia",
+    wszystkie(
+        php_zamkniecie("opinie.php"),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php("opinie.php", r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
 
 kryterium(
     "R.5.3",
@@ -312,62 +365,71 @@ kryterium(
 )
 
 
-def _bloki_opinii():
-    if b_glowny.tag is None:
-        return []
-    obrazy = b_glowny.tag.select("img[alt]")
-    return [img.parent for img in obrazy]
+def _bloki_opinii(b):
+    """Bloki opinii (rodzice obrazów) w bloku głównym."""
+    return [ElementRef(b.strona, img.parent, "blok opinii") for img in b.tag.select("img[alt]")] if b.tag is not None else []
 
 
-_bloki = _bloki_opinii()
+def _osobne_bloki(b, ile):
+    """Czy w bloku głównym jest `ile` osobnych bloków z obrazem i tekstem?"""
+    tagi = [x.tag for x in _bloki_opinii(b)]
+    return (
+        len(tagi) == len({id(t) for t in tagi}) == ile
+        and all(t.name in ("div", "section", "article", "aside") and t.select("blockquote, q, cite, p") for t in tagi),
+        f"znaleziono {len(tagi)} bloków opinii z obrazem i tekstem, oczekiwano {ile} oddzielnych",
+    )
+
+
+def _opinie_z_imionami(b, wiersze):
+    """Czy każda opinia (cytat) jest w jednym bloku ze zdjęciem i imieniem (h4) właściwego klienta?"""
+    bloki = _bloki_opinii(b)
+    for zdjecie, imie, opinia in wiersze:
+        ok = any(
+            wszystkie(
+                html_atrybut(x, "img", "src", zdjecie),
+                html_tekst(x, "h4", re.compile(rf"^\W*{re.escape(imie)}\W*$")),
+                html_tekst(x, "blockquote, q, cite", opinia),
+            )[0]
+            for x in bloki
+        )
+        if not ok:
+            return False, f"brak bloku, w którym są razem: {zdjecie}, imię {imie} w <h4> i opinia {opinia[:30]!r}..."
+    return bool(wiersze), "brak opinii w bazie"
 
 kryterium(
     "R.5.4",
     "Skrypt 1 dla każdego z 5 zwróconych wierszy tworzy blok z obrazem i tekstem",
-    (
-        len(_bloki) == 5
-        and len({id(b) for b in _bloki}) == 5
-        and all(b.select("blockquote, q, cite, p") for b in _bloki)
-        and all(b.name in ("div", "section", "article", "aside") for b in _bloki),
-        f"znaleziono {len(_bloki)} bloków opinii z obrazem i tekstem, oczekiwano 5 oddzielnych",
-    ),
+    # po zmianie w bazie zapytanie zwraca o jeden wiersz więcej
+    wszystkie(_osobne_bloki(b_glowny, 5), _osobne_bloki(b_glowny2, 6)),
 )
 
 kryterium(
     "R.5.5",
     "Skrypt 1 wyświetla obrazy o nazwach pobranych z bazy (anna, ewa, janek, john, judy .jpg)",
-    wszystkie(*(
-        html_atrybut(b_glowny, "img", "src", n)
-        for n in ("anna.jpg", "ewa.jpg", "janek.jpg", "john.jpg", "judy.jpg")
-    )),
+    wszystkie(
+        html_wartosci(b_glowny, "img", ["anna.jpg", "ewa.jpg", "janek.jpg", "john.jpg", "judy.jpg"], atrybut="src", kolejnosc=False),
+        # po zmianie w bazie także zdjęcie Krystyny
+        html_wartosci(b_glowny2, "img", [zdjecie for zdjecie, _, _ in opinie2], atrybut="src", kolejnosc=False),
+    ),
 )
 
 kryterium(
     "R.5.6",
-    "Skrypt 1 wyświetla opinię (cytat) i imię (h4) każdego zwróconego wiersza",
-    wszystkie(
-        html_element(b_glowny, "h4", min_ile=5),
-        html_tekst(b_glowny, "h4", ["Anna", "Ewa", "Jan", "John", "Judy"]),
-        html_tekst(b_glowny, "blockquote, q, cite", [
-            "Dobra współpraca, zawsze świeże towary i miła obsługa",
-            "Polecam hurtownię za profesjonalne podejście do klienta",
-            "Polecam hurtownię za profesjonalne podejście do klienta",
-            "Wszystkie transakcje przebiegły sprawnie",
-            "Truskawki, które zakupiłam były nieświeże, poza tym wszystko ok",
-        ]),
-    ),
+    "Skrypt 1 wyświetla opinię (cytat) i imię jej autora (h4) każdego zwróconego wiersza",
+    wszystkie(_opinie_z_imionami(b_glowny, opinie), _opinie_z_imionami(b_glowny2, opinie2)),
 )
 
 kryterium(
     "R.5.7",
     "Skrypt 2 wyświetla wiersze według wzoru '<imie> <nazwisko>, <punkty> pkt.'",
-    html_tekst(b_stopka2, "li", ["Jan Nowak, 3305 pkt.", "Judy Beck, 3055 pkt.", "Ewa Nowakowska, 2045 pkt."]),
+    # druga strona: po zmianie punktów w bazie
+    wszystkie(html_tekst(b_stopka2, None, najlepsi), html_tekst(b_stopka22, None, najlepsi2)),
 )
 
 kryterium(
     "R.5.8",
     "Skrypt 2 wyświetla zwrócone wiersze jako elementy listy (3 elementy <li>)",
-    html_element(b_stopka2, "ol li", dokladnie=3),
+    wszystkie(html_wartosci(b_stopka2, "ol li", najlepsi), html_wartosci(b_stopka22, "ol li", najlepsi2)),
 )
 
 # ---------------------------------------------------------------------------
