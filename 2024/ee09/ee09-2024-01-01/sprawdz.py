@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2024-01-01", baza="egzamin", import_sql="egzamin.sql")
+start("ee09-2024-01-01", baza="egzamin", import_sql="egzamin.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # A.1 Operacje na bazie danych
@@ -162,11 +162,11 @@ kryterium(
 
 kryterium(
     "A.2.9",
-    "Blok prawy: obraz zad1.png z alt 'piłkarz' i paragraf 'Autor:'",
+    "Blok prawy: obraz zad1.png z alt 'piłkarz' i paragraf 'Autor:' z numerem zdającego",
     wszystkie(
         html_atrybut(b_prawy, "img", "src", "zad1.png"),
         html_atrybut(b_prawy, "img", "alt", "piłkarz"),
-        html_tekst(b_prawy, "p", "Autor:"),
+        html_podpis(b_prawy, "p", "Autor:"),
     ),
 )
 
