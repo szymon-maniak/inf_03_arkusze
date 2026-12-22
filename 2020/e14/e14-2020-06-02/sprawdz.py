@@ -1,10 +1,12 @@
+import re
 import sys
+from itertools import permutations
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2020-06-02", baza="wynajem", plik_kwerend="baza.txt", uzytkownicy=["najemca"])
+start("e14-2020-06-02", baza="wynajem", plik_kwerend="baza.txt", uzytkownicy=["najemca"], bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 kryterium(
@@ -54,7 +56,15 @@ kryterium(
 kryterium(
     "R.1.6",
     "Kwerenda 6: suma dni rezerwacji latem (wartość 30)",
-    zapytanie(6, wartosc=30),
+    wszystkie(
+        zapytanie(6, wartosc=30),
+        # dodatkowe rezerwacje, więc warunek inny niż na sezon da inną sumę
+        zapytanie_jak_wzor(
+            6,
+            "SELECT SUM(liczba_dn) FROM rezerwacje WHERE sezon = 'lato'",
+            przed="INSERT INTO rezerwacje (id_rez, id_pok, liczba_dn, sezon) VALUES (20, 2, 7, 'lato'), (21, 1, 9, 'zima')",
+        ),
+    ),
 )
 
 
@@ -78,6 +88,14 @@ kryterium(
     wszystkie(
         zapytanie(7),
         sql_sprawdz("SELECT id, cena FROM pokoje ORDER BY id", warunek_wierszy=_sprawdz_ceny_po_podwyzce),
+        # dodatkowy pokój: podwyżka ma być o 15% dla dowolnej ceny, a nie o kwotę dobraną do danych z arkusza
+        zapytanie_jak_wzor(
+            7,
+            "UPDATE pokoje SET cena = cena * 1.15",
+            przed="INSERT INTO pokoje (id, nazwa, cena) VALUES (40, 'apartament', 300)",
+            po=(1, 2, 3),
+            kontrola="SELECT id, ROUND(cena, 1) FROM pokoje",
+        ),
     ),
 )
 kryterium(
@@ -85,7 +103,7 @@ kryterium(
     "Kwerenda 8: utworzenie użytkownika najemca z hasłem n@JEM1@!",
     wszystkie(
         zapytanie(8, sql_zawiera=r"n@JEM1@!"),
-        sql_uzytkownik("najemca"),
+        sql_haslo("najemca", "n@JEM1@!"),
     ),
 )
 kryterium(
@@ -282,15 +300,10 @@ kryterium(
 )
 kryterium(
     "R.4.5",
-    "padding-top: 10px dla baner1 i menu1-3; 100px dla lewego, środkowego i prawego",
+    "Padding (tylko górny): 10px dla baner1 i menu1-3; 100px dla lewego, środkowego i prawego",
     wszystkie(
-        css_dla("styl.css", b_baner1, "padding-top", "10px"),
-        css_dla("styl.css", b_menu1, "padding-top", "10px"),
-        css_dla("styl.css", b_menu2, "padding-top", "10px"),
-        css_dla("styl.css", b_menu3, "padding-top", "10px"),
-        css_dla("styl.css", b_lewy, "padding-top", "100px"),
-        css_dla("styl.css", b_srodkowy, "padding-top", "100px"),
-        css_dla("styl.css", b_prawy, "padding-top", "100px"),
+        *[css_jedynie("styl.css", b, "padding", {"top": "10px"}) for b in (b_baner1, b_menu1, b_menu2, b_menu3)],
+        *[css_jedynie("styl.css", b, "padding", {"top": "100px"}) for b in (b_lewy, b_srodkowy, b_prawy)],
     ),
 )
 kryterium(
@@ -337,23 +350,55 @@ kryterium(
     "Połączenie z serwerem (localhost, root, bez hasła, baza wynajem)",
     php_polaczenie("cennik.php", "wynajem", wymagaj_localhost_root=True),
 )
-kryterium("R.5.3", "Zamknięcie połączenia z serwerem bazy danych", php_zamkniecie("cennik.php"))
+kryterium(
+    "R.5.3",
+    "Zamknięcie połączenia z serwerem bazy danych",
+    wszystkie(
+        php_zamkniecie("cennik.php"),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php("cennik.php", r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
+
+# Strona na danych z dodatkowymi pokojami, więc wiersze muszą pochodzić z bazy
+POKOJE = []
+s_nowe = strona_cennik
+if sql_tabela_istnieje("pokoje", kolumny={"id": None, "nazwa": None, "cena": None})[0]:
+    wykonaj_sql("INSERT INTO pokoje (id, nazwa, cena) VALUES (40, 'apartament', 300), (41, 'schowek', 0)")
+    POKOJE = sql_wiersze("SELECT id, nazwa, cena FROM pokoje")
+    s_nowe = pobierz_php("cennik.php")
+    wykonaj_sql("DELETE FROM pokoje WHERE id IN (40, 41)")
+
 kryterium(
     "R.5.4",
     "Zapytanie wybierające wszystkie wiersze z tabeli pokoje",
-    kod_php("cennik.php", r"SELECT\s+.+\s+FROM\s+`?pokoje`?"),
+    wszystkie(
+        kod_php("cennik.php", r"SELECT\s+.+\s+FROM\s+`?pokoje`?"),
+        (bool(POKOJE), "brak danych w tabeli pokoje"),
+        html_tekst(s_nowe, "table", [nazwa for _, nazwa, _ in POKOJE]),
+    ),
 )
+
+
+def _cena(cena):
+    """Wzorzec ceny: 115, 115.00, 195.5, 195,50 (może być też z dopiskiem zł)."""
+    liczba = f"{float(cena):g}"
+    reszta = "0*" if "." in liczba else "([.,]0+)?"
+    return re.compile(rf"^{liczba.replace('.', '[.,]')}{reszta}(\s*zł)?$")
+
+
 kryterium(
     "R.5.5",
-    "Skrypt wyświetla wszystkie dane pobrane z bazy",
+    "Skrypt wyświetla wszystkie dane pobrane z bazy (id, nazwa i cena każdego pokoju)",
     wszystkie(
-        html_tekst(strona_cennik, "table td", ["jednoosobowy", "dwuosobowy", "trzyosobowy", "115", "241.5"]),
-        ktorykolwiek(
-            html_tekst(strona_cennik, "table td", "195.5"),
-            (
-                sum(1 for td in strona_cennik.soup.select("table td") if normalizuj_tekst(td.get_text()) == "115") >= 2,
-                "brak ceny pokoju dwuosobowego (195.5 lub 115)",
+        (bool(POKOJE), "brak danych w tabeli pokoje"),
+        # kolumny mogą być w dowolnej, ale tej samej dla wszystkich wierszy kolejności
+        (
+            any(
+                html_wiersze_tabeli(s_nowe, [[(str(nr), nazwa, _cena(cena))[k] for k in uklad] for nr, nazwa, cena in POKOJE], kolejnosc=False)[0]
+                for uklad in permutations(range(3))
             ),
+            "w tabeli brak id, nazwy lub ceny któregoś z pokoi",
         ),
     ),
 )
