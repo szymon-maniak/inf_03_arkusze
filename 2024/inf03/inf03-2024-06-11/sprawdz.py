@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2024-06-11", baza="hodowla")
+start("inf03-2024-06-11", baza="hodowla", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy hodowla udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -12,62 +12,115 @@ kryterium("R.1.2", "Zapisany plik kwerendy.txt z co najmniej jednym zapytaniem S
 kryterium(
     "R.1.3",
     "Zapytanie 1: imie i miot dla świnek urodzonych w lipcu (Ed C4, Tikka C4, Frania C4)",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=2,
-        nazwy_kolumn=["imie", "miot"],
-        wszystkie_wiersze=[
-            ("Ed", "C4"),
-            ("Tikka", "C4"),
-            ("Frania", "C4"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=3,
+            kolumn=2,
+            nazwy_kolumn=["imie", "miot"],
+            wszystkie_wiersze=[
+                ("Ed", "C4"),
+                ("Tikka", "C4"),
+                ("Frania", "C4"),
+            ],
+            kolejnosc=False,
+        ),
+        # lipiec dowolnego roku, ale nie 7. dzień miesiąca ani rok 2007
+        zapytanie_jak_wzor(
+            1,
+            "SELECT imie, miot FROM swinki WHERE MONTH(data_ur) = 7",
+            przed="UPDATE swinki SET data_ur = '2022-08-07' WHERE id = 1; UPDATE swinki SET data_ur = '2021-07-15' WHERE id = 2; "
+            "UPDATE swinki SET data_ur = '2007-05-29' WHERE id = 3",
+        ),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: unikalne data_ur, miot, rasa dla id rasy = 1 (2022-06-02, I5, peruwianka)",
-    zapytanie(
-        2,
-        wierszy=1,
-        kolumn=3,
-        nazwy_kolumn=["data_ur", "miot", "rasa"],
-        wszystkie_wiersze=[("2022-06-02", "I5", "peruwianka")],
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=1,
+            kolumn=3,
+            nazwy_kolumn=["data_ur", "miot", "rasa"],
+            wszystkie_wiersze=[("2022-06-02", "I5", "peruwianka")],
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT DISTINCT data_ur, miot, rasa FROM swinki JOIN rasy ON rasy_id = rasy.id WHERE rasy.id = 1",
+            przed="UPDATE swinki SET data_ur = '2022-07-10', miot = 'J6' WHERE id IN (6, 7); UPDATE rasy SET rasa = 'peru' WHERE id = 1",
+        ),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: imie, cena, opis świnek dla rasy_id = 1 (4 wiersze: Cindy, Wendy, Mała, Lola)",
-    zapytanie(
-        3,
-        wierszy=4,
-        kolumn=3,
-        nazwy_kolumn=["imie", "cena", "opis"],
-        zawiera_wiersz=[
-            ("Cindy", 200, None),
-            ("Wendy", 200, None),
-            ("Mała", 250, None),
-            ("Lola", 200, None),
-        ],
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=4,
+            kolumn=3,
+            nazwy_kolumn=["imie", "cena", "opis"],
+            zawiera_wiersz=[
+                ("Cindy", 200, None),
+                ("Wendy", 200, None),
+                ("Mała", 250, None),
+                ("Lola", 200, None),
+            ],
+        ),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT imie, cena, opis FROM swinki WHERE rasy_id = 1",
+            przed="UPDATE swinki SET rasy_id = 2 WHERE id = 6; UPDATE swinki SET rasy_id = 1 WHERE id = 12",
+        ),
     ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: wszystkie 13 nazw ras z tabeli rasy",
-    zapytanie(
-        4,
-        wierszy=13,
-        kolumn=1,
-        nazwy_kolumn=["rasa"],
-        zawiera_wiersz=[("peruwianka",), ("american",), ("crested",), ("skinny",)],
+    wszystkie(
+        zapytanie(
+            4,
+            wierszy=13,
+            kolumn=1,
+            nazwy_kolumn=["rasa"],
+            zawiera_wiersz=[("peruwianka",), ("american",), ("crested",), ("skinny",)],
+        ),
+        zapytanie_jak_wzor(4, "SELECT rasa FROM rasy", przed="INSERT INTO rasy (rasa) VALUES ('baldwin')"),
     ),
 )
+
+
+def _dane_z_bazy():
+    """Dane, które powinny wyświetlić skrypty: lista ras oraz dla ras 1, 6 i 7 (nazwa, data urodzenia, miot, świnki)."""
+    rasy = [r[0] for r in sql_wiersze("SELECT rasa FROM rasy")]
+    dane = {}
+    for nr in (1, 6, 7):
+        rasa_i_miot = sql_wiersze(
+            f"SELECT DISTINCT rasa, CAST(data_ur AS CHAR), miot FROM swinki JOIN rasy ON rasy_id = rasy.id WHERE rasy.id = {nr}"
+        )
+        dane[nr] = (*(rasa_i_miot[0] if rasa_i_miot else ("?", "?", "?")), sql_wiersze(f"SELECT imie, cena, opis FROM swinki WHERE rasy_id = {nr}"))
+    return rasy, dane
+
 
 # Pobranie trzech podstron PHP
 s_per = pobierz_php("peruwianka.php")
 s_ame = pobierz_php("american.php")
 s_cre = pobierz_php("crested.php")
+RASY, DANE = _dane_z_bazy()
+
+# To samo po zmianie danych rasy 1: treść strony ma pochodzić z bazy, a nie z kodu HTML
+wykonaj_sql(
+    "UPDATE rasy SET rasa = 'peru' WHERE id = 1; "
+    "INSERT INTO swinki (id, rasy_id, opis, imie, cena) VALUES (13, 1, 'Nowa świnka testowa', 'Perełka', 333); "
+    "UPDATE swinki SET data_ur = '2022-05-11', miot = 'J6' WHERE rasy_id = 1"
+)
+s_per2 = pobierz_php("peruwianka.php")
+RASY2, DANE2 = _dane_z_bazy()
+wykonaj_sql(
+    "UPDATE rasy SET rasa = 'peruwianka' WHERE id = 1; DELETE FROM swinki WHERE id = 13; "
+    "UPDATE swinki SET data_ur = '2022-06-02', miot = 'I5' WHERE rasy_id = 1"
+)
 
 # Bloki strony peruwianka.php
 b_baner = blok(s_per, selektor="header")
@@ -75,12 +128,49 @@ b_stopka = blok(s_per, selektor="footer")
 b_menu = blok(s_per, zawiera_tekst="Rasa Peruwianka")
 b_glowny = blok(s_per, zawiera_tekst="Świnki w tym miocie")
 b_prawy = blok(s_per, zawiera_tekst="Poznaj wszystkie rasy")
+b_glowny2 = blok(s_per2, zawiera_tekst="Świnki w tym miocie")
+b_prawy2 = blok(s_per2, zawiera_tekst="Poznaj wszystkie rasy")
+SEMANTYCZNE = ["main", "section", "article", "aside", "nav"]
+
+
+def _blok_semantyczny(b):
+    """Czy blok jest semantycznym znacznikiem HTML5 albo blokiem div zagnieżdżonym w takim znaczniku?"""
+    ok = b.tag is not None and (b.tag.name in SEMANTYCZNE or b.tag.find_parent(SEMANTYCZNE) is not None)
+    return ok, f"blok nie jest semantycznym znacznikiem sekcji: {b.opis}"
+
+
+def _skrypt2(b, dane, rasa=True, miot=True):
+    """Czy w bloku są rasa oraz data urodzenia i oznaczenie miotu z bazy?"""
+    return wszystkie(
+        not rasa or html_tekst(b, "h2", f"Rasa: {dane[0]}", dokladnie=True),
+        not miot or html_tekst(b, "p", [f"Data urodzenia: {dane[1]}", f"Oznaczenie miotu: {dane[2]}"], dokladnie=True),
+    )
+
+
+def _imiona_i_ceny(b, dane):
+    """Czy w bloku są nagłówki '<imie> - <cena> zł' wszystkich świnek tej rasy i żadnych innych?"""
+    return html_wartosci(b, "h3", [f"{imie} - {cena} zł" for imie, cena, _ in dane[3]], kolejnosc=False)
+
+
+def _podstrona(strona, plik, rasa, nr):
+    """Czy na podstronie jest obraz rasy z tekstem alternatywnym oraz dane tylko tej rasy?"""
+    b = blok(strona, zawiera_tekst="Świnki w tym miocie")
+    return wszystkie(
+        plik_istnieje(plik),
+        html_znacznik(b, "img", {"src": f"{rasa}.jpg", "alt": f"Świnka morska rasy {rasa}"}),
+        _skrypt2(b, DANE[nr]),
+        _imiona_i_ceny(b, DANE[nr]),
+    )
 
 # R.2 Zawartość witryny internetowej
 kryterium(
     "R.2.1",
-    "crested.jpg skadrowano do dokładnych wymiarów 500x330 px (format JPG)",
-    obraz("crested.jpg", 500, 330, format="JPG"),
+    "crested.jpg skadrowano (nie ściśnięto) do dokładnych wymiarów 500x330 px, widoczny pysk zwierzęcia",
+    wszystkie(
+        obraz("crested.jpg", 500, 330, format="JPG"),
+        # fragmenty oryginału o tych proporcjach z tego zakresu zawierają cały pysk (oczy, nos, usta)
+        obraz_z_oryginalu("crested.jpg", kadr=(0, 15, 515, 530)),
+    ),
 )
 kryterium(
     "R.2.2",
@@ -93,12 +183,7 @@ kryterium(
     "Podział strony na baner, menu, główny, prawy i stopkę ze znacznikami semantycznymi HTML5",
     wszystkie(
         html_semantyczne(s_per, ["header", "footer"]),
-        ktorykolwiek(
-            html_semantyczne(s_per, ["nav"]),
-            html_semantyczne(s_per, ["main"]),
-            html_semantyczne(s_per, ["section"]),
-            html_semantyczne(s_per, ["aside"]),
-        ),
+        *(_blok_semantyczny(b) for b in (b_menu, b_glowny, b_prawy)),
         html_element(b_menu, "a", min_ile=3),
         html_element(b_glowny, "img"),
         html_element(b_prawy, "ol"),
@@ -111,7 +196,7 @@ kryterium(
         html_tekst(b_baner, "h1", "Hodowla świnek morskich - zamów świnkowe maluszki"),
         html_tekst(b_glowny, "h2", "Świnki w tym miocie"),
         html_tekst(b_prawy, "h3", "Poznaj wszystkie rasy świnek morskich"),
-        html_tekst(b_stopka, "p", "Stronę wykonał:"),
+        html_podpis(b_stopka, "p", "Stronę wykonał:"),
     ),
 )
 kryterium(
@@ -150,22 +235,12 @@ kryterium(
 kryterium(
     "R.3.4",
     "Na american.php obraz american.jpg (alt='Świnka morska rasy american') i dane rasy american",
-    wszystkie(
-        plik_istnieje("american.php"),
-        html_atrybut(s_ame, "img", "src", "american.jpg"),
-        html_atrybut(s_ame, "img[src='american.jpg']", "alt", "Świnka morska rasy american", tolerancyjnie=True),
-        html_tekst(s_ame, None, ["Rasa: american", "H4", "Crejzy", "Biała", "Lucy"]),
-    ),
+    _podstrona(s_ame, "american.php", "american", 6),
 )
 kryterium(
     "R.3.5",
     "Na crested.php obraz crested.jpg (alt='Świnka morska rasy crested') i dane rasy crested",
-    wszystkie(
-        plik_istnieje("crested.php"),
-        html_atrybut(s_cre, "img", "src", "crested.jpg"),
-        html_atrybut(s_cre, "img[src='crested.jpg']", "alt", "Świnka morska rasy crested", tolerancyjnie=True),
-        html_tekst(s_cre, None, ["Rasa: crested", "G3", "Bąbelek", "Lulu"]),
-    ),
+    _podstrona(s_cre, "crested.php", "crested", 7),
 )
 kryterium(
     "R.3.6",
@@ -272,32 +347,33 @@ kryterium(
     "R.5.4",
     "Skrypt 1 wyświetla w bloku prawym 13 ras świnek morskich",
     wszystkie(
-        html_element(b_prawy, "ol li", dokladnie=13),
-        html_tekst(b_prawy, "ol li", ["peruwianka", "szetlandzka", "american", "crested", "skinny"]),
+        html_wartosci(b_prawy, "ol li", RASY, kolejnosc=False),
+        # po zmianie nazwy rasy w bazie
+        html_wartosci(b_prawy2, "ol li", RASY2, kolejnosc=False),
     ),
 )
 kryterium(
     "R.5.5",
     "Skrypt 2 wyświetla w bloku głównym rasę świnki ('Rasa: peruwianka')",
-    html_tekst(b_glowny, "h2", "Rasa: peruwianka"),
+    wszystkie(_skrypt2(b_glowny, DANE[1], miot=False), _skrypt2(b_glowny2, DANE2[1], miot=False)),
 )
 kryterium(
     "R.5.6",
     "Skrypt 2 wyświetla datę urodzenia i oznaczenie miotu (2022-06-02, I5)",
-    wszystkie(
-        html_tekst(b_glowny, "p", "Data urodzenia: 2022-06-02"),
-        html_tekst(b_glowny, "p", "Oznaczenie miotu: I5"),
-    ),
+    wszystkie(_skrypt2(b_glowny, DANE[1], rasa=False), _skrypt2(b_glowny2, DANE2[1], rasa=False)),
 )
 kryterium(
     "R.5.7",
     "Skrypt 3 wyświetla w bloku głównym imię i cenę 4 świnek (Cindy, Wendy, Mała, Lola)",
-    html_tekst(b_glowny, "h3", ["Cindy - 200 zł", "Wendy - 200 zł", "Mała - 250 zł", "Lola - 200 zł"]),
+    # drugi raz po dodaniu piątej świnki do bazy
+    wszystkie(_imiona_i_ceny(b_glowny, DANE[1]), _imiona_i_ceny(b_glowny2, DANE2[1])),
 )
 kryterium(
     "R.5.8",
     "Skrypt 3 wyświetla opis każdej świnki z bazy",
-    html_tekst(b_glowny, "p", ["Biała z lekko płowymi włoskami", "Czarno - biała"]),
+    wszystkie(*(
+        html_tekst(b, "p", [opis for _, _, opis in dane[1][3]], dokladnie=True) for b, dane in ((b_glowny, DANE), (b_glowny2, DANE2))
+    )),
 )
 kryterium(
     "R.5.9",
