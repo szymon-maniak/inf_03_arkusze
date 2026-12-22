@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2025-01-07", baza="wykaz")
+start("inf03-2025-01-07", baza="wykaz", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy wykaz udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -12,41 +12,50 @@ kryterium("R.1.2", "Zapisany plik kwerendy.txt z co najmniej jednym zapytaniem S
 kryterium(
     "R.1.3",
     "Zapytanie 1: 16 nazw województw małymi literami",
-    zapytanie(1, wierszy=16, kolumn=1, tylko_male=True),
+    wszystkie(
+        zapytanie(1, wierszy=16, kolumn=1, tylko_male=True),
+        zapytanie_jak_wzor(1, "SELECT LOWER(nazwa) FROM wojewodztwa"),
+    ),
 )
 kryterium(
     "R.1.4",
-    "Zapytanie 2: liczba miast dla id_wojewodztwa = 1 (wartość 91)",
-    zapytanie(2, wartosc=91),
+    "Zapytanie 2: liczba miast dla id_wojewodztwa = 1 (jedynie wartość 91)",
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=1, wartosc=91),
+        zapytanie_jak_wzor(
+            2, "SELECT COUNT(nazwa) FROM miasta WHERE id_wojewodztwa = 1", przed="DELETE FROM miasta WHERE nazwa = 'Lubin'"
+        ),
+    ),
 )
-
-
-def _sprawdz_lu(wiersze):
-    miasta = [str(w[0]) for w in wiersze]
-    if not all(m.startswith("Lu") for m in miasta):
-        return False, "nie wszystkie nazwy miast zaczynają się od 'Lu'"
-    if miasta != sorted(miasta, key=lambda s: s.casefold()):
-        # MariaDB przy polskich znakach sortuje wg kolacji (np. ł po l) – sprawdźmy czy nie jest ewidentnie nieposortowane
-        bez_pl = [normalizuj_tekst(m) for m in miasta]
-        if bez_pl != sorted(bez_pl):
-            return False, "wyniki nie są posortowane alfabetycznie po nazwie miasta"
-    return True, ""
-
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: 15 miast zaczynających się od 'Lu' i ich województwa, posortowane",
-    zapytanie(3, wierszy=15, kolumn=2, warunek_wierszy=_sprawdz_lu),
+    wszystkie(
+        zapytanie(3, wierszy=15, kolumn=2),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT miasta.nazwa, wojewodztwa.nazwa FROM miasta JOIN wojewodztwa ON wojewodztwa.id = id_wojewodztwa "
+            "WHERE miasta.nazwa LIKE 'Lu%' ORDER BY miasta.nazwa",
+        ),
+    ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: 16 województw z liczbą miast, alias 'Liczba miast'",
-    zapytanie(
-        4,
-        wierszy=16,
-        kolumn=2,
-        nazwy_kolumn={1: "Liczba miast"},
-        zawiera_wiersz=[("DOLNOŚLĄSKIE", 91), ("KUJAWSKO-POMORSKIE", 52)],
+    wszystkie(
+        zapytanie(
+            4,
+            wierszy=16,
+            kolumn=2,
+            nazwy_kolumn={1: "Liczba miast"},
+            zawiera_wiersz=[("DOLNOŚLĄSKIE", 91), ("KUJAWSKO-POMORSKIE", 52)],
+        ),
+        zapytanie_jak_wzor(
+            4,
+            "SELECT wojewodztwa.nazwa, COUNT(miasta.nazwa) FROM wojewodztwa JOIN miasta "
+            "ON wojewodztwa.id = miasta.id_wojewodztwa GROUP BY wojewodztwa.nazwa",
+        ),
     ),
 )
 
@@ -59,12 +68,34 @@ b_lewy_gorny = blok(strona_get, zawiera_selektor="form")
 b_prawy = blok(strona_get, zawiera_selektor="h1")
 b_lewy_dolny = blok(strona_get, zawiera_tekst="Egzamin INF.03")
 b_prawy_lu = blok(strona_lu, zawiera_selektor="h1")
+b_prawy_po = blok(strona_po, zawiera_selektor="h1")
+
+
+def _miasta(fraza):
+    """Miasta zaczynające się od frazy i ich województwa - w kolejności z zapytania 3."""
+    return sql_wiersze(
+        "SELECT miasta.nazwa, wojewodztwa.nazwa FROM miasta JOIN wojewodztwa ON wojewodztwa.id = id_wojewodztwa "
+        f"WHERE miasta.nazwa LIKE '{fraza}%' ORDER BY miasta.nazwa"
+    )
+
+
+def _wiersze_ok(b, fraza, z_wojewodztwami):
+    """Czy w tabeli są - po wierszu nagłówkowym - dokładnie miasta na podaną frazę (we właściwej kolejności)?"""
+    wiersze = [(miasto, woj if z_wojewodztwami else None) for miasto, woj in _miasta(fraza)]
+    return wszystkie(
+        (bool(wiersze), f"brak danych w bazie dla frazy {fraza!r}"),
+        html_wiersze_tabeli(b, [(None, None), *wiersze], tylko_te=True),
+    )
+
 
 # R.2 Zawartość witryny internetowej
 kryterium(
     "R.2.1",
-    "baner.jpg ma dokładnie 1406x270 px (format JPG)",
-    obraz("baner.jpg", 1406, 270, format="JPG"),
+    "baner.jpg: górna część mapy (Morze Bałtyckie), dokładnie 1406x270 px (format JPG)",
+    wszystkie(
+        obraz("baner.jpg", 1406, 270, format="JPG"),
+        obraz_z_oryginalu("baner.jpg", "mapa_polski.jpg", kadr=(0, 0, 1406, 270)),
+    ),
 )
 kryterium(
     "R.2.2",
@@ -105,12 +136,21 @@ kryterium(
         html_tekst(b_prawy, "h1", "Wyniki wyszukiwania miast z uwzględnieniem filtra:"),
         html_tekst(b_lewy_dolny, "p", "Egzamin INF.03"),
         html_element(b_lewy_dolny, "p", min_ile=2),
+        html_podpis(b_lewy_dolny, "p", "Autor:"),
     ),
 )
 kryterium(
     "R.2.8",
-    "W bloku prawym tabela o 2 kolumnach z nagłówkami th i komórkami td",
-    html_tabela(b_prawy_lu, kolumn=2, wymagaj_th=True, wymagaj_td=True),
+    "W bloku prawym tabela o 2 kolumnach; pierwszy wiersz z komórkami nagłówkowymi th, pozostałe z td",
+    wszystkie(
+        html_tabela(b_prawy_lu, kolumn=2, wymagaj_th=True, wymagaj_td=True),
+        (
+            b_prawy_lu.tag is not None
+            and b_prawy_lu.tag.find("tr") is not None
+            and [k.name for k in b_prawy_lu.tag.find("tr").find_all(["th", "td"])] == ["th", "th"],
+            "pierwszy wiersz tabeli nie składa się z dwóch komórek th",
+        ),
+    ),
 )
 kryterium(
     "R.2.9",
@@ -185,7 +225,11 @@ kryterium(
 )
 kryterium("R.4.5", "body: text-align center", css("style.css", "body", "text-align", "center"))
 kryterium("R.4.6", "table: margin auto", css("style.css", "table", "margin", "auto"))
-kryterium("R.4.7", "Blok prawy: overflow auto", css_dla("style.css", b_prawy, "overflow", "auto"))
+kryterium(
+    "R.4.7",
+    "Blok prawy: overflow auto",
+    ktorykolwiek(css_dla("style.css", b_prawy, "overflow", "auto"), css_dla("style.css", b_prawy, "overflow-y", "auto")),
+)
 kryterium(
     "R.4.8",
     "table i td: border 1px dotted Maroon",
@@ -196,15 +240,13 @@ kryterium(
 )
 
 p_filtra = blok(strona_lu, selektor="p", zawiera_tekst="Lu")
-p_egzamin = blok(strona_lu, selektor="p", zawiera_tekst="Egzamin INF.03")
 kryterium(
     "R.4.9",
     "Styl jedynie dla paragrafu filtra: italic, font-size 200%, padding 10px",
     wszystkie(
-        css_dla("style.css", p_filtra, "font-style", ("italic", "oblique")),
-        css_dla("style.css", p_filtra, "font-size", "200%"),
-        css_dla("style.css", p_filtra, "padding", "10px"),
-        nie_(css_dla("style.css", p_egzamin, "font-size", "200%"), "styl 200% dotyczy wszystkich <p>, a nie tylko filtra"),
+        css_tylko_dla("style.css", p_filtra, "font-style", ("italic", "oblique")),
+        css_tylko_dla("style.css", p_filtra, "font-size", "200%"),
+        css_tylko_dla("style.css", p_filtra, "padding", "10px"),
     ),
 )
 kryterium(
@@ -217,7 +259,7 @@ kryterium(
 kryterium(
     "R.5.1",
     "Skrypt PHP w index.php bez błędów wykonania",
-    wszystkie(php_ok(strona_get), php_ok(strona_lu), kod_php("index.php", r";")),
+    wszystkie(php_ok(strona_get), php_ok(strona_lu), php_ok(strona_po), kod_php("index.php", r";")),
 )
 kryterium("R.5.2", "Połączenie z serwerem bazy i wybór bazy wykaz", php_polaczenie("index.php", "wykaz"))
 kryterium("R.5.3", "Zamknięcie połączenia z bazą", php_zamkniecie("index.php"))
@@ -231,18 +273,19 @@ kryterium(
 )
 kryterium(
     "R.5.5",
-    "Zmodyfikowane zapytanie 3 filtrujące miasta wg przesłanej frazy",
+    "Zmodyfikowane zapytanie 3: miasta rozpoczynające się od przesłanej frazy ('Lu', 'Po'), alfabetycznie",
     wszystkie(
         kod_php("index.php", r"LIKE"),
-        html_tekst(strona_po, "table td", ["Pobiedziska", "Poznań"]),
+        _wiersze_ok(b_prawy_lu, "Lu", z_wojewodztwami=False),
+        _wiersze_ok(b_prawy_po, "Po", z_wojewodztwami=False),
     ),
 )
 kryterium(
     "R.5.6",
     "Skrypt wyświetla w paragrafie frazę pobraną z formularza",
     wszystkie(
-        html_tekst(b_prawy_lu, "p", "Lu"),
-        html_tekst(blok(strona_po, zawiera_selektor="h1"), "p", "Po"),
+        html_tekst(b_prawy_lu, "p", re.compile(r"(?<!\w)Lu(?!\w)")),
+        html_tekst(b_prawy_po, "p", re.compile(r"(?<!\w)Po(?!\w)")),
     ),
 )
 kryterium(
@@ -250,7 +293,8 @@ kryterium(
     "Skrypt wyświetla zwrócone miasta i województwa w osobnych wierszach tabeli",
     wszystkie(
         html_tabela(b_prawy_lu, wierszy=16, kolumn=2, wymagaj_th=True, wymagaj_td=True),
-        html_tekst(b_prawy_lu, "table td", "Lublin"),
+        _wiersze_ok(b_prawy_lu, "Lu", z_wojewodztwami=True),
+        _wiersze_ok(b_prawy_po, "Po", z_wojewodztwami=True),
     ),
 )
 recznie("R.5.8", "Zastosowane zmienne/funkcje o znaczących nazwach w języku polskim lub angielskim")
