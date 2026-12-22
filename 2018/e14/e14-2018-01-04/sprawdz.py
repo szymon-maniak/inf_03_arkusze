@@ -4,13 +4,14 @@ Brak oficjalnych zasad oceniania – kryteria wynikają z treści arkusza (numer
 A.1 operacje na bazie danych, A.2 witryna internetowa, A.3 styl CSS, A.4 skrypt połączenia z bazą.
 """
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2018-01-04", baza="ogloszenia", import_sql="baza.sql", uzytkownicy=["jolanta"])
+start("e14-2018-01-04", baza="ogloszenia", import_sql="baza.sql", uzytkownicy=["jolanta"], bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # A.1 Operacje na bazie danych
@@ -34,22 +35,36 @@ kryterium(
             wierszy=1,
             zawiera_wiersz=(3, "Jolanta", "Jasny", "600600600", "jolanta@poczta.pl"),
         ),
+        # po dodaniu rekordu o id = 10 automatyczny klucz to 11, a wpisany ręcznie dalej 3
+        zapytanie_jak_wzor(
+            1,
+            "INSERT INTO uzytkownik (imie, nazwisko, telefon, email) VALUES ('Jolanta', 'Jasny', '600600600', 'jolanta@poczta.pl')",
+            przed="INSERT INTO uzytkownik VALUES (10, 'Adam', 'Kot', '700700700', 'adam@poczta.pl')",
+        ),
     ),
 )
 
 kryterium(
     "A.1.4",
     "Zapytanie 2: tytul, tresc, podkategoria ogłoszeń użytkownika id=1 z kategorii 1 (2 rekordy)",
-    zapytanie(
-        2,
-        wierszy=2,
-        kolumn=3,
-        nazwy_kolumn=["tytul", "tresc", "podkategoria"],
-        wszystkie_wiersze=[
-            ("Daniel Craig. Biografia", "Biografia Daniela Craiga, niedrogo sprzedam", 12),
-            ("Selekcja", 'Sprzedam: "Selekcja" J. Kellermana, niezniszczona', 13),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=3,
+            nazwy_kolumn=["tytul", "tresc", "podkategoria"],
+            wszystkie_wiersze=[
+                ("Daniel Craig. Biografia", "Biografia Daniela Craiga, niedrogo sprzedam", 12),
+                ("Selekcja", 'Sprzedam: "Selekcja" J. Kellermana, niezniszczona', 13),
+            ],
+            kolejnosc=False,
+        ),
+        # w danych z arkusza użytkownik 1 ma ogłoszenia tylko z kategorii 1
+        zapytanie_jak_wzor(
+            2,
+            "SELECT tytul, tresc, podkategoria FROM ogloszenie WHERE uzytkownik_id = 1 AND kategoria = 1",
+            przed="UPDATE ogloszenie SET kategoria = 2 WHERE id = 1; UPDATE ogloszenie SET uzytkownik_id = 1 WHERE id = 4",
+        ),
     ),
 )
 
@@ -59,6 +74,7 @@ kryterium(
     wszystkie(
         zapytanie(3, sql_zawiera=[r"CREATE\s+USER", r"jolanta", r"jol1@"]),
         sql_uzytkownik("jolanta", host="localhost"),
+        sql_haslo("jolanta", "jol1@"),
     ),
 )
 
@@ -174,12 +190,34 @@ def _sprawdz_formularz_lewy():
     return True, ""
 
 
+def _podpisy_pol(b, podpisy):
+    """Czy bezpośrednio przed kolejnymi polami formularza są kolejne podpisy z obrazu 2 (np. "Tytuł:")?"""
+    form = b.tag.find("form") if b.tag is not None else None
+    if form is None:
+        return False, "brak formularza"
+    przed, tekst = [], ""
+    for el in form.descendants:
+        if getattr(el, "name", None) in ("input", "textarea", "select"):
+            if (el.get("type") or "text").strip().lower() not in ("submit", "reset", "button", "image", "hidden"):
+                przed.append(normalizuj_tekst(tekst))
+            tekst = ""
+        elif type(el) is NavigableString and el.parent.name != "textarea":
+            tekst += f" {el}"
+    if len(przed) != len(podpisy):
+        return False, f"formularz ma {len(przed)} pól, oczekiwano {len(podpisy)}"
+    for nr, (jest, podpis) in enumerate(zip(przed, podpisy), start=1):
+        if not re.search(rf"(?:^|\W){re.escape(normalizuj_tekst(podpis))} ?:?$", jest):
+            return False, f"przed polem nr {nr} brak podpisu '{podpis}:' (jest: {jest!r})"
+    return True, ""
+
+
 kryterium(
     "A.2.8",
     "Panel lewy: h3 'Wpisz swoje dane', formularz POST -> dodajDane.php (4 pola, Nazwisko i Email size=40, CZYŚĆ, WYŚLIJ)",
     wszystkie(
         html_tekst(b_lewy, "h3", "Wpisz swoje dane"),
         _sprawdz_formularz_lewy(),
+        _podpisy_pol(b_lewy, ["Imię", "Nazwisko", "telefon", "email"]),
         html_przycisk_submit(b_lewy, tekst="WYŚLIJ"),
     ),
 )
@@ -188,13 +226,14 @@ kryterium(
     "A.2.9",
     "Panel prawy: obraz ksiazki.jpg (alt 'sprzedaj książkę'), link 'kwerendy SQL', h3 Kategorie/Podkategorie i 2 listy ul",
     wszystkie(
-        html_atrybut(b_prawy, "img", "src", "ksiazki.jpg"),
-        html_atrybut(b_prawy, "img", "alt", "sprzedaj książkę", tolerancyjnie=True),
+        html_znacznik(b_prawy, "img", {"src": "ksiazki.jpg", "alt": "sprzedaj książkę"}),
         html_link(b_prawy, href="kwerendy.txt", tekst="kwerendy SQL", wzgledna=True),
-        html_tekst(b_prawy, "h3", ["Kategorie", "Podkategorie"]),
         html_element(b_prawy, "ul", dokladnie=2),
-        html_element(b_prawy, "ul li", dokladnie=6),
-        html_tekst(b_prawy, "ul li", ["Książki", "Muzyka", "Filmy", "Biografia", "Kryminał", "Komiks"]),
+        html_wartosci(
+            b_prawy,
+            "h3, ul li",
+            ["Kategorie", "Książki", "Muzyka", "Filmy", "Podkategorie", "Biografia", "Kryminał", "Komiks"],
+        ),
     ),
 )
 
