@@ -3,13 +3,16 @@
 Tabele w bazie malarz tworzy zdający – sprawdzarka odtwarza bazę z wyeksportowanego pliku malarz.sql (rozwiązanie).
 """
 
+import re
 import sys
 from pathlib import Path
+
+from bs4 import NavigableString
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2020-06-01", baza="malarz", import_sql="malarz.sql")
+start("e14-2020-06-01", baza="malarz", import_sql="malarz.sql", bez_komentarzy=True)
 
 CSS = "styl.css"
 STRONY = ("index.html", "mieszamy.html", "cena.html")
@@ -79,14 +82,28 @@ kryterium(
     "Tabela malowanie: 13 rekordów zaimportowanych z pliku malowanie.txt",
     sql_sprawdz(
         "SELECT id_pomieszczenia, id_sciany, id_farby, liczba_puszek FROM malowanie",
-        wierszy=13,
-        zawiera_wiersz=[(1, 1, 1, 3), (2, 3, 5, 5), (5, 2, 6, 4)],
+        wszystkie_wiersze=[
+            (1, 1, 1, 3), (1, 2, 3, 2), (1, 3, 1, 3), (1, 4, 1, 2), (2, 1, 7, 4), (2, 2, 6, 3), (2, 3, 5, 5),
+            (2, 4, 3, 2), (3, 1, 5, 2), (3, 2, 2, 2), (4, 4, 5, 2), (5, 1, 2, 2), (5, 2, 6, 4),
+        ],
+        kolejnosc=False,
     ),
 )
 
 kryterium("R.1.6", "Plik kwerendy.txt z zapytaniami SQL (3 zapytania)", kwerendy_istnieja(3))
 
-kryterium("R.1.7", "Zapytanie 1: cena niebieskiej puszki farby (35)", zapytanie(1, wierszy=1, kolumn=1, wartosc=35))
+# Dodatkowe dane: zapytania mają działać dla dowolnych danych, a nie tylko dla cen i identyfikatorów z arkusza
+NOWE = """INSERT INTO farby (id_farby, kolor, cena, pojemnosc) VALUES (20, 'niebieski', 41, 2), (21, 'szary', 35, 5);
+    INSERT INTO malowanie (id_pomieszczenia, id_sciany, id_farby, liczba_puszek) VALUES (3, 3, 4, 1), (3, 4, 21, 2), (6, 1, 2, 1)"""
+
+kryterium(
+    "R.1.7",
+    "Zapytanie 1: cena niebieskiej puszki farby (35)",
+    wszystkie(
+        zapytanie(1, wierszy=1, kolumn=1, wartosc=35),
+        zapytanie_jak_wzor(1, "SELECT cena FROM farby WHERE kolor = 'niebieski'", przed=NOWE),
+    ),
+)
 
 
 def _cena_litra(w):
@@ -107,7 +124,14 @@ kryterium(
 kryterium(
     "R.1.9",
     "Zapytanie 3: nazwy kolorów farb dla pomieszczenia 3 (zielony, czerwony)",
-    zapytanie(3, wierszy=2, kolumn=1, warunek_wierszy=lambda w: {str(r[0]) for r in w} == {"zielony", "czerwony"}),
+    wszystkie(
+        zapytanie(3, wierszy=2, kolumn=1, warunek_wierszy=lambda w: {str(r[0]) for r in w} == {"zielony", "czerwony"}),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT kolor FROM malowanie JOIN farby ON malowanie.id_farby = farby.id_farby WHERE id_pomieszczenia = 3",
+            przed=NOWE,
+        ),
+    ),
 )
 
 _eksport = eksport_sql("malarz.sql", tabele=["farby", "malowanie"])
@@ -180,14 +204,17 @@ kryterium(
 kryterium(
     "R.2.6",
     "index.html, blok prawy: obraz obraz.jpg z alt 'abstrakcja'",
-    wszystkie(html_atrybut(BI["prawy"], "img", "src", "obraz.jpg"), html_atrybut(BI["prawy"], "img", "alt", "abstrakcja")),
+    html_znacznik(BI["prawy"], "img", {"src": "obraz.jpg", "alt": "abstrakcja"}),
 )
+
+
+PRZYCISKI = "button, input[type='button'], input[type='submit']"
 
 
 def _przycisk_policz():
     if BC["prawy"].tag is None:
         return False, "nie znaleziono bloku prawego cena.html"
-    for el in BC["prawy"].tag.select("button, input[type='button'], input[type='submit']"):
+    for el in BC["prawy"].tag.select(PRZYCISKI):
         et = el.get("value", "") if el.name == "input" else el.get_text(" ", strip=True)
         if normalizuj_tekst(et) == normalizuj_tekst("Policz"):
             return True, ""
@@ -213,7 +240,7 @@ kryterium("R.3.4", "Odsyłacz 'Wyceniamy' prowadzi do cena.html (ścieżka wzgl�
 kryterium(
     "R.3.5",
     "Wybranie przycisku uruchamia funkcję ze skryptu",
-    wszystkie(js_funkcja(C), html_zdarzenie(C, "button, input[type='button'], input[type='submit']", "onclick")),
+    wszystkie(js_funkcja(C), html_zdarzenie(C, PRZYCISKI, "onclick", istnieje_funkcja=True)),
 )
 
 kryterium(
@@ -276,11 +303,11 @@ kryterium(
 
 kryterium(
     "R.4.7",
-    "Padding górny: baner 10px, panel lewy i prawy 100px",
+    "Padding (tylko górny): baner 10px, panel lewy i prawy 100px",
     wszystkie(
-        css_dla(CSS, BI["baner"], "padding-top", "10px"),
-        css_dla(CSS, BI["lewy"], "padding-top", "100px"),
-        css_dla(CSS, BI["prawy"], "padding-top", "100px"),
+        css_jedynie(CSS, BI["baner"], "padding", {"top": "10px"}),
+        css_jedynie(CSS, BI["lewy"], "padding", {"top": "100px"}),
+        css_jedynie(CSS, BI["prawy"], "padding", {"top": "100px"}),
     ),
 )
 
@@ -298,26 +325,70 @@ kryterium("R.5.1", "Skrypt napisano w języku JavaScript", wszystkie(html_skrypt
 
 kryterium("R.5.2", "Skrypt pobiera z pola edycyjnego wielkość powierzchni (.value)", js_zawiera(C, r"\.value\b", regex=True))
 
+# Strona po wpisaniu powierzchni i wciśnięciu przycisku; oczekiwana liczba puszek to powierzchnia / 4 w górę
+PUSZKI = {40: 10, 8: 2, 6: 2, 4.1: 2, 0.5: 1}
+WYNIKI = {
+    m2: uruchom_js(C, [("wpisz", "input[type='number'], input[type='text'], input:not([type])", m2), ("klik", PRZYCISKI)])
+    for m2 in PUSZKI
+}
+
+
+def _liczby(strona):
+    """Liczby w tekście strony i w komunikatach (bez kodu skryptu)."""
+    teksty = [t for t in strona.soup.find_all(string=True) if type(t) is NavigableString and t.parent.name not in ("script", "style")]
+    return [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", " ".join([*teksty, *strona.alerty]))]
+
+
+def _liczba_puszek(m2):
+    """Liczba wypisana przez skrypt, czyli ta, której nie było na stronie przed wciśnięciem przycisku (albo None)."""
+    przed = _liczby(BC["prawy"].strona) if BC["prawy"].tag is not None else []
+    for x in _liczby(WYNIKI[m2]):
+        if x not in przed:
+            return x
+        przed.remove(x)
+    return None
+
+
+def _obliczenia(powierzchnie, dopuszczalna_roznica):
+    for m2 in powierzchnie:
+        if WYNIKI[m2].blad:
+            return False, WYNIKI[m2].blad
+        ile = _liczba_puszek(m2)
+        if ile is None:
+            return False, f"dla {m2} m2 skrypt nie wyświetlił liczby puszek"
+        if abs(ile - PUSZKI[m2]) > dopuszczalna_roznica:
+            return False, f"dla {m2} m2 skrypt obliczył {ile:g}, oczekiwano {PUSZKI[m2]}"
+    return True, ""
+
+
 kryterium(
     "R.5.3",
     "Skrypt oblicza minimalną liczbę puszek (1 litr = 1 puszka, 1 litr na 4 m2)",
-    js_zawiera(C, r"/\s*4\b|\*\s*0?\.25\b|\b4\s*\)", regex=True),
+    _obliczenia((40, 8), 1),  # samo zaokrąglenie ocenia R.5.4
 )
 
-kryterium(
-    "R.5.4",
-    "Liczba puszek zaokrąglana zawsze w górę",
-    js_zawiera(C, r"Math\.ceil\s*\(|\bceil\s*\(|%\s*4|\+\s*3\b|-\s*\(?\s*\w+\s*%|parseInt\s*\(.*\)\s*\+\s*1", regex=True),
-)
+kryterium("R.5.4", "Liczba puszek zaokrąglana zawsze w górę (np. 6 i 8 m2 – 2 puszki)", _obliczenia(PUSZKI, 0))
+
+
+def _tekst_pod_przyciskiem(m2):
+    """Czy pod przyciskiem jest tekst z arkusza zakończony obliczoną liczbą?"""
+    strona = WYNIKI[m2]
+    if strona.blad:
+        return False, strona.blad
+    if strona.wyslano:
+        return False, "przycisk wysyła formularz, więc strona się przeładowuje i wynik znika"
+    ile = _liczba_puszek(m2)
+    if ile is None:
+        return False, f"dla {m2} m2 skrypt nie wyświetlił liczby puszek"
+    tekst = r"\W+".join("Liczba jednolitrowych puszek farby potrzebnych do pomalowania wynosi".split())
+    ok, _ = html_tekst_po(strona, PRZYCISKI, re.compile(rf"{tekst}\W*{ile:g}(?![\d.,]*\d)", re.I))
+    return ok, f"pod przyciskiem brak tekstu 'Liczba jednolitrowych puszek farby potrzebnych do pomalowania wynosi: {ile:g}'"
+
 
 kryterium(
     "R.5.5",
     "Pod przyciskiem tekst: 'Liczba jednolitrowych puszek farby potrzebnych do pomalowania wynosi: <wynik>'",
-    wszystkie(
-        js_zawiera(C, r"(innerHTML|textContent|innerText)", regex=True),
-        js_zawiera(C, r"Liczba jednolitrowych puszek farby potrzebnych do pomalowania wynosi", bez_wielkosci=True),
-        html_kolejnosc(C, ["button, input[type='button'], input[type='submit']", "p, div, span"]),
-    ),
+    wszystkie(*[_tekst_pod_przyciskiem(m2) for m2 in (40, 6)]),
 )
 
 # ---------------------------------------------------------------------------
