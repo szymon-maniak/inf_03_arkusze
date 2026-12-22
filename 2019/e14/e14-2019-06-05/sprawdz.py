@@ -1,14 +1,16 @@
 """Sprawdzarka e14-2019-06-05."""
 
+import re
 import sys
 from pathlib import Path
 
+from bs4 import BeautifulSoup
 from PIL import Image as _Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-06-05")
+start("e14-2019-06-05", bez_komentarzy=True)
 
 CSS = "styl.css"
 STRONY = ("index.html", "uslugi.html", "kontakt.html")
@@ -46,7 +48,13 @@ def _logo_niebieskie():
     return True, ""
 
 
-kryterium("R.1.2", "Logo zawiera napis 'IT' w kolorze niebieskim (analiza kolorów obrazu)", _logo_niebieskie())
+# Kolor da się sprawdzić automatycznie, treść napisu - nie
+_ok_l, _pow_l = _logo_niebieskie()
+_opis_12 = "Logo zawiera napis 'IT' w kolorze niebieskim (dowolny odcień)"
+if _ok_l:
+    recznie("R.1.2", _opis_12)
+else:
+    kryterium("R.1.2", _opis_12, (False, _pow_l))
 kryterium("R.1.3", "Logo: wysokość i szerokość 100px (±5px)", obraz("logo.png", szerokosc=100, wysokosc=100, tolerancja=5))
 recznie("R.1.4", "W banerze obraz grafika.jpg przeskalowany do wysokości banera, wyrównany do lewej")
 recznie("R.1.5", "Baner1: napis 'Usługi informatyczne', baner2: 'doświadczenie, niezawodność, konkurencyjne ceny' (trzy linie), czcionka szeryfowa, pochylona, niebieska")
@@ -135,17 +143,16 @@ kryterium(
 
 def _stopka_bold(s):
     b = B[s]["stopka"]
-    if b.tag is None:
-        return False, f"{s}: nie znaleziono stopki"
-    p = b.tag.find("p")
-    if p is None or "autor strony" not in normalizuj_tekst(p.get_text(" ", strip=True)):
-        return False, f"{s}: brak akapitu 'Autor strony:' w stopce"
-    po = p.get_text(" ", strip=True).split(":", 1)[1].strip() if ":" in p.get_text() else ""
-    if not po:
-        return False, f"{s}: w stopce brak numeru PESEL"
-    if not (p.find(["b", "strong"]) or css_dla(CSS, b, "font-weight", "bold", selektor_html="p")[0]):
-        return False, f"{s}: PESEL nie jest pogrubiony"
-    return True, ""
+    ok, powod = html_podpis(b, "p", "Autor strony:")
+    if not ok:
+        return False, powod
+    if css_dla(CSS, b, "font-weight", "bold", selektor_html="p")[0]:
+        return True, ""
+    # znacznik, w którym jest PESEL: b, strong albo inny z odpowiednim stylem
+    style = [t for t in {e.name for e in b.tag.select("p *")} if css_dla(CSS, b, "font-weight", "bold", selektor_html=t)[0]]
+    if html_podpis(b, "p", "Autor strony:", ", ".join(["b, strong", *style]))[0]:
+        return True, ""
+    return False, f"{s}: PESEL nie jest pogrubiony"
 
 
 kryterium(
@@ -161,13 +168,11 @@ kryterium(
 kryterium(
     "R.3.8",
     "uslugi.html: lista punktowana (ul, li) z sześcioma usługami w bloku głównym",
-    wszystkie(
-        html_element(B["uslugi.html"]["glowny"], "ul li", dokladnie=6),
-        html_tekst(
-            B["uslugi.html"]["glowny"],
-            "ul li",
-            ["Outsourcing IT", "Instalacja i konfiguracja systemów operacyjnych", "Sprzęt komputerowy", "Serwis komputerów", "Projektowanie i aktualizacja stron WWW", "Hosting"],
-        ),
+    html_wartosci(
+        B["uslugi.html"]["glowny"],
+        "ul li",
+        ["Outsourcing IT", "Instalacja i konfiguracja systemów operacyjnych", "Sprzęt komputerowy", "Serwis komputerów", "Projektowanie i aktualizacja stron WWW", "Hosting"],
+        kolejnosc=False,
     ),
 )
 
@@ -197,7 +202,7 @@ kryterium(
     "R.4.3",
     "kontakt.html: trzy pola edycyjne, jedno pole wielowierszowe i pole wyboru",
     wszystkie(
-        html_element(_K, "input[type='text'], input:not([type])", dokladnie=3),
+        html_element(_K, "input[type='text'], input[type='email'], input:not([type])", dokladnie=3),
         html_element(_K, "textarea", dokladnie=1),
         html_element(_K, "input[type='checkbox']", dokladnie=1),
     ),
@@ -207,8 +212,8 @@ kryterium(
     "R.4.4",
     "Pod polami przycisk czyszczenia formularza (reset) i przycisk uruchamiający skrypt",
     wszystkie(
-        html_element(_K, "button[type='reset'], input[type='reset']", min_ile=1),
-        html_zdarzenie(_K, "button, input[type='button'], input[type='submit']", "onclick"),
+        html_element(_K, "form button[type='reset'], form input[type='reset']", min_ile=1),
+        html_zdarzenie(_K, "button:not([type='reset']), input[type='button'], input[type='submit']", "onclick", istnieje_funkcja=True),
         html_kolejnosc(_K, ["input[type='checkbox']", "button, input[type='button'], input[type='submit'], input[type='reset']"]),
     ),
 )
@@ -312,31 +317,117 @@ K = "kontakt.html"
 
 kryterium("R.6.1", "Skrypt napisano w języku JavaScript", wszystkie(html_skrypt(K), js_istnieje(K)))
 kryterium("R.6.2", "Skrypt pobiera dane z pola edycyjnego (.value)", js_zawiera(K, r"\.value\b", regex=True))
+
+PRZYCISK = "button:not([type='reset']), input[type='button'], input[type='submit']"
+POLA = "input[type='text'], input[type='email'], input:not([type])"
+
+
+def _zostaje_na_stronie(strona):
+    return not strona.wyslano, "przycisk wysyła formularz, więc strona się przeładowuje i wynik znika"
+
+
+def _wiersze_wyniku(strona):
+    """Wiersze tekstu widoczne poniżej przycisku (nowy wiersz: <br>, akapit, blok), z zachowaną wielkością liter."""
+    zupa = BeautifulSoup(str(strona.soup), "html.parser")
+    for el in zupa.select("script, style"):
+        el.decompose()
+    przycisk = zupa.select_one(PRZYCISK)
+    if przycisk is None:
+        return []
+    przycisk.insert_after("\x00")
+    html = re.sub(r"\s+", " ", str(zupa).split("\x00", 1)[1])
+    html = re.sub(r"</?(br|p|li|ol|ul|div|section|article|main|footer|form|table|tr|h[1-6]|hr)\b[^>]*>", "\n", html, flags=re.I)
+    return [w.strip() for w in BeautifulSoup(html, "html.parser").get_text().split("\n") if w.strip()]
+
+
+def _nr_wiersza(wiersze, wzorzec):
+    """Numer pierwszego wiersza pasującego do wzorca (bez wielkości liter) albo None."""
+    return next((i for i, w in enumerate(wiersze) if re.search(wzorzec, w, re.I)), None)
+
+
+def _element_z_tekstem(strona, wzorzec):
+    """Najmniejszy element poniżej przycisku, w którym jest tekst pasujący do wzorca."""
+    przycisk = strona.soup.select_one(PRZYCISK)
+    pasujace = [
+        el for el in (przycisk.find_all_next() if przycisk else [])
+        if el.name not in ("script", "style") and re.search(wzorzec, re.sub(r"\s+", " ", el.get_text()), re.I)
+    ]
+    return ElementRef(strona, pasujace[-1] if pasujace else None, f"tekst {wzorzec!r} poniżej przycisku")
+
+
+def _uruchom(regulamin):
+    """Wypełnia formularz i klika przycisk; regulamin: "zaznacz" albo "odznacz" pole wyboru."""
+    return uruchom_js(K, [
+        ("wpisz", (POLA, 0), "Ewelina"),
+        ("wpisz", (POLA, 1), "Zawadzka"),
+        ("wpisz", (POLA, 2), "ewa@poczta.pl"),
+        ("wpisz", "textarea", "Naprawa drukarki laserowej"),
+        (regulamin, "input[type='checkbox']"),
+        ("klik", PRZYCISK),
+    ])
+
+
+s_bez, s_z = _uruchom("odznacz"), _uruchom("zaznacz")
+
+_REGULAMIN = r"Musisz zapozna[ćc] si[ęe] z regulaminem"
+_IMIE_NAZWISKO = r"Ewelina\W+Zawadzka"
+_SPRAWA = r"Tre[śs][ćc] Twojej sprawy"
+_USLUGA = r"Naprawa drukarki laserowej"
+_OFERTA = r"Na podany e-?mail zostanie wys[łl]ana oferta"
+_CZERWONE = ["red", "crimson", "firebrick", "darkred", "#f00", "#cc0000", "#dc143c"]
+
 kryterium(
     "R.6.3",
-    "Bez zaznaczonego pola wyboru: czerwony tekst 'Musisz zapoznać się z regulaminem'",
+    "Bez zaznaczonego pola wyboru: poniżej formularza czerwony tekst 'Musisz zapoznać się z regulaminem'",
     wszystkie(
-        js_zawiera(K, r"\.checked\b", regex=True),
-        js_zawiera(K, r"Musisz zapozna[ćc] si[ęe] z regulaminem", regex=True, bez_wielkosci=True),
-        js_zawiera(K, r"\bred\b|#f00\b|#ff0000|rgb\(\s*255\s*,\s*0\s*,\s*0", regex=True, bez_wielkosci=True),
+        _zostaje_na_stronie(s_bez),
+        html_tekst_po(s_bez, PRZYCISK, re.compile(_REGULAMIN, re.I)),
+        js_styl(_element_z_tekstem(s_bez, _REGULAMIN), None, "color", _CZERWONE),
+        nie_(html_tekst_po(s_z, PRZYCISK, re.compile(_REGULAMIN, re.I)), "komunikat o regulaminie także po zaznaczeniu pola wyboru"),
+        nie_(html_tekst_po(K, PRZYCISK, re.compile(_REGULAMIN, re.I)), "komunikat o regulaminie jest widoczny także bez kliknięcia przycisku"),
     ),
 )
+
+
+def _tekst_oferty():
+    """Czy kolejne linie to: imię i nazwisko, treść sprawy z pola Usługa, informacja o ofercie?"""
+    if s_z.blad:
+        return False, s_z.blad
+    wiersze = _wiersze_wyniku(s_z)
+    nazwisko, sprawa, usluga, oferta = [_nr_wiersza(wiersze, w) for w in (_IMIE_NAZWISKO, _SPRAWA, _USLUGA, _OFERTA)]
+    if None in (nazwisko, sprawa, usluga, oferta):
+        return False, f"poniżej przycisku jest {wiersze}, a powinno być imię i nazwisko, 'Treść Twojej sprawy:' z treścią pola Usługa i tekst o ofercie"
+    return nazwisko < sprawa <= usluga < oferta, f"niewłaściwy podział na linie lub ich kolejność: {wiersze}"
+
+
 kryterium(
     "R.6.4",
     "Z zaznaczonym polem wyboru: imię i nazwisko, 'Treść Twojej sprawy:' + treść z pola Usługa, 'Na podany e-mail zostanie wysłana oferta.'",
     wszystkie(
-        js_zawiera(K, r"Tre[śs][ćc] Twojej sprawy", regex=True, bez_wielkosci=True),
-        js_zawiera(K, r"Na podany e-?mail zostanie wys[łl]ana oferta", regex=True, bez_wielkosci=True),
-        js_zawiera(K, r"\.value\b.*\.value\b.*\.value\b", regex=True),
+        _zostaje_na_stronie(s_z),
+        _tekst_oferty(),
+        nie_(html_tekst_po(s_bez, PRZYCISK, re.compile(_OFERTA, re.I)), "tekst o ofercie także bez zaznaczonego pola wyboru"),
     ),
 )
+
+
+def _w_akapicie(wzorzec):
+    el = _element_z_tekstem(s_z, wzorzec)
+    if el.tag is None:
+        return False, s_z.blad or f"poniżej przycisku brak tekstu {wzorzec!r}"
+    akapit = el.tag if el.tag.name == "p" else el.tag.find_parent("p")
+    return akapit is not None, f"tekst {wzorzec!r} nie jest w akapicie <p>"
+
+
 kryterium(
     "R.6.5",
     "Tekst w akapicie poniżej przycisku, imię i nazwisko wielkimi literami",
     wszystkie(
-        js_zawiera(K, r"toUpperCase\s*\(", regex=True),
-        js_zawiera(K, r"(innerHTML|textContent|innerText)", regex=True),
-        html_kolejnosc(K, ["button, input[type='button'], input[type='submit']", "p"]),
+        *[_w_akapicie(w) for w in (_IMIE_NAZWISKO, _SPRAWA, _OFERTA)],
+        ktorykolwiek(
+            html_tekst_po(s_z, PRZYCISK, re.compile(r"EWELINA\W+ZAWADZKA")),
+            js_styl(_element_z_tekstem(s_z, _IMIE_NAZWISKO), None, "text-transform", "uppercase"),
+        ),
     ),
 )
 
