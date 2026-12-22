@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2021-06-02", baza="dane2", import_sql="dane.sql", uzytkownicy=["anna"])
+start("ee09-2021-06-02", baza="dane2", import_sql="dane.sql", uzytkownicy=["anna"], bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,31 +21,47 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa, ilosc, opis, cena, zdjecie z tabeli produkty dla Rodzaje_id 1 lub 2 (8 wierszy)",
-    zapytanie(
-        1,
-        wierszy=8,
-        kolumn=5,
-        nazwy_kolumn=["nazwa", "ilosc", "opis", "cena", "zdjecie"],
-        zawiera_wiersz=[
-            ("gruszka", 20, "Klaps", 2.56, "gruszka.jpg"),
-            ("arbuz", 2, "czerwony", 2.56, "arbuz.jpg"),
-            ("papryka", 50, "zielona", 10.99, "papryka.jpg"),
-        ],
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=8,
+            kolumn=5,
+            nazwy_kolumn=["nazwa", "ilosc", "opis", "cena", "zdjecie"],
+            zawiera_wiersz=[
+                ("gruszka", 20, "Klaps", 2.56, "gruszka.jpg"),
+                ("arbuz", 2, "czerwony", 2.56, "arbuz.jpg"),
+                ("papryka", 50, "zielona", 10.99, "papryka.jpg"),
+            ],
+        ),
+        # inne produkty rodzaju 1 i 2
+        zapytanie_jak_wzor(
+            1,
+            "SELECT nazwa, ilosc, opis, cena, zdjecie FROM produkty WHERE Rodzaje_id = 1 OR Rodzaje_id = 2",
+            przed="UPDATE produkty SET Rodzaje_id = 3 WHERE id = 5; UPDATE produkty SET Rodzaje_id = 2 WHERE id = 23",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwa produktu i nazwa producenta dla ilosc < 10 i Rodzaje_id = 1 (arbuz FruitFarm, papaja Owoce-rolnik)",
-    zapytanie(
-        2,
-        wierszy=2,
-        kolumn=2,
-        wszystkie_wiersze=[
-            ("arbuz", "FruitFarm"),
-            ("papaja", "Owoce-rolnik"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=2,
+            wszystkie_wiersze=[
+                ("arbuz", "FruitFarm"),
+                ("papaja", "Owoce-rolnik"),
+            ],
+            kolejnosc=False,
+        ),
+        # inny producent oraz ilość na granicy warunku: 10 (nie) i 9 (tak)
+        zapytanie_jak_wzor(
+            2,
+            "SELECT produkty.nazwa, producenci.nazwa FROM produkty JOIN producenci ON produkty.Producenci_id = producenci.id WHERE produkty.ilosc < 10 AND Rodzaje_id = 1",
+            przed="UPDATE produkty SET Producenci_id = 4 WHERE id = 3; UPDATE produkty SET ilosc = 10 WHERE id = 1; UPDATE produkty SET ilosc = 9 WHERE id = 2",
+        ),
     ),
 )
 
@@ -53,8 +69,14 @@ kryterium(
     "R.1.5",
     "Zapytanie 3: utworzenie użytkownika anna z hasłem @nna23",
     wszystkie(
-        zapytanie(3, sql_zawiera=r"@nna23"),
+        # hasło ma być widoczne w zapytaniu
+        zapytanie(3, sql_zawiera=r"['\"]@nna23['\"]"),
         sql_uzytkownik("anna"),
+        ktorykolwiek(
+            sql_haslo("anna", "@nna23"),
+            # konto 'anna'@'%': logowanie z localhost może blokować konto anonimowe, więc porównujemy skrót hasła
+            sql_sprawdz("SELECT COUNT(*) FROM mysql.user WHERE User = 'anna' AND Host = '%' AND authentication_string = PASSWORD('@nna23')", wartosc=1),
+        ),
     ),
 )
 
@@ -66,6 +88,15 @@ kryterium(
         sql_sprawdz(
             "SELECT Rodzaje_id, Producenci_id, nazwa, ilosc, opis, cena, zdjecie FROM produkty WHERE nazwa='owoc1'",
             zawiera_wiersz=(1, 4, "owoc1", 10, "", 9.99, "owoce.jpg"),
+        ),
+        # klucz główny ma nadać baza (w tabeli jest już rekord o wyższym id); puste pole opis to '' albo NULL
+        zapytanie_jak_wzor(
+            4,
+            [
+                f"INSERT INTO produkty (Rodzaje_id, Producenci_id, nazwa, ilosc, opis, cena, zdjecie) VALUES (1, 4, 'owoc1', 10, {opis}, 9.99, 'owoce.jpg')"
+                for opis in ("''", "NULL")
+            ],
+            przed="INSERT INTO produkty VALUES (60, 2, 7, 'por', 5, '', 3.2, 'por.jpg')",
         ),
     ),
 )
@@ -157,10 +188,7 @@ recznie("R.3.1", "Układ bloków w przeglądarce zgodny z Obrazem 2 w arkuszu")
 kryterium(
     "R.3.2",
     "Odnośnik do https://terapiasokami.pl/ otwierany w nowym oknie (target='_blank')",
-    wszystkie(
-        html_element(s, "a[href^='https://terapiasokami.pl']"),
-        html_atrybut(s, "a[href*='terapiasokami.pl']", "target", "_blank"),
-    ),
+    html_link_zewnetrzny(s, "https://terapiasokami.pl/", nowa_karta=True),
 )
 
 kryterium("R.3.3", "Formularz wysyła dane metodą POST", html_formularz(b_stopka, metoda="post"))
@@ -292,8 +320,8 @@ kryterium(
     "R.5.3",
     "Skrypt 1 wysyła zapytanie 1 lub Skrypt 2 wysyła zapytanie 4",
     ktorykolwiek(
-        kod_php("sklep.php", r"SELECT.+nazwa.+ilosc.+opis.+cena.+zdjecie.+FROM\s+`?produkty`?"),
-        kod_php("sklep.php", r"INSERT\s+INTO\s+`?produkty`?"),
+        kod_php("sklep.php", r"SELECT.+nazwa.+ilosc.+opis.+cena.+zdjecie.+FROM\s+`?produkty`?[^;]*WHERE[^;]*Rodzaje_id"),
+        kod_php("sklep.php", r"INSERT\s+INTO\s+`?produkty`?[^;]*?(?:\$|\?|:\w+)"),
     ),
 )
 
@@ -306,6 +334,18 @@ def _bloki_produktow():
 
 _bp = _bloki_produktow()
 
+# produkty rodzaju 1 i 2 w kolejności z bazy: (nazwa, opis, ilość, cena)
+PRODUKTY = [
+    ("gruszka", "Klaps", 20, 2.56),
+    ("morela", "", 30, 5.78),
+    ("arbuz", "czerwony", 2, 2.56),
+    ("papaja", "", 5, 6.99),
+    ("marchew", "", 100, 1.56),
+    ("ziemniak", "irys", 120, 3.33),
+    ("koper", "natka", 2, 1.56),
+    ("papryka", "zielona", 50, 10.99),
+]
+
 kryterium(
     "R.5.4",
     "Skrypt 1 tworzy blok produktu: obraz, h5 (nazwa), osobne paragrafy 'opis: <opis>' i 'na stanie: <ilosc>', h2 '<cena> zł'",
@@ -317,10 +357,12 @@ kryterium(
             ),
             "blok produktu nie zawiera wymaganych elementów (img, h5, 2×p, h2)",
         ),
-        html_atrybut(b_glowny, "img", "src", "gruszka.jpg"),
-        html_tekst(b_glowny, "h5", ["gruszka", "morela", "arbuz"]),
-        html_tekst(b_glowny, "p", ["opis: Klaps", "na stanie: 20"]),
-        html_tekst(b_glowny, "h2", ["2.56 zł", "5.78 zł"]),
+        # dane wszystkich produktów po kolei (nazwy zdjęć w bazie to <nazwa>.jpg)
+        html_wartosci(b_glowny, "img", [f"{nazwa}.jpg" for nazwa, *_ in PRODUKTY], atrybut="src"),
+        html_wartosci(b_glowny, "h5", [nazwa for nazwa, *_ in PRODUKTY]),
+        html_wartosci(b_glowny, "p", [f"opis: {opis}" for _, opis, _, _ in PRODUKTY], tylko_te=False),
+        html_wartosci(b_glowny, "p", [f"na stanie: {ilosc}" for _, _, ilosc, _ in PRODUKTY], tylko_te=False),
+        html_wartosci(b_glowny, "h2", [f"{cena} zł" for *_, cena in PRODUKTY]),
     ),
 )
 
