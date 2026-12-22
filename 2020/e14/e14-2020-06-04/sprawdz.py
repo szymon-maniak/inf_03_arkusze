@@ -3,13 +3,14 @@
 Tabelę zamowienia w bazie sklep tworzą kwerendy zdającego (kwerendy.txt) – baza startuje pusta.
 """
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2020-06-04", baza="sklep", import_sql=False, uzytkownicy=["klient"])
+start("e14-2020-06-04", baza="sklep", import_sql=False, uzytkownicy=["klient"], bez_komentarzy=True)
 
 STRONY = ("galeria.html", "zamowienie.php")
 G = "galeria.html"
@@ -69,7 +70,7 @@ kryterium(
 kryterium(
     "R.1.5",
     "Zapytanie 3: utworzenie użytkownika klient z hasłem klient123",
-    wszystkie(zapytanie(3, sql_zawiera=[r"CREATE\s+USER", r"klient", r"klient123"]), sql_uzytkownik("klient")),
+    wszystkie(zapytanie(3, sql_zawiera=[r"CREATE\s+USER", r"klient", r"klient123"]), sql_haslo("klient", "klient123")),
 )
 
 kryterium(
@@ -96,7 +97,30 @@ kryterium(
 
 s_gal = pobierz_php(G)
 s_zam = pobierz_php(Z)
-s_post = wyslij_formularz(Z, {"imie": "Anna", "nazwisko": "Nowak", "email": "anna@test.pl"})
+
+# Formularz wysłany z dwoma różnymi zestawami danych (R.5.2 i R.5.7); dodane rekordy są od razu usuwane
+OSOBY = (("Anna", "Nowak", "anna@test.pl"), ("Piotr", "Zawadzki", "piotr@test.pl"))
+_JEST_TABELA = sql_tabela_istnieje("zamowienia", kolumny={"imie": None, "nazwisko": None, "adres_email": None})[0]
+
+
+def _zamowienia():
+    return sql_wiersze("SELECT imie, nazwisko, adres_email FROM zamowienia ORDER BY imie") if _JEST_TABELA else []
+
+
+def _wyslij(osoba):
+    """Wysyła formularz z podanymi danymi i zwraca stronę oraz rekordy, które wtedy przybyły w bazie."""
+    przed = _zamowienia()
+    strona = wyslij_formularz(Z, list(osoba))
+    nowe = _zamowienia()
+    for r in przed:
+        if r in nowe:
+            nowe.remove(r)
+    if _JEST_TABELA:
+        wykonaj_sql(f"DELETE FROM zamowienia WHERE imie = '{osoba[0]}'")
+    return strona, nowe
+
+
+WYSLANE = {osoba: _wyslij(osoba) for osoba in OSOBY}
 _STR = {G: s_gal, Z: s_zam}
 
 
@@ -155,7 +179,7 @@ kryterium(
             html_tekst(B[s]["baner"], "h1", "Ozdoby"),
             html_tekst(B[s]["baner"], "h1", "sklep"),
             html_tekst(B[s]["lewy"], "h2", "OZDOBY"),
-            html_tekst(B[s]["stopka"], "h3", "Autor strony"),
+            html_podpis(B[s]["stopka"], "h3", "Autor strony"),
             html_element(B[s]["srodkowy"], "p", min_ile=1),
         )
     ),
@@ -283,9 +307,8 @@ kryterium(
     "R.4.7",
     "Wyłącznie obrazy z panelu środkowego: wysokość i szerokość 150px",
     wszystkie(
-        css_dla(CSS, BG["srodkowy"], "width", "150px", selektor_html="img"),
-        css_dla(CSS, BG["srodkowy"], "height", "150px", selektor_html="img"),
-        nie_(css_dla(CSS, BG["prawy"], "width", "150px", selektor_html="img"), "rozmiar 150px dotyczy także obrazu w panelu prawym"),
+        css_tylko_dla(CSS, BG["srodkowy"], "width", "150px", "img"),
+        css_tylko_dla(CSS, BG["srodkowy"], "height", "150px", "img"),
     ),
 )
 
@@ -297,11 +320,8 @@ kryterium(
 
 kryterium(
     "R.4.9",
-    "Zielony kolor czcionki dla elementów formularza (pole edycyjne, przycisk)",
-    ktorykolwiek(
-        css_dla(CSS, BZ["srodkowy"], "color", _ZIELONE, selektor_html="input"),
-        css_dla(CSS, BZ["srodkowy"], "color", _ZIELONE, selektor_html="form"),
-    ),
+    "Zielony kolor czcionki dla wszystkich elementów formularza (pola edycyjne, przycisk)",
+    css_dla(CSS, BZ["srodkowy"], "color", _ZIELONE, selektor_html="form input, form button", wszystkie=True),
 )
 
 # ---------------------------------------------------------------------------
@@ -310,32 +330,55 @@ kryterium(
 
 kryterium("R.5.1", "Skrypt 1 (galeria.html) napisano w JavaScript", wszystkie(html_skrypt(G), js_istnieje(G)))
 
-kryterium("R.5.2", "Skrypt 2 (zamowienie.php) napisano w PHP – działa bez błędów PHP", wszystkie(plik_istnieje(Z), php_ok(s_zam), php_ok(s_post), kod_php(Z, r";")))
+kryterium("R.5.2", "Skrypt 2 (zamowienie.php) napisano w PHP – działa bez błędów PHP", wszystkie(plik_istnieje(Z), php_ok(s_zam), *[php_ok(s) for s, _ in WYSLANE.values()], kod_php(Z, r";")))
 
 kryterium(
     "R.5.3",
     "Skrypt 1: funkcja wywoływana po wskazaniu kursorem każdego obrazu z panelu środkowego (onmouseover)",
     wszystkie(
         js_funkcja(G),
-        *[html_zdarzenie(BG["srodkowy"], f"img[src='{n}.jpg']", "onmouseover") for n in ("choinka", "mikolaj", "renifer")],
+        *[html_zdarzenie(BG["srodkowy"], f"img[src='{n}.jpg']", "onmouseover", istnieje_funkcja=True) for n in ("choinka", "mikolaj", "renifer")],
     ),
 )
+
+OZDOBY = {
+    "choinka": ("Wybrałeś choinkę. Cena 10 zł", r"Wybra[łl]e[śs]\W+choink[ęe]\W+Cena\W+10\s*z[łl]"),
+    "mikolaj": ("Wybrałeś Mikołaja. Cena 12 zł", r"Wybra[łl]e[śs]\W+miko[łl]aja\W+Cena\W+12\s*z[łl]"),
+    "renifer": ("Wybrałeś renifera. Cena 8 zł", r"Wybra[łl]e[śs]\W+renifera\W+Cena\W+8\s*z[łl]"),
+}
+
+
+def _komunikat(ozdoba):
+    """Czy po wskazaniu obrazu kursorem w paragrafie pod obrazami jest widoczny tekst dla tej ozdoby?"""
+    tekst, wzorzec = OZDOBY[ozdoba]
+    strona = uruchom_js(G, [("najedz", f"img[src='{ozdoba}.jpg']")])
+    if strona.blad:
+        return False, strona.blad
+    obrazy = strona.soup.select(", ".join(f"img[src='{n}.jpg']" for n in OZDOBY))
+    for p in obrazy[-1].find_all_next("p"):
+        akapit = ElementRef(strona, p, "paragraf pod obrazami")
+        if html_tekst(akapit, None, re.compile(wzorzec, re.I))[0]:
+            return js_styl(akapit, None, "widoczny", "tak")
+    return False, f"po wskazaniu obrazu {ozdoba}.jpg w paragrafie pod obrazami brak tekstu '{tekst}'"
+
 
 kryterium(
     "R.5.4",
     "Skrypt 1 wyświetla pod obrazami w paragrafie: 'Wybrałeś choinkę. Cena 10 zł', 'Wybrałeś Mikołaja. Cena 12 zł', 'Wybrałeś renifera. Cena 8 zł'",
-    wszystkie(
-        js_zawiera(G, r"Wybra[łl]e[śs] choink[ęe]\.? Cena 10 z[łl]", regex=True, bez_wielkosci=True),
-        js_zawiera(G, r"Wybra[łl]e[śs] miko[łl]aja\.? Cena 12 z[łl]", regex=True, bez_wielkosci=True),
-        js_zawiera(G, r"Wybra[łl]e[śs] renifera\.? Cena 8 z[łl]", regex=True, bez_wielkosci=True),
-        js_zawiera(G, r"(innerHTML|textContent|innerText)", regex=True),
-        html_kolejnosc(G, ["img", "p"]),
-    ),
+    wszystkie(*[_komunikat(ozdoba) for ozdoba in OZDOBY]),
 )
 
 kryterium("R.5.5", "Skrypt 2: połączenie z serwerem (localhost, root, bez hasła, baza sklep)", php_polaczenie(Z, "sklep", wymagaj_localhost_root=True))
 
-kryterium("R.5.6", "Skrypt 2: zamknięcie połączenia z serwerem bazy danych", php_zamkniecie(Z))
+kryterium(
+    "R.5.6",
+    "Skrypt 2: zamknięcie połączenia z serwerem bazy danych",
+    wszystkie(
+        php_zamkniecie(Z),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php(Z, r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
 
 kryterium(
     "R.5.7",
@@ -343,11 +386,10 @@ kryterium(
     wszystkie(
         kod_php(Z, r"\$_POST\s*\["),
         kod_php(Z, r"INSERT\s+INTO\s+`?zamowienia`?"),
-        sql_sprawdz(
-            "SELECT imie, nazwisko, adres_email FROM zamowienia WHERE imie = 'Anna'",
-            wierszy=1,
-            zawiera_wiersz=("Anna", "Nowak", "anna@test.pl"),
-        ),
+        *[
+            (nowe == [osoba], f"po wysłaniu danych {', '.join(osoba)} w bazie przybyły rekordy: {nowe or 'brak'}")
+            for osoba, (_, nowe) in WYSLANE.items()
+        ],
     ),
 )
 
