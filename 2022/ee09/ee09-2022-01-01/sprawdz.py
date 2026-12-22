@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2022-01-01", baza="wedkowanie", import_sql="baza.sql", uzytkownicy=["anna"])
+start("ee09-2022-01-01", baza="wedkowanie", import_sql="baza.sql", uzytkownicy=["anna"], bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -27,30 +27,52 @@ kryterium(
             "SELECT imie, nazwisko, adres, CAST(data_zezwolenia AS CHAR), punkty FROM karty_wedkarskie WHERE imie='Grzegorz' AND nazwisko='Niemczyk'",
             zawiera_wiersz=("Grzegorz", "Niemczyk", "Gdynia, Batorego 14/5", "2018-02-23", 0),
         ),
+        # następny wolny klucz główny to 77: nie może być wpisany na stałe w zapytaniu
+        zapytanie_jak_wzor(
+            1,
+            "INSERT INTO karty_wedkarskie VALUES (NULL, 'Grzegorz', 'Niemczyk', 'Gdynia, Batorego 14/5', '2018-02-23', 0)",
+            przed="ALTER TABLE karty_wedkarskie AUTO_INCREMENT = 77",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: imie i nazwisko wędkarzy z punktami > 20 (Jan Kowalski)",
-    zapytanie(
-        2,
-        wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["imie", "nazwisko"],
-        zawiera_wiersz=("Jan", "Kowalski"),
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["imie", "nazwisko"],
+            zawiera_wiersz=("Jan", "Kowalski"),
+        ),
+        # punkty na granicy warunku: 20 (nie) i 21 (tak)
+        zapytanie_jak_wzor(
+            2,
+            "SELECT imie, nazwisko FROM karty_wedkarskie WHERE punkty > 20",
+            przed="UPDATE karty_wedkarskie SET punkty = 20 WHERE id = 1; UPDATE karty_wedkarskie SET punkty = 21 WHERE id = 2",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: akwen dla łowisk, gdzie sędzią jest Krzysztof Dobrowolski (Zalew Wegrowski)",
-    zapytanie(
-        3,
-        wierszy=1,
-        kolumn=1,
-        nazwy_kolumn=["akwen"],
-        wartosc="Zalew Wegrowski",
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=1,
+            kolumn=1,
+            nazwy_kolumn=["akwen"],
+            wartosc="Zalew Wegrowski",
+        ),
+        # sędzia prowadzi zawody na innych łowiskach: bez relacji wynik się nie zgodzi
+        zapytanie_jak_wzor(
+            3,
+            "SELECT akwen FROM lowisko JOIN zawody_wedkarskie ON lowisko.id = zawody_wedkarskie.Lowisko_id WHERE sedzia = 'Krzysztof Dobrowolski'",
+            przed="UPDATE zawody_wedkarskie SET Lowisko_id = 6 WHERE id = 4; UPDATE zawody_wedkarskie SET sedzia = 'Krzysztof Dobrowolski' WHERE id = 2",
+        ),
     ),
 )
 
@@ -60,6 +82,7 @@ kryterium(
     wszystkie(
         zapytanie(4, sql_zawiera=r"anna123"),
         sql_uzytkownik("anna", host="localhost"),
+        sql_haslo("anna", "anna123", host="localhost"),
     ),
 )
 
@@ -77,8 +100,11 @@ b_prawy = blok(s, zawiera_selektor="a[href*='kartawedkarska.pl']")
 
 kryterium(
     "R.2.1",
-    "Plik wedka.jpg przeskalowany z zachowaniem proporcji: 330×220 px (±5 px), JPEG",
-    obraz("wedka.jpg", szerokosc=330, wysokosc=220, tolerancja=5, format="JPEG"),
+    "Plik wedka.jpg przeskalowany z zachowaniem proporcji: wysokość 220 px, szerokość 330 px (±5 px), JPEG",
+    wszystkie(
+        obraz("wedka.jpg", szerokosc=330, wysokosc=220, tolerancja_szer=5, format="JPEG"),
+        obraz_z_oryginalu("wedka.jpg"),
+    ),
 )
 
 kryterium(
@@ -98,56 +124,49 @@ kryterium(
         html_element(b_lewy, "ul"),
         html_element(b_srodkowy, "img"),
         html_element(b_prawy, "p"),
+        (len({id(b.tag) for b in (b_baner, b_glowny, b_lewy, b_srodkowy, b_prawy)}) == 5, "treść nie jest podzielona na pięć osobnych bloków"),
     ),
 )
 
 kryterium(
     "R.2.5",
-    "Nagłówek h2 w banerze, h4 w głównym lub lewym oraz paragraf w bloku prawym",
+    "Nagłówek h2 w banerze, h4 w głównym lub lewym oraz paragraf z numerem zdającego w bloku prawym",
     wszystkie(
         html_tekst(b_baner, "h2", "Zgłoszenie na kartę wędkarską"),
         ktorykolwiek(
             html_tekst(b_glowny, "h4", "Formularz - karta wędkarska"),
             html_tekst(b_lewy, "h4", "Typy łowisk"),
         ),
-        html_element(b_prawy, "p"),
+        html_podpis(b_prawy, "p", "Stronę przygotował:"),
     ),
 )
 
 kryterium(
     "R.2.6",
     "W bloku lewym lista punktowana <ul> z 4 elementami: Zalewy, Stawy, Jeziora, Rzeki",
-    wszystkie(
-        html_element(b_lewy, "ul > li", dokladnie=4),
-        html_tekst(b_lewy, "ul", "Zalewy"),
-        html_tekst(b_lewy, "ul", "Stawy"),
-        html_tekst(b_lewy, "ul", "Jeziora"),
-        html_tekst(b_lewy, "ul", "Rzeki"),
-    ),
+    html_wartosci(b_lewy, "ul > li", ["Zalewy", "Stawy", "Jeziora", "Rzeki"], kolejnosc=False),
 )
 
 kryterium(
     "R.2.7",
     "W bloku środkowym obraz wedka.jpg z alt='karta wędkarska'",
-    wszystkie(
-        html_atrybut(b_srodkowy, "img", "src", "wedka.jpg"),
-        html_atrybut(b_srodkowy, "img[src='wedka.jpg']", "alt", "karta wędkarska"),
-    ),
+    html_znacznik(b_srodkowy, "img", {"src": "wedka.jpg", "alt": "karta wędkarska"}),
 )
+
+# trzecie pole formularza: adres
+POLA = "form input:not([type='submit']):not([type='button']):not([type='reset'])"
+_pola = b_glowny.tag.select(POLA) if b_glowny.tag is not None else []
+b_adres = ElementRef(b_glowny.strona, _pola[2] if len(_pola) == 3 else None, "pole adres")
 
 kryterium(
     "R.2.8",
     "W bloku głównym formularz z 3 polami (adres rozmiar 30) i przyciskami CZYŚĆ i ZAPISZ",
     wszystkie(
         html_element(b_glowny, "form"),
-        html_element(
-            b_glowny,
-            "form input:not([type='submit']):not([type='button']):not([type='reset'])",
-            dokladnie=3,
-        ),
+        html_element(b_glowny, POLA, dokladnie=3),
         ktorykolwiek(
-            html_atrybut(b_glowny, "form input", "size", "30"),
-            html_atrybut(b_glowny, "form input", "maxlength", "30"),
+            *((b_adres.tag is not None and b_adres.tag.get(atrybut, "").strip() == "30", "pole adres nie ma rozmiaru 30") for atrybut in ("size", "maxlength", "width")),
+            *(css_dla("styl_1.css", b_adres, "width", f"30{jednostka}") for jednostka in ("px", "ch", "em", "rem", "%")),
         ),
         ktorykolwiek(
             html_atrybut(b_glowny, "form input[type='reset']", "value", "CZYŚĆ"),
@@ -165,11 +184,8 @@ recznie("R.3.1", "Układ bloków w przeglądarce zgodny z obrazem 2 w arkuszu")
 
 kryterium(
     "R.3.2",
-    "Odnośnik 'Karta wędkarska' do http://www.kartawedkarska.pl/",
-    wszystkie(
-        html_tekst(b_prawy, "a[href*='kartawedkarska.pl']", "Karta wędkarska"),
-        html_element(b_prawy, "a[href*='kartawedkarska.pl']"),
-    ),
+    "Odnośnik 'Karta wędkarska' do http://www.kartawedkarska.pl/ (lub https)",
+    html_link_zewnetrzny(b_prawy, "www.kartawedkarska.pl", tekst="Karta wędkarska"),
 )
 
 kryterium(
@@ -191,10 +207,7 @@ kryterium(
 kryterium(
     "R.3.4",
     "Formularz wysyła dane metodą POST do pliku zapisz.php",
-    wszystkie(
-        html_formularz(b_glowny, metoda="post"),
-        html_atrybut(b_glowny, "form", "action", "zapisz.php", zawiera=True),
-    ),
+    html_znacznik(b_glowny, "form", {"method": "post", "action": "zapisz.php"}),
 )
 
 kryterium(
@@ -298,24 +311,38 @@ kryterium(
     wszystkie(
         plik_istnieje("zapisz.php"),
         php_ok(s_post),
-        php_polaczenie("zapisz.php", "wedkowanie"),
+        php_polaczenie("zapisz.php", "wedkowanie", wymagaj_localhost_root=True),
     ),
 )
 
-kryterium("R.5.2", "Zamknięcie połączenia z bazą danych", php_zamkniecie("zapisz.php"))
+kryterium(
+    "R.5.2",
+    "Ostatnią operacją na bazie jest zamknięcie połączenia",
+    wszystkie(
+        php_zamkniecie("zapisz.php"),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php("zapisz.php", r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
 
 kryterium(
     "R.5.3",
-    "Skrypt pobiera dane z tablicy $_POST",
-    kod_php("zapisz.php", r"\$_POST\s*\["),
+    "Skrypt pobiera dane z tablicy $_POST (lub $_REQUEST po sprawdzeniu REQUEST_METHOD)",
+    ktorykolwiek(
+        kod_php("zapisz.php", r"\$_POST\s*\["),
+        wszystkie(
+            kod_php("zapisz.php", r"\$_REQUEST\s*\["),
+            kod_php("zapisz.php", r"REQUEST_METHOD['\"]?\s*\]\s*={2,3}\s*['\"]POST['\"]"),
+        ),
+    ),
 )
 
 kryterium(
     "R.5.4",
     "Skrypt wstawia do tabeli karty_wedkarskie rekord z formularza (data_zezwolenia=NULL, punkty=NULL)",
     sql_sprawdz(
-        "SELECT imie, nazwisko, adres, data_zezwolenia, punkty FROM karty_wedkarskie WHERE imie='Tomasz' AND nazwisko='Testowy'",
-        zawiera_wiersz=("Tomasz", "Testowy", "Krakow, Rynek 1", None, None),
+        "SELECT imie, nazwisko, adres, data_zezwolenia, punkty FROM karty_wedkarskie WHERE imie IN ('Tomasz', 'Testowy')",
+        wszystkie_wiersze=[("Tomasz", "Testowy", "Krakow, Rynek 1", SQL_NULL, SQL_NULL)],
     ),
 )
 
