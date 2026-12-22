@@ -1,11 +1,13 @@
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2019-06-04", baza="arytmetyka", import_sql="baza1.sql")
+start("ee09-2019-06-04", baza="arytmetyka", import_sql="baza1.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -22,40 +24,63 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: imie i nazwisko z tabeli matematycy dla rok_urodzenia > 1700 (3 rekordy)",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=2,
-        nazwy_kolumn=["imie", "nazwisko"],
-        wszystkie_wiersze=[
-            ("Stefan", "Banach"),
-            ("Augustin", "Cauchy"),
-            ("Leonard", "Euler"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=3,
+            kolumn=2,
+            nazwy_kolumn=["imie", "nazwisko"],
+            wszystkie_wiersze=[
+                ("Stefan", "Banach"),
+                ("Augustin", "Cauchy"),
+                ("Leonard", "Euler"),
+            ],
+            kolejnosc=False,
+        ),
+        # w danych z arkusza nie ma lat urodzenia między 1646 a 1707
+        zapytanie_jak_wzor(
+            1,
+            "SELECT imie, nazwisko FROM matematycy WHERE rok_urodzenia > 1700",
+            przed="UPDATE matematycy SET rok_urodzenia = 1700 WHERE id = 5; UPDATE matematycy SET rok_urodzenia = 1701 WHERE id = 2",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id i nazwisko z tabeli matematycy dla liczba_publikacji > 10 i < 30 (2 rekordy)",
-    zapytanie(
-        2,
-        wierszy=2,
-        kolumn=2,
-        nazwy_kolumn=["id", "nazwisko"],
-        wszystkie_wiersze=[
-            (1, "Banach"),
-            (2, "Fibonacci"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=2,
+            nazwy_kolumn=["id", "nazwisko"],
+            wszystkie_wiersze=[
+                (1, "Banach"),
+                (2, "Fibonacci"),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT id, nazwisko FROM matematycy WHERE liczba_publikacji > 10 AND liczba_publikacji < 30",
+            przed="UPDATE matematycy SET liczba_publikacji = 11 WHERE id = 5; UPDATE matematycy SET liczba_publikacji = 29 WHERE id = 1",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: łączna liczba publikacji (SUM) dla rok_urodzenia > 1750 (wartość 30)",
-    zapytanie(3, wartosc=30),
+    wszystkie(
+        zapytanie(3, wartosc=30),
+        # w danych z arkusza nie ma lat urodzenia między 1707 a 1789
+        zapytanie_jak_wzor(
+            3,
+            "SELECT SUM(liczba_publikacji) FROM matematycy WHERE rok_urodzenia > 1750",
+            przed="UPDATE matematycy SET rok_urodzenia = 1750 WHERE id = 4; UPDATE matematycy SET rok_urodzenia = 1751 WHERE id = 5",
+        ),
+    ),
 )
 
 kryterium(
@@ -114,6 +139,10 @@ b_stop_mn = blok(s_mn, zawiera_tekst="Autor")
 b_kont_dz = rodzic(b_b1_dz, "kontener strony dzialania.html")
 
 
+SEL_PRZYCISK = "button, input[type='button'], input[type='submit']"
+SEL_POLE = "input:not([type='button']):not([type='submit']):not([type='reset'])"
+
+
 def _rozne_bloki(*bloki):
     tagi = [b.tag for b in bloki]
     if any(t is None for t in tagi):
@@ -127,7 +156,7 @@ def _przyciski_dzialan():
     if b_l_dz.tag is None:
         return False, "brak bloku lewego na dzialania.html"
     etykiety = []
-    for el in b_l_dz.tag.select("button, input[type='button'], input[type='submit']"):
+    for el in b_l_dz.tag.select(SEL_PRZYCISK):
         e = el.get("value") if el.name == "input" else el.get_text(" ", strip=True)
         etykiety.append((e or "").strip())
     wymagane = ["+", "-", "*", "/", "A^B"]
@@ -137,19 +166,22 @@ def _przyciski_dzialan():
     return True, ""
 
 
-def _kolor_pomaranczowy_input():
-    from sprawdzarka import _parsuj_css, _parsuj_kolor
-    reguly, _, blad = _parsuj_css("styl.css")
+def _kolor_pomaranczowy_pol():
+    """Czy KAŻDE pole edycyjne ma w styl.css pomarańczowy kolor czcionki (dowolny odcień)?"""
+    reguly, _, blad = sprawdzarka._parsuj_css("styl.css")
     if blad:
         return False, blad
-    for sel, dekl in reguly.items():
-        if re.search(r"\binput\b", sel, re.I) and "color" in dekl:
-            k = _parsuj_kolor(dekl["color"])
-            if k is not None:
-                r, g, b = k[0], k[1], k[2]
-                if r >= 180 and r > g and g >= 50 and g > b and b <= 150:
-                    return True, ""
-    return False, "w styl.css brak pomarańczowego koloru czcionki dla pola edycyjnego (input)"
+    pola = b_l_dz.tag.select(SEL_POLE) if b_l_dz.tag is not None else []
+    if not pola:
+        return False, "brak pól edycyjnych"
+    for nr, pole in enumerate(pola, start=1):
+        kolor = ""
+        for dekl in sprawdzarka._deklaracje_tagu(list(reguly.items()), b_l_dz.strona.soup, pole):
+            kolor = dekl.get("color", kolor)
+        k = sprawdzarka._parsuj_kolor(kolor)
+        if k is None or not (k[0] >= 180 and k[0] > k[1] >= 50 and k[1] > k[2] and k[2] <= 150):
+            return False, f"w styl.css pole edycyjne nr {nr} nie ma pomarańczowego koloru czcionki"
+    return True, ""
 
 
 kryterium(
@@ -245,7 +277,7 @@ kryterium(
     "R.2.8",
     "Na dzialania.html w bloku lewym dwa pola edycyjne i 5 przycisków: +, -, *, /, A^B",
     wszystkie(
-        html_element(b_l_dz, "input:not([type='button']):not([type='submit']):not([type='reset'])", dokladnie=2),
+        html_element(b_l_dz, SEL_POLE, dokladnie=2),
         _przyciski_dzialan(),
     ),
 )
@@ -277,7 +309,7 @@ kryterium(
 kryterium(
     "R.3.4",
     "Na dzialania.html po wciśnięciu przycisku wywoływana jest funkcja ze skryptu",
-    html_zdarzenie(b_l_dz, "button, input[type='button'], input[type='submit']", "onclick"),
+    html_zdarzenie(b_l_dz, SEL_PRZYCISK, "onclick", istnieje_funkcja=True),
 )
 
 kryterium(
@@ -364,26 +396,77 @@ kryterium(
     "R.4.7",
     "Przyciski: tło #D3D3D3, kolor #2F2F2F, border 2px solid #2F2F2F, margin 5px, padding 10px 30px",
     wszystkie(
-        css_dla("styl.css", b_l_dz, "background-color", "#D3D3D3", selektor_html="button, input[type='button'], input[type='submit']"),
-        css_dla("styl.css", b_l_dz, "color", "#2F2F2F", selektor_html="button, input[type='button'], input[type='submit']"),
-        css_dla("styl.css", b_l_dz, "border", "2px solid #2F2F2F", selektor_html="button, input[type='button'], input[type='submit']"),
-        css_dla("styl.css", b_l_dz, "margin", "5px", selektor_html="button, input[type='button'], input[type='submit']"),
-        css_dla("styl.css", b_l_dz, "padding-top", "10px", selektor_html="button, input[type='button'], input[type='submit']"),
-        css_dla("styl.css", b_l_dz, "padding-bottom", "10px", selektor_html="button, input[type='button'], input[type='submit']"),
-        css_dla("styl.css", b_l_dz, "padding-left", "30px", selektor_html="button, input[type='button'], input[type='submit']"),
-        css_dla("styl.css", b_l_dz, "padding-right", "30px", selektor_html="button, input[type='button'], input[type='submit']"),
+        css_dla("styl.css", b_l_dz, "background-color", "#D3D3D3", selektor_html=SEL_PRZYCISK, wszystkie=True),
+        css_dla("styl.css", b_l_dz, "color", "#2F2F2F", selektor_html=SEL_PRZYCISK, wszystkie=True),
+        css_dla("styl.css", b_l_dz, "border", "2px solid #2F2F2F", selektor_html=SEL_PRZYCISK, wszystkie=True),
+        css_dla("styl.css", b_l_dz, "margin", "5px", selektor_html=SEL_PRZYCISK, wszystkie=True),
+        css_dla("styl.css", b_l_dz, "padding-top", "10px", selektor_html=SEL_PRZYCISK, wszystkie=True),
+        css_dla("styl.css", b_l_dz, "padding-bottom", "10px", selektor_html=SEL_PRZYCISK, wszystkie=True),
+        css_dla("styl.css", b_l_dz, "padding-left", "30px", selektor_html=SEL_PRZYCISK, wszystkie=True),
+        css_dla("styl.css", b_l_dz, "padding-right", "30px", selektor_html=SEL_PRZYCISK, wszystkie=True),
     ),
 )
 
 kryterium(
     "R.4.8",
     "Pomarańczowy kolor czcionki (dowolny odcień) dla pola edycyjnego",
-    _kolor_pomaranczowy_input(),
+    _kolor_pomaranczowy_pol(),
 )
 
 # ---------------------------------------------------------------------------
-# R.5 Skrypt
+# R.5 Skrypt (uruchamiany w przeglądarce)
 # ---------------------------------------------------------------------------
+
+# Oznacza pola, których wartość odczytuje skrypt
+_SLEDZ_ODCZYT = """
+for (const w of ['value', 'valueAsNumber']) {
+    const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, w);
+    Object.defineProperty(HTMLInputElement.prototype, w, {...d, get() { this.dataset.odczyt = 1; return d.get.call(this); }});
+}
+"""
+_ZAPISZ_ODCZYT = "document.querySelectorAll('[data-odczyt]').forEach(e => { e.dataset.pobrano = 1; });"
+_OSTATNI_PRZYCISK = f'[...document.querySelectorAll("{SEL_PRZYCISK}")].at(-1).dataset.ostatni = 1;'
+
+# Wyniki działań na liczbach A = 9 i B = 2
+WYNIKI = {"+": 11, "-": 7, "*": 18, "/": 4.5, "A^B": 81}
+
+# Strona dzialania.html po wpisaniu liczb i wciśnięciu kolejnych przycisków
+s_wyniki = {
+    znak: uruchom_js(s_dz, [
+        ("js", _SLEDZ_ODCZYT),
+        ("wpisz", (SEL_POLE, 0), 9),
+        ("wpisz", (SEL_POLE, 1), 2),
+        ("klik", SEL_PRZYCISK, znak),
+        ("js", _ZAPISZ_ODCZYT),
+        ("js", _OSTATNI_PRZYCISK),
+    ])
+    for znak in WYNIKI
+}
+
+
+def _liczby(tekst):
+    return Counter(float(x.replace(",", ".")) for x in re.findall(r"-?\d+(?:[.,]\d+)?", tekst))
+
+
+def _dzialanie(znak):
+    """Czy po wciśnięciu przycisku skrypt wypisał poprawny wynik (na stronie lub w komunikacie)?"""
+    strona = s_wyniki[znak]
+    if strona.blad:
+        return False, strona.blad
+    przed = blok(s_dz, selektor="body").tag.get_text(" ")
+    nowe = _liczby(" ".join([strona.soup.body.get_text(" "), *strona.alerty])) - _liczby(przed)
+    return (
+        any(abs(x - WYNIKI[znak]) < 0.001 for x in nowe),
+        f"przycisk {znak}: dla liczb 9 i 2 skrypt nie wypisał wyniku {WYNIKI[znak]} (wypisane liczby: {sorted(nowe)})",
+    )
+
+
+def _wynik_pod_przyciskami(strona):
+    return wszystkie(
+        html_tekst_po(strona, "[data-ostatni]", re.compile(r"Wynik: ?-?\d", re.I)),
+        (not strona.wyslano, "przycisk wysyła formularz, więc strona się przeładowuje i wynik znika"),
+    )
+
 
 kryterium(
     "R.5.1",
@@ -397,34 +480,26 @@ kryterium(
     wszystkie(
         js_zawiera(s_dz, r"\.value", regex=True),
         js_zawiera(s_dz, r"getElementById|querySelector|getElementsBy", regex=True),
+        ktorykolwiek(*(html_element(s, f"{SEL_POLE}[data-pobrano]", dokladnie=2) for s in s_wyniki.values())),
     ),
 )
 
 kryterium(
     "R.5.3",
     "Dla przynajmniej jednego przycisku skrypt realizuje odpowiednie działanie na dwóch liczbach",
-    js_zawiera(s_dz, r"[+\-*/]|Math\.pow|\*\*", regex=True),
+    ktorykolwiek(*(_dzialanie(znak) for znak in WYNIKI)),
 )
 
 kryterium(
     "R.5.4",
     "Skrypt wykonuje działania: dodawania, odejmowania, mnożenia, dzielenia i potęgowania",
-    wszystkie(
-        js_zawiera(s_dz, r"\+", regex=True),
-        js_zawiera(s_dz, r"-", regex=True),
-        js_zawiera(s_dz, r"\*", regex=True),
-        js_zawiera(s_dz, r"/", regex=True),
-        js_zawiera(s_dz, r"Math\.pow|\*\*", regex=True),
-    ),
+    wszystkie(*(_dzialanie(znak) for znak in WYNIKI)),
 )
 
 kryterium(
     "R.5.5",
     "Skrypt pod przyciskami wypisuje wynik wg wzoru: 'Wynik: <wartość>'",
-    wszystkie(
-        js_zawiera(s_dz, r"innerHTML|textContent|innerText", regex=True),
-        js_zawiera(s_dz, r"Wynik:\s*", regex=True, bez_wielkosci=True),
-    ),
+    ktorykolwiek(*(_wynik_pod_przyciskami(s) for s in s_wyniki.values())),
 )
 
 # ---------------------------------------------------------------------------
