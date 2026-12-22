@@ -2,32 +2,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-import sprawdzarka
 from sprawdzarka import *
-from PIL import ImageStat
 
-start("ee09-2021-06-03", baza="dane3", import_sql="dane.sql")
-
-
-def _skadrowany(nazwa):
-    """Obraz ma być fragmentem oryginału (skadrowany w pionie), a nie całym obrazem ściśniętym."""
-    ok, powod = plik_istnieje(nazwa)
-    if not ok:
-        return False, powod
-    oryginal = sprawdzarka._stan.folder_materialow / nazwa
-    if not oryginal.is_file():
-        return False, f"brak oryginału materialy/{nazwa} do porównania"
-    im = Image.open(sprawdzarka._stan.folder_rozwiazania / nazwa).convert("L")
-    wzor = Image.open(oryginal).convert("L")
-
-    def roznica(a):
-        return ImageStat.Stat(ImageChops.difference(im, a)).mean[0]
-
-    kadr = min((roznica(wzor.crop((0, y, im.width, y + im.height))) for y in range(wzor.height - im.height + 1)), default=255)
-    if kadr >= roznica(wzor.resize(im.size)):
-        return False, f"{nazwa} jest ściśnięty zamiast skadrowany"
-    return True, ""
-
+start("ee09-2021-06-03", baza="dane3", import_sql="dane.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -62,14 +39,22 @@ kryterium(
 kryterium(
     "R.1.4",
     "Zapytanie 2: id, nazwa, opis, zdjecie z tabeli produkty dla Rodzaje_id = 12 (11 rekordów)",
-    zapytanie(
-        2,
-        wierszy=11,
-        kolumn=4,
-        nazwy_kolumn=["id", "nazwa", "opis", "zdjecie"],
-        warunek_wierszy=lambda w: (
-            {int(r[0]) for r in w} == {9, 11, 13, 14, 16, 17, 19, 20, 21, 24, 25},
-            f"id wierszy: {[r[0] for r in w]}",
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=11,
+            kolumn=4,
+            nazwy_kolumn=["id", "nazwa", "opis", "zdjecie"],
+            warunek_wierszy=lambda w: (
+                {int(r[0]) for r in w} == {9, 11, 13, 14, 16, 17, 19, 20, 21, 24, 25},
+                f"id wierszy: {[r[0] for r in w]}",
+            ),
+        ),
+        # inne produkty rodzaju 12
+        zapytanie_jak_wzor(
+            2,
+            "SELECT id, nazwa, opis, zdjecie FROM produkty WHERE Rodzaje_id = 12",
+            przed="UPDATE produkty SET Rodzaje_id = 7 WHERE id = 9; UPDATE produkty SET Rodzaje_id = 12 WHERE id = 10; UPDATE produkty SET Rodzaje_id = 13 WHERE id = 25",
         ),
     ),
 )
@@ -77,17 +62,25 @@ kryterium(
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa z produkty i nazwa z rodzaje, gdzie opis zawiera 'Leia' (Star Wars 1..4 fantastyczne)",
-    zapytanie(
-        3,
-        wierszy=4,
-        kolumn=2,
-        wszystkie_wiersze=[
-            ("Star Wars 1", "fantastyczne"),
-            ("Star Wars 2", "fantastyczne"),
-            ("Star Wars 3", "fantastyczne"),
-            ("Star Wars 4", "fantastyczne"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=4,
+            kolumn=2,
+            wszystkie_wiersze=[
+                ("Star Wars 1", "fantastyczne"),
+                ("Star Wars 2", "fantastyczne"),
+                ("Star Wars 3", "fantastyczne"),
+                ("Star Wars 4", "fantastyczne"),
+            ],
+            kolejnosc=False,
+        ),
+        # inny rodzaj filmu oraz „Leia” w opisie innego filmu
+        zapytanie_jak_wzor(
+            3,
+            "SELECT produkty.nazwa, rodzaje.nazwa FROM produkty JOIN rodzaje ON produkty.Rodzaje_id = rodzaje.id WHERE opis LIKE '%Leia%'",
+            przed="UPDATE produkty SET Rodzaje_id = 13 WHERE id = 17; UPDATE produkty SET opis = 'Leia i krokodyl' WHERE id = 23; UPDATE produkty SET opis = 'Luke Skywalker' WHERE id = 24",
+        ),
     ),
 )
 
@@ -97,6 +90,12 @@ kryterium(
     wszystkie(
         zapytanie(4, sql_zawiera=r"DELETE\s+FROM\s+`?produkty`?"),
         sql_sprawdz("SELECT id FROM produkty WHERE id = 15", wierszy=0),
+        # usunięty tylko ten jeden wiersz (wybrany po id, a nie po nazwie)
+        zapytanie_jak_wzor(
+            4,
+            "DELETE FROM produkty WHERE id = 15",
+            przed="UPDATE produkty SET nazwa = 'Alien3' WHERE id = 10",
+        ),
     ),
 )
 
@@ -119,7 +118,8 @@ kryterium(
     "Plik koralowa_wyspa.jpg skadrowany do 226×150 px (dokładnie), JPEG",
     wszystkie(
         obraz("koralowa_wyspa.jpg", szerokosc=226, wysokosc=150, tolerancja=0, format="JPEG"),
-        _skadrowany("koralowa_wyspa.jpg"),
+        # wykadrowany w pionie z oryginału, a nie ściśnięty
+        obraz_z_oryginalu("koralowa_wyspa.jpg"),
     ),
 )
 
@@ -165,7 +165,7 @@ kryterium(
     "W banerze prawym tabela 2 wiersze × 3 kolumny zgodna z obrazem 3 (Kryminał 20, Horror 30, Przygodowy 20)",
     wszystkie(
         html_tabela(b_baner_prawy, wierszy=2, kolumn=3, wymagaj_td=True),
-        html_tekst(b_baner_prawy, "td, th", ["Kryminał", "Horror", "Przygodowy", "20", "30"]),
+        html_wiersze_tabeli(b_baner_prawy, [("Kryminał", "Horror", "Przygodowy"), ("20", "30", "20")], tylko_te=True),
     ),
 )
 
@@ -324,6 +324,7 @@ kryterium(
 # R.5 Skrypt
 # ---------------------------------------------------------------------------
 
+id_przed = {r[0] for r in sql_wiersze("SELECT id FROM produkty")}
 s_post = wyslij_formularz("video.php", ["5"])
 
 kryterium(
@@ -342,8 +343,8 @@ kryterium(
     "R.5.3",
     "Skrypt 1 wysyła zapytanie 1 lub skrypt 2 - zapytanie 2, lub skrypt 3 - zapytanie 4",
     ktorykolwiek(
-        kod_php("video.php", r"SELECT.+id.+nazwa.+opis.+zdjecie.+FROM\s+`?produkty`?"),
-        kod_php("video.php", r"DELETE\s+FROM\s+`?produkty`?"),
+        kod_php("video.php", r"SELECT.+id.+nazwa.+opis.+zdjecie.+FROM\s+`?produkty`?[^;]*WHERE"),
+        kod_php("video.php", r"DELETE\s+FROM\s+`?produkty`?[^;]*WHERE[^;]*?(?:\$|\?|:\w+)"),
     ),
 )
 
@@ -368,6 +369,16 @@ def _poprawna_struktura_filmow(bloki):
     )
 
 
+def _dane_filmow(b_lista, warunek):
+    """Czy kolejne bloki filmów mają h4 '<id>. <nazwa>', obraz i opis wszystkich filmów z bazy spełniających warunek?"""
+    filmy = sql_wiersze(f"SELECT id, nazwa, opis, zdjecie FROM produkty WHERE {warunek} ORDER BY id")
+    return wszystkie(
+        html_wartosci(b_lista, "h4", [f"{nr}. {nazwa}" for nr, nazwa, _, _ in filmy]),
+        html_wartosci(b_lista, "img", [zdjecie for *_, zdjecie in filmy], atrybut="src"),
+        html_wartosci(b_lista, "p", [opis for _, _, opis, _ in filmy]),
+    )
+
+
 _bf_polecamy = _bloki_filmow(b_polecamy)
 _bf_fantastyczne = _bloki_filmow(b_fantastyczne)
 
@@ -377,15 +388,11 @@ kryterium(
     ktorykolwiek(
         wszystkie(
             _poprawna_struktura_filmow(_bf_polecamy),
-            html_tekst(b_polecamy, "h4", "18. Alien4"),
-            html_atrybut(b_polecamy, "img", "src", "alien.jpg"),
-            html_tekst(b_polecamy, "p", "Zaloga statku Nostromo odbiera tajemniczy sygnal"),
+            _dane_filmow(b_polecamy, "id IN (18, 22, 23, 25)"),
         ),
         wszystkie(
             _poprawna_struktura_filmow(_bf_fantastyczne),
-            html_tekst(b_fantastyczne, "h4", "9. Star Wars 1"),
-            html_atrybut(b_fantastyczne, "img", "src", "star-wars.jpg"),
-            html_tekst(b_fantastyczne, "p", "Luke Skywalker i ksiezniczka Leia"),
+            _dane_filmow(b_fantastyczne, "Rodzaje_id = 12"),
         ),
     ),
 )
@@ -403,8 +410,15 @@ kryterium(
             len(_bf_fantastyczne) == 11 and len({id(b) for b in _bf_fantastyczne}) == 11,
             f"skrypt 2: znaleziono {len(_bf_fantastyczne)} bloków filmów, oczekiwano 11 osobnych",
         ),
-        html_tekst(b_polecamy, "h4", ["18. Alien4", "22. Koralowa wyspa", "23. krokodyl", "25. SteamPunk"]),
-        html_tekst(b_fantastyczne, "h4", ["9. Star Wars 1", "11. E.T.", "13. hobbit2", "24. Star Wars 4", "25. SteamPunk"]),
+        html_wartosci(b_polecamy, "h4", ["18. Alien4", "22. Koralowa wyspa", "23. krokodyl", "25. SteamPunk"]),
+        html_wartosci(
+            b_fantastyczne,
+            "h4",
+            [
+                "9. Star Wars 1", "11. E.T.", "13. hobbit2", "14. Fantasy2", "16. hobbit3", "17. Star Wars 2",
+                "19. Fantasy", "20. Star Wars 3", "21. hobbit", "24. Star Wars 4", "25. SteamPunk",
+            ],
+        ),
     ),
 )
 
@@ -413,7 +427,13 @@ kryterium(
     "Skrypt 3 usuwa z tabeli produkty wiersz o id podanym w formularzu (test dla id = 5)",
     wszystkie(
         sql_sprawdz("SELECT id FROM produkty WHERE id = 5", wierszy=0),
-        sql_sprawdz("SELECT id FROM produkty WHERE id = 6", wierszy=1),
+        sql_sprawdz(
+            "SELECT id FROM produkty",
+            warunek_wierszy=lambda w: (
+                {r[0] for r in w} == id_przed - {5},
+                f"oprócz wiersza 5 usunięto też: {sorted(id_przed - {5} - {r[0] for r in w})}",
+            ),
+        ),
     ),
 )
 
