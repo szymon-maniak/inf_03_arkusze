@@ -1,10 +1,11 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2023-01-03", baza="gazeta", import_sql="gazeta.sql")
+start("ee09-2023-01-03", baza="gazeta", import_sql="gazeta.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,32 +22,46 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: id i tytul z tabeli ogloszenia posortowane rosnąco po tytul (id: 3, 1, 5, 2, 4)",
-    zapytanie(
-        1,
-        wierszy=5,
-        kolumn=2,
-        nazwy_kolumn=["id", "tytul"],
-        wszystkie_wiersze=[
-            (3, "Buick"),
-            (1, "Daniel Craig. Biografia"),
-            (5, "Imagine Dragons"),
-            (2, "Selekcja"),
-            (4, "Tytus, Romek i Atomek"),
-        ],
-        kolejnosc=True,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=5,
+            kolumn=2,
+            nazwy_kolumn=["id", "tytul"],
+            wszystkie_wiersze=[
+                (3, "Buick"),
+                (1, "Daniel Craig. Biografia"),
+                (5, "Imagine Dragons"),
+                (2, "Selekcja"),
+                (4, "Tytus, Romek i Atomek"),
+            ],
+            kolejnosc=True,
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT id, tytul FROM ogloszenia ORDER BY tytul",
+            przed="UPDATE ogloszenia SET tytul = 'Zegar' WHERE id = 1; UPDATE ogloszenia SET tytul = 'Atlas' WHERE id = 4",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: tytul z tabeli ogloszenia dla kategoria=1 i podkategoria=13",
-    zapytanie(
-        2,
-        wierszy=2,
-        kolumn=1,
-        nazwy_kolumn=["tytul"],
-        wszystkie_wiersze=[("Selekcja",), ("Buick",)],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=1,
+            nazwy_kolumn=["tytul"],
+            wszystkie_wiersze=[("Selekcja",), ("Buick",)],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT tytul FROM ogloszenia WHERE kategoria = 1 AND podkategoria = 13",
+            przed="UPDATE ogloszenia SET kategoria = 2 WHERE id = 3; UPDATE ogloszenia SET podkategoria = 13 WHERE id = 1",
+        ),
     ),
 )
 
@@ -55,9 +70,15 @@ kryterium(
     "Zapytanie 3: aktualizacja podkategoria=1 dla rekordu o id=5 w tabeli ogloszenia",
     wszystkie(
         zapytanie(3),
+        # pozostałe rekordy bez zmian
         sql_sprawdz(
-            "SELECT podkategoria FROM ogloszenia WHERE id = 5",
-            wartosc=1,
+            "SELECT id, podkategoria FROM ogloszenia ORDER BY id",
+            wszystkie_wiersze=[(1, 12), (2, 13), (3, 13), (4, 14), (5, 1)],
+        ),
+        zapytanie_jak_wzor(
+            3,
+            "UPDATE ogloszenia SET podkategoria = 1 WHERE id = 5",
+            przed="UPDATE ogloszenia SET kategoria = 2, podkategoria = 0 WHERE id = 1; UPDATE ogloszenia SET tytul = 'Atlas' WHERE id = 5",
         ),
     ),
 )
@@ -69,7 +90,10 @@ kryterium(
         zapytanie(4),
         sql_sprawdz(
             "SHOW COLUMNS FROM ogloszenia",
-            warunek_wierszy=lambda w: all(r[0].lower() != "uzytkownik_id" for r in w),
+            warunek_wierszy=lambda w: (
+                [r[0].lower() for r in w] == ["id", "kategoria", "podkategoria", "tytul", "tresc"],
+                f"kolumny tabeli ogloszenia: {', '.join(r[0] for r in w)}",
+            ),
         ),
     ),
 )
@@ -90,6 +114,37 @@ b_art2 = blok(s, zawiera_tekst="Stoch i Kubacki")
 b_art3 = blok(s, zawiera_tekst="Dzień Babci")
 b_art4 = blok(s, zawiera_tekst="Zaginione")
 
+
+def _klikaj(*numery):
+    """Klika kolejno przyciski sekcji (1-4); po każdym kliknięciu zapisuje w konsoli, pod którymi przyciskami widać artykuł.
+
+    Artykuł jest widoczny, gdy widać jego tytuł h2 i treść (akapit), a jest "pod przyciskiem", gdy ten przycisk stoi bezpośrednio przed nim.
+    """
+    stan = f"""
+        (() => {{
+            const widac = e => e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+            const przyciski = [...document.querySelectorAll("{SEL_PRZYCISK}")];
+            const widoczne = [...document.querySelectorAll('h2')]
+                .filter(h2 => widac(h2) && widac(h2.parentElement.querySelector('p')))
+                .map(h2 => przyciski.filter(p => p.compareDocumentPosition(h2) & Node.DOCUMENT_POSITION_FOLLOWING).length);
+            console.log('widoczne artykuly ' + widoczne.join(','));
+        }})()"""
+    return uruchom_js(s, [krok for nr in numery for krok in (("klik", (SEL_PRZYCISK, nr - 1)), ("js", stan))])
+
+
+KLIKI = (1, 2, 3, 4, 1, 3, 2, 4)
+s_js = _klikaj(*KLIKI)
+# numery przycisków, pod którymi po kolejnych kliknięciach widać artykuł
+WIDOCZNE = [[int(nr) for nr in re.findall(r"\d+", wpis)] for wpis in s_js.konsola if wpis.startswith("widoczne artykuly")] if not s_js.blad else []
+OPIS_WIDOCZNYCH = "; ".join(f"po kliknięciu przycisku {nr} widać artykuły: {', '.join(map(str, widac)) or 'brak'}" for nr, widac in zip(KLIKI, WIDOCZNE))
+
+
+def _artykuly(warunek):
+    """Sprawdza warunek dla stanu strony po kolejnych kliknięciach."""
+    if s_js.blad:
+        return False, s_js.blad
+    return bool(warunek), OPIS_WIDOCZNYCH
+
 kryterium(
     "R.2.1",
     "Plik obraz.jpg przeskalowany dokładnie do 250×250 px, JPEG",
@@ -109,19 +164,20 @@ kryterium(
         html_element(b_baner, "h1"),
         html_element(b_artykuly, SEL_PRZYCISK, min_ile=1),
         html_element(b_stopka_red, "table"),
+        (len({id(b.tag) for b in (b_baner, b_artykuly, b_stopka_red)}) == 3, "treść nie jest podzielona na trzy osobne bloki"),
     ),
 )
 
 kryterium(
     "R.2.6",
-    "Nagłówki h1 w banerze, h2 w artykułach, h5 i h3 w stopce redakcyjnej oraz paragraf",
+    "Nagłówki h1 w banerze, h2 w artykułach; h5, h3 oraz paragraf w stopce redakcyjnej",
     wszystkie(
         html_tekst(b_baner, "h1", "Gazeta codzienna"),
-        html_element(b_artykuly, "h2", min_ile=1),
+        html_tekst(b_artykuly, "h2", re.compile(r"\w")),
         html_tekst(b_stopka_red, "h5", "Jan Nowak"),
         html_tekst(b_stopka_red, "h5", "Redaktor naczelny gazety codziennej"),
         html_tekst(b_stopka_red, "h3", "Zespół"),
-        html_element(s, "p", min_ile=1),
+        html_tekst(b_stopka_red, "p", re.compile(r"\w")),
     ),
 )
 
@@ -143,7 +199,7 @@ kryterium(
 kryterium(
     "R.2.9",
     "W stopce redakcyjnej cytat w znaczniku <blockquote>, <q> lub <cite>",
-    html_element(b_stopka_red, "blockquote, q, cite"),
+    html_tekst(b_stopka_red, "blockquote, q, cite", "Pierwszym obowiązkiem dziennikarza"),
 )
 
 kryterium(
@@ -161,16 +217,13 @@ recznie("R.3.1", "Układ bloków w przeglądarce zgodny z obrazem 2 w arkuszu")
 kryterium(
     "R.3.2",
     "Odnośnik do http://dziennikarz.pl/ (lub https) otwierany w nowej karcie przeglądarki",
-    wszystkie(
-        html_element(s, "a[href*='dziennikarz.pl']"),
-        html_atrybut(s, "a[href*='dziennikarz.pl']", "target", "_blank"),
-    ),
+    html_link_zewnetrzny(s, "dziennikarz.pl", nowa_karta=True),
 )
 
 kryterium(
     "R.3.3",
     "Dla przycisku zdefiniowano obsługę zdarzenia kliknięcia",
-    html_zdarzenie(s, SEL_PRZYCISK, "onclick"),
+    html_zdarzenie(s, SEL_PRZYCISK, "onclick", istnieje_funkcja=True),
 )
 
 kryterium(
@@ -198,7 +251,7 @@ kryterium(
     wszystkie(
         css_dla("styl3.css", b_baner, "background-color", "#A00037"),
         css_dla("styl3.css", b_stopka_red, "background-color", "#D81B60"),
-        css_dla("styl3.css", b_artykuly, "background-color", "#D81B60", selektor_html=SEL_PRZYCISK),
+        css_dla("styl3.css", b_artykuly, "background-color", "#D81B60", selektor_html=SEL_PRZYCISK, wszystkie=True),
     ),
 )
 
@@ -208,7 +261,7 @@ kryterium(
     wszystkie(
         css_dla("styl3.css", b_baner, "color", "white"),
         css_dla("styl3.css", b_stopka_red, "color", "white"),
-        css_dla("styl3.css", b_artykuly, "color", "white", selektor_html=SEL_PRZYCISK),
+        css_dla("styl3.css", b_artykuly, "color", "white", selektor_html=SEL_PRZYCISK, wszystkie=True),
     ),
 )
 
@@ -225,12 +278,12 @@ kryterium(
     "R.4.5",
     "Margin: 20px (przyciski), 10px (stopka), 0 (cytat, h5); padding: 3px (baner), 15px (przyciski), 5px (stopka)",
     wszystkie(
-        css_dla("styl3.css", b_artykuly, "margin", "20px", selektor_html=SEL_PRZYCISK),
+        css_dla("styl3.css", b_artykuly, "margin", "20px", selektor_html=SEL_PRZYCISK, wszystkie=True),
         css_dla("styl3.css", b_stopka_red, "margin", "10px"),
         css("styl3.css", ["blockquote", "q", "cite"], "margin", ["0", "0px"]),
         css("styl3.css", "h5", "margin", ["0", "0px"]),
         css_dla("styl3.css", b_baner, "padding", "3px"),
-        css_dla("styl3.css", b_artykuly, "padding", "15px", selektor_html=SEL_PRZYCISK),
+        css_dla("styl3.css", b_artykuly, "padding", "15px", selektor_html=SEL_PRZYCISK, wszystkie=True),
         css_dla("styl3.css", b_stopka_red, "padding", "5px"),
     ),
 )
@@ -260,7 +313,7 @@ kryterium(
     wszystkie(
         css("styl3.css", "img", "height", "100%"),
         css("styl3.css", "img", "width", "100%"),
-        css_dla("styl3.css", b_artykuly, "width", "100%", selektor_html=SEL_PRZYCISK),
+        css_dla("styl3.css", b_artykuly, "width", "100%", selektor_html=SEL_PRZYCISK, wszystkie=True),
         css("styl3.css", "table", "width", "95%"),
     ),
 )
@@ -326,9 +379,22 @@ kryterium(
     ),
 )
 
-recznie("R.5.3", "Po wybraniu przynajmniej jednego przycisku wyświetla się pod nim treść artykułu")
-recznie("R.5.4", "Wybranie innego przycisku ukrywa dotychczas wyświetlany artykuł")
-recznie("R.5.5", "Wszystkie cztery przyciski obsługują wyświetlanie i ukrywanie artykułów")
+kryterium(
+    "R.5.3",
+    "Po wybraniu przynajmniej jednego przycisku wyświetla się pod nim treść artykułu",
+    _artykuly(any(nr in widac for nr, widac in zip(KLIKI, WIDOCZNE))),
+)
+kryterium(
+    "R.5.4",
+    "Wybranie innego przycisku ukrywa dotychczas wyświetlany artykuł",
+    _artykuly(any(set(bylo) - set(widac) for bylo, widac in zip(WIDOCZNE, WIDOCZNE[1:]))),
+)
+kryterium(
+    "R.5.5",
+    "Wszystkie cztery przyciski obsługują wyświetlanie i ukrywanie artykułów",
+    # po każdym kliknięciu widać tylko artykuł pod klikniętym przyciskiem
+    _artykuly(WIDOCZNE == [[nr] for nr in KLIKI]),
+)
 
 # ---------------------------------------------------------------------------
 # Pliki
