@@ -114,6 +114,7 @@ def _nazwy_znaczace():
     zle = sorted({n for para in nazwy for n in para if re.fullmatch(r"[A-Za-z_$]\d*", n)} - set("ijke"))
     return not zle, f"nic nieznaczące nazwy: {', '.join(zle)}"
 
+
 # R.1 Grafika i animacja
 kryterium(
     "R.1.1",
