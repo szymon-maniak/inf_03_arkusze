@@ -3,9 +3,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2019-06-05", baza="ciagi", import_sql="baza1.sql")
+start("ee09-2019-06-05", baza="ciagi", import_sql="baza1.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -22,41 +23,64 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwisko i rok_urodzenia z matematycy dla rok_urodzenia < 1800 (4 rekordy)",
-    zapytanie(
-        1,
-        wierszy=4,
-        kolumn=2,
-        nazwy_kolumn=["nazwisko", "rok_urodzenia"],
-        wszystkie_wiersze=[
-            ("Fibonacci", 1175),
-            ("Cauchy", 1789),
-            ("Euler", 1707),
-            ("Leibniz", 1646),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=4,
+            kolumn=2,
+            nazwy_kolumn=["nazwisko", "rok_urodzenia"],
+            wszystkie_wiersze=[
+                ("Fibonacci", 1175),
+                ("Cauchy", 1789),
+                ("Euler", 1707),
+                ("Leibniz", 1646),
+            ],
+            kolejnosc=False,
+        ),
+        # w danych z arkusza nie ma lat urodzenia między 1789 a 1892
+        zapytanie_jak_wzor(
+            1,
+            "SELECT nazwisko, rok_urodzenia FROM matematycy WHERE rok_urodzenia < 1800",
+            przed="UPDATE matematycy SET rok_urodzenia = 1800 WHERE id = 5; UPDATE matematycy SET rok_urodzenia = 1799 WHERE id = 1",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id, imie, nazwisko z matematycy dla liczba_publikacji > 5 i < 20 (2 rekordy)",
-    zapytanie(
-        2,
-        wierszy=2,
-        kolumn=3,
-        nazwy_kolumn=["id", "imie", "nazwisko"],
-        wszystkie_wiersze=[
-            (2, "Leonardo", "Fibonacci"),
-            (3, "Augustin", "Cauchy"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=3,
+            nazwy_kolumn=["id", "imie", "nazwisko"],
+            wszystkie_wiersze=[
+                (2, "Leonardo", "Fibonacci"),
+                (3, "Augustin", "Cauchy"),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT id, imie, nazwisko FROM matematycy WHERE liczba_publikacji > 5 AND liczba_publikacji < 20",
+            przed="UPDATE matematycy SET liczba_publikacji = CASE id WHEN 1 THEN 19 WHEN 2 THEN 20 WHEN 4 THEN 6 WHEN 5 THEN 5 ELSE 10 END",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: MAX(liczba_publikacji) z matematycy dla rok_urodzenia > 1800 (wartość 20)",
-    zapytanie(3, wartosc=20),
+    wszystkie(
+        zapytanie(3, wartosc=20),
+        # w danych z arkusza nie ma lat urodzenia między 1789 a 1892
+        zapytanie_jak_wzor(
+            3,
+            "SELECT MAX(liczba_publikacji) FROM matematycy WHERE rok_urodzenia > 1800",
+            przed="UPDATE matematycy SET rok_urodzenia = 1800 WHERE id = 5; UPDATE matematycy SET rok_urodzenia = 1801 WHERE id = 4",
+        ),
+    ),
 )
 
 kryterium(
@@ -102,6 +126,10 @@ b_stop_f = blok(s_f, zawiera_tekst="Autor")
 b_kont_l = rodzic(b_b1_l, "kontener strony liczby.html")
 
 
+SEL_PRZYCISK = "button, input[type='button'], input[type='submit']"
+SEL_POLE = "input:not([type='button']):not([type='submit']):not([type='reset'])"
+
+
 def _rozne_bloki(*bloki):
     tagi = [b.tag for b in bloki]
     if any(t is None for t in tagi):
@@ -114,26 +142,31 @@ def _rozne_bloki(*bloki):
 def _przycisk_generuj():
     if b_p_l.tag is None:
         return False, "brak bloku prawego na liczby.html"
-    for el in b_p_l.tag.select("button, input[type='button'], input[type='submit']"):
+    for el in b_p_l.tag.select(SEL_PRZYCISK):
         etyk = el.get("value") if el.name == "input" else el.get_text(" ", strip=True)
         if normalizuj_tekst(etyk) == "generuj ciag":
             return True, ""
     return False, "liczby.html: brak przycisku o treści 'Generuj ciąg'"
 
 
-def _kolor_szary_input():
-    from sprawdzarka import _parsuj_css, _parsuj_kolor
-    reguly, _, blad = _parsuj_css("styl2.css")
+def _kolor_szary_pol():
+    """Czy KAŻDE pole edycyjne ma w styl2.css szary kolor czcionki (dowolny odcień)?"""
+    reguly, _, blad = sprawdzarka._parsuj_css("styl2.css")
     if blad:
         return False, blad
-    for sel, dekl in reguly.items():
-        if re.search(r"\binput\b", sel, re.I) and "color" in dekl:
-            k = _parsuj_kolor(dekl["color"])
-            if k is not None:
-                r, g, b = k[0], k[1], k[2]
-                if max(r, g, b) - min(r, g, b) <= 15 and 30 <= r <= 230:
-                    return True, ""
-    return False, "w styl2.css brak szarego koloru czcionki dla pola edycyjnego (input)"
+    pola = b_p_l.tag.select(SEL_POLE) if b_p_l.tag is not None else []
+    if not pola:
+        return False, "brak pól edycyjnych"
+    # domyślny kolor całej strony (#2F2F2F) też jest szary, a ma być ustawiony dla pola
+    wlasne = [(sel, dekl) for sel, dekl in reguly.items() if sel.strip() != "*"]
+    for nr, pole in enumerate(pola, start=1):
+        kolor = ""
+        for dekl in sprawdzarka._deklaracje_tagu(wlasne, b_p_l.strona.soup, pole):
+            kolor = dekl.get("color", kolor)
+        k = sprawdzarka._parsuj_kolor(kolor)
+        if k is None or max(k[:3]) - min(k[:3]) > 15 or not 30 <= k[0] <= 230:
+            return False, f"w styl2.css pole edycyjne nr {nr} nie ma szarego koloru czcionki"
+    return True, ""
 
 
 kryterium(
@@ -261,7 +294,7 @@ kryterium(
 kryterium(
     "R.3.4",
     "Na liczby.html po wciśnięciu przycisku wywoływana jest funkcja ze skryptu",
-    html_zdarzenie(b_p_l, "button, input[type='button'], input[type='submit']", "onclick"),
+    html_zdarzenie(b_p_l, SEL_PRZYCISK, "onclick", istnieje_funkcja=True),
 )
 
 kryterium(
@@ -359,12 +392,52 @@ kryterium(
 kryterium(
     "R.4.8",
     "Szary kolor czcionki (dowolny odcień) dla pola edycyjnego",
-    _kolor_szary_input(),
+    _kolor_szary_pol(),
 )
 
 # ---------------------------------------------------------------------------
-# R.5 Skrypt
+# R.5 Skrypt (uruchamiany w przeglądarce)
 # ---------------------------------------------------------------------------
+
+# Oznacza pola, których wartość odczytuje skrypt
+_SLEDZ_ODCZYT = """
+for (const w of ['value', 'valueAsNumber']) {
+    const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, w);
+    Object.defineProperty(HTMLInputElement.prototype, w, {...d, get() { this.dataset.odczyt = 1; return d.get.call(this); }});
+}
+"""
+_ZAPISZ_ODCZYT = "document.querySelectorAll('[data-odczyt]').forEach(e => { e.dataset.pobrano = 1; });"
+
+
+def _generuj(a1, r, n):
+    """Strona liczby.html po wpisaniu pierwszego wyrazu, różnicy i liczby wyrazów oraz wciśnięciu przycisku."""
+    return uruchom_js(s_l, [
+        ("js", _SLEDZ_ODCZYT),
+        ("wpisz", (SEL_POLE, 0), a1),
+        ("wpisz", (SEL_POLE, 1), r),
+        ("wpisz", (SEL_POLE, 2), n),
+        ("klik", SEL_PRZYCISK),
+        ("js", _ZAPISZ_ODCZYT),
+    ])
+
+
+def _ma_ciag(strona, a1, r, n):
+    """Czy skrypt wypisał (na stronie lub w komunikacie) kolejno dokładnie n wyrazów ciągu?"""
+    if strona.blad:
+        return False, strona.blad
+    liczby = [int(x) for x in re.findall(r"\d+", " ".join([strona.soup.body.get_text(" "), *strona.alerty]))]
+    wyrazy = [a1 + i * r for i in range(n)]
+    ok = any(
+        liczby[i:i + n] == wyrazy and liczby[i + n:i + n + 1] != [a1 + n * r]
+        for i in range(len(liczby))
+    )
+    return ok, f"dla danych {a1}, {r}, {n} skrypt nie wypisał ciągu {', '.join(map(str, wyrazy))}"
+
+
+# Dane z przykładu w arkuszu i drugi zestaw
+s_ciag = _generuj(40, 3, 9)
+s_ciag2 = _generuj(7, 5, 4)
+
 
 kryterium(
     "R.5.1",
@@ -378,24 +451,22 @@ kryterium(
     wszystkie(
         js_zawiera(s_l, r"\.value", regex=True),
         js_zawiera(s_l, r"getElementById|querySelector|getElementsBy", regex=True),
+        html_element(s_ciag, f"{SEL_POLE}[data-pobrano]", dokladnie=3),
     ),
 )
 
 kryterium(
     "R.5.3",
     "Skrypt generuje ciąg uwzględniając wyraz początkowy, różnicę i liczbę wyrazów",
-    wszystkie(
-        js_zawiera(s_l, r"\b(?:for|while)\s*\(", regex=True),
-        js_zawiera(s_l, r"\+", regex=True),
-    ),
+    wszystkie(_ma_ciag(s_ciag, 40, 3, 9), _ma_ciag(s_ciag2, 7, 5, 4)),
 )
 
 kryterium(
     "R.5.4",
     "Skrypt na liczby.html wypisuje wynik wg wzoru: 'Ciąg arytmetyczny zawiera wyrazy: <wyraz1>, <wyraz2>, ...'",
     wszystkie(
-        js_zawiera(s_l, r"innerHTML|textContent|innerText", regex=True),
-        js_zawiera(s_l, r"ci[aą]g arytmetyczny zawiera wyrazy:", regex=True, bez_wielkosci=True),
+        html_tekst_po(s_ciag, SEL_PRZYCISK, re.compile(r"ci[aą]g arytmetyczny zawiera wyrazy: ?-?\d+(?: ?, ?-?\d+)+", re.I)),
+        (not s_ciag.wyslano, "przycisk wysyła formularz, więc strona się przeładowuje i wynik znika"),
     ),
 )
 
