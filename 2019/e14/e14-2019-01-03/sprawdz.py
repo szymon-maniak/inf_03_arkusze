@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-01-03", baza="dane", import_sql="dane.sql")
+start("e14-2019-01-03", baza="dane", import_sql="dane.sql", bez_komentarzy=True)
 
 S = "index.php"
 CSS = "styl3.css"
@@ -22,37 +22,63 @@ kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy
 kryterium(
     "R.1.3",
     "Zapytanie 1: tytul, rok, ocena z tabeli filmy dla komedii (2 rekordy: W starym, dobrym stylu; Bodyguard Zawodowiec)",
-    zapytanie(
-        1,
-        wierszy=2,
-        kolumn=3,
-        nazwy_kolumn=["tytul", "rok", "ocena"],
-        zawiera_wiersz=[("W starym, dobrym stylu", 2017, 6), ("Bodyguard Zawodowiec", 2017, 5)],
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=2,
+            kolumn=3,
+            nazwy_kolumn=["tytul", "rok", "ocena"],
+            zawiera_wiersz=[("W starym, dobrym stylu", 2017, 6), ("Bodyguard Zawodowiec", 2017, 5)],
+        ),
+        # w danych z arkusza komedie to dwa ostatnie filmy
+        zapytanie_jak_wzor(
+            1,
+            "SELECT tytul, rok, ocena FROM filmy WHERE gatunki_id = 5",
+            przed="INSERT INTO filmy (id, gatunki_id, rezyserzy_id, tytul, rok, ocena) VALUES "
+            "(20, 1, 6, 'Test A', 2017, 5), (21, 5, 1, 'Test B', 2015, 3)",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id, tytul filmu oraz imie i nazwisko reżysera (relacja) – 7 rekordów o id 1-7",
-    zapytanie(
-        2,
-        wierszy=7,
-        kolumn=4,
-        nazwy_kolumn=["id", "tytul", "imie", "nazwisko"],
-        warunek_wierszy=lambda w: {int(r[0]) for r in w} == {1, 2, 3, 4, 5, 6, 7},
-        zawiera_wiersz=[(1, "Arrival", "Denis", "Villeneuve")],
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=7,
+            kolumn=4,
+            nazwy_kolumn=["id", "tytul", "imie", "nazwisko"],
+            warunek_wierszy=lambda w: {int(r[0]) for r in w} == {1, 2, 3, 4, 5, 6, 7},
+            zawiera_wiersz=[(1, "Arrival", "Denis", "Villeneuve")],
+        ),
+        # w danych z arkusza id filmu i id reżysera są takie same
+        zapytanie_jak_wzor(
+            2,
+            "SELECT filmy.id, tytul, imie, nazwisko FROM filmy JOIN rezyserzy ON filmy.rezyserzy_id = rezyserzy.id",
+            przed="UPDATE filmy SET rezyserzy_id = 8 WHERE id = 1; UPDATE filmy SET rezyserzy_id = 4 WHERE id = 3",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: id i tytul filmów z roku 2017 o ocenie 6 (id 4 i 6)",
-    zapytanie(
-        3,
-        wierszy=2,
-        kolumn=2,
-        nazwy_kolumn=["id", "tytul"],
-        warunek_wierszy=lambda w: {int(r[0]) for r in w} == {4, 6},
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=2,
+            kolumn=2,
+            nazwy_kolumn=["id", "tytul"],
+            warunek_wierszy=lambda w: {int(r[0]) for r in w} == {4, 6},
+        ),
+        # w danych z arkusza ocenę 6 mają tylko filmy z 2017 roku
+        zapytanie_jak_wzor(
+            3,
+            "SELECT id, tytul FROM filmy WHERE rok = 2017 AND ocena = 6",
+            przed="INSERT INTO filmy (id, gatunki_id, rezyserzy_id, tytul, rok, ocena) VALUES "
+            "(20, 1, 1, 'Test A', 2016, 6), (21, 2, 2, 'Test B', 2017, 7), (22, 1, 3, 'Test C', 2017, 6)",
+        ),
     ),
 )
 
@@ -62,6 +88,12 @@ kryterium(
     wszystkie(
         zapytanie(4, sql_zawiera=r"UPDATE\s+`?rezyserzy`?"),
         sql_sprawdz("SELECT imie FROM rezyserzy WHERE id = 8", wierszy=1, wartosc="Francis Ford"),
+        # pozostali reżyserzy mają zostać bez zmian
+        zapytanie_jak_wzor(
+            4,
+            "UPDATE rezyserzy SET imie = 'Francis Ford' WHERE id = 8",
+            przed="INSERT INTO rezyserzy VALUES (9, 'Sofia', 'Coppola'), (10, 'Francis', 'Lawrence')",
+        ),
     ),
 )
 
@@ -70,7 +102,31 @@ kryterium(
 # ---------------------------------------------------------------------------
 
 strona = pobierz_php(S)
-s_post = wyslij_formularz(S, ["3"])
+
+
+def _wybierz(gatunek):
+    """Strona po wybraniu z listy pozycji o podanej treści i wysłaniu formularza."""
+    for opcja in strona.soup.select("form select option"):
+        tekst = opcja.get_text(" ", strip=True)
+        if normalizuj_tekst(tekst) == normalizuj_tekst(gatunek):
+            return wyslij_formularz(S, [opcja.get("value", tekst)])
+    return pobierz_php(S)
+
+
+FILMY = {
+    "Sci-Fi": [("Arrival", 2016, 4)],
+    "animacja": [("Vaiana: Skarb oceanu", 2016, 5)],
+    "dramat": [("Sully", 2016, 5), ("Milczenie", 2017, 6)],
+    "horror": [("Uciekaj!", 2017, 5)],
+    "komedia": [("W starym, dobrym stylu", 2017, 6), ("Bodyguard Zawodowiec", 2017, 5)],
+}
+s_gatunki = {g: _wybierz(g) for g in FILMY}
+s_post = s_gatunki["dramat"]
+
+# Strona po dodaniu filmu do bazy: dane mają pochodzić z zapytań
+wykonaj_sql("INSERT INTO filmy (id, gatunki_id, rezyserzy_id, tytul, rok, ocena) VALUES (20, 3, 2, 'Film testowy', 1999, 3)")
+s_nowy = _wybierz("dramat")
+wykonaj_sql("DELETE FROM filmy WHERE id = 20")
 
 b_g1 = blok(strona, zawiera_selektor="img[src='klaps.png']")
 b_g2 = blok(strona, zawiera_selektor="h1")
@@ -114,7 +170,7 @@ kryterium(
     wszystkie(
         html_tekst(b_g2, "h1", "BAZA FILMÓW"),
         ktorykolwiek(html_tekst(b_lewy, "h2", "Wybrano filmy"), html_tekst(b_prawy, "h2", "Wszystkie filmy")),
-        html_element(b_stopka, "p", min_ile=1),
+        html_podpis(b_stopka, "p", "Autor:"),
     ),
 )
 
@@ -134,8 +190,7 @@ kryterium(
     "R.2.6",
     "Lista rozwijalna: 5 elementów: Sci-Fi, animacja, dramat, horror, komedia",
     wszystkie(
-        html_element(b_g3, "select option", dokladnie=5),
-        html_tekst(b_g3, "select option", ["Sci-Fi", "animacja", "dramat", "horror", "komedia"]),
+        html_wartosci(b_g3, "select option", ["Sci-Fi", "animacja", "dramat", "horror", "komedia"], kolejnosc=False),
     ),
 )
 
@@ -152,8 +207,8 @@ kryterium(
     "R.2.8",
     "Przynajmniej jeden obraz przeskalowany z zachowaniem proporcji do wysokości 200px (klaps.png 172px, gwiezdneWojny.jpg 267px, ±5px)",
     ktorykolwiek(
-        obraz("klaps.png", szerokosc=172, wysokosc=200, tolerancja=5),
-        obraz("gwiezdneWojny.jpg", szerokosc=267, wysokosc=200, tolerancja=5),
+        obraz("klaps.png", szerokosc=172, wysokosc=200, tolerancja_szer=5),
+        obraz("gwiezdneWojny.jpg", szerokosc=267, wysokosc=200, tolerancja_szer=5),
     ),
 )
 
@@ -177,7 +232,7 @@ kryterium(
     wszystkie(
         html_link(b_stopka, href="kwerendy.txt", tekst="Zapytania do bazy", wzgledna=True),
         plik_istnieje("kwerendy.txt"),
-        html_tekst(b_stopka, "a[href*='filmy.pl']", "Przejdź do filmy.pl"),
+        html_link_zewnetrzny(b_stopka, "filmy.pl", "Przejdź do filmy.pl"),
     ),
 )
 
@@ -267,29 +322,49 @@ kryterium("R.5.2", "Połączenie z serwerem bazy danych i wybór bazy dane", php
 
 kryterium("R.5.3", "Zamknięcie połączenia z bazą po wykonaniu operacji", php_zamkniecie(S))
 
+REZYSERIA = [
+    (1, "Arrival", "Denis Villeneuve"), (2, "Vaiana: Skarb oceanu", "Ron Clements"), (3, "Sully", "Clint Eastwood"),
+    (4, "Milczenie", "Martin Scorseze"), (5, "Uciekaj!", "Jordan Peele"), (6, "W starym, dobrym stylu", "Zach Braff"),
+    (7, "Bodyguard Zawodowiec", "Patrick Hughes"),
+]
+b_lewy_nowy = blok(s_nowy, zawiera_tekst="Wybrano filmy")
+b_prawy_nowy = blok(s_nowy, zawiera_tekst="Wszystkie filmy")
+
 kryterium(
     "R.5.4",
     "Zwrócone rekordy wypisywane w osobnych akapitach",
-    html_element(s_post, "section p, p", min_ile=2),
+    ktorykolwiek(
+        html_wartosci(b_lewy_post, "p", [t for t, _, _ in FILMY["dramat"]], dokladnie=False, tylko_te=False, kolejnosc=False),
+        html_wartosci(b_prawy, "p", [t for _, t, _ in REZYSERIA], dokladnie=False, tylko_te=False, kolejnosc=False),
+    ),
 )
+
+
+def _filmy_gatunku():
+    """Czy dla KAŻDEJ pozycji listy skrypt 1 wypisuje filmy tego gatunku i żadnych innych?"""
+    for gatunek, strona_g in s_gatunki.items():
+        b = blok(strona_g, zawiera_tekst="Wybrano filmy")
+        for g, filmy in FILMY.items():
+            for tytul, _, _ in filmy:
+                jest = html_tekst(b, None, tytul)[0]
+                if jest != (g == gatunek):
+                    return False, f"po wybraniu '{gatunek}' " + ("wypisano" if jest else "brak filmu") + f" '{tytul}'"
+    return True, ""
+
 
 kryterium(
     "R.5.5",
-    "Skrypt 1: wysyła zmodyfikowane zapytanie 1 – film wybranego gatunku (dramat: Sully, Milczenie)",
-    wszystkie(
-        kod_php(S, r"SELECT\s+.+\s+FROM\s+`?filmy`?\s+WHERE\s+.*gatunki_id"),
-        kod_php(S, r"\$_POST\s*\["),
-        html_tekst(b_lewy_post, "p", ["Sully", "Milczenie"]),
-        nie_(html_tekst(b_lewy_post, "p", "Arrival"), "w wynikach dla dramatu pojawił się film innego gatunku (Arrival)"),
-    ),
+    "Skrypt 1: wysyła zmodyfikowane zapytanie 1 – filmy gatunku wybranego w liście rozwijanej",
+    wszystkie(kod_php(S, r"\$_POST\s*\["), _filmy_gatunku(), html_tekst(b_lewy_nowy, None, "Film testowy")),
 )
 
 kryterium(
     "R.5.6",
-    "Skrypt 1: format 'Tytuł: <tytul>, Rok produkcji: <rok>, Ocena: <ocena>'",
+    "Skrypt 1: format 'Tytuł: <tytul>, Rok produkcji: <rok>, Ocena: <ocena>' (dane z bazy)",
     wszystkie(
-        html_tekst(b_lewy_post, "p", "Tytuł: Sully, Rok produkcji: 2016, Ocena: 5"),
-        html_tekst(b_lewy_post, "p", "Tytuł: Milczenie, Rok produkcji: 2017, Ocena: 6"),
+        html_tekst(b_lewy_post, None, "Tytuł: Sully, Rok produkcji: 2016, Ocena: 5"),
+        html_tekst(b_lewy_post, None, "Tytuł: Milczenie, Rok produkcji: 2017, Ocena: 6"),
+        html_tekst(b_lewy_nowy, None, "Tytuł: Film testowy, Rok produkcji: 1999, Ocena: 3"),
     ),
 )
 
@@ -298,17 +373,17 @@ kryterium(
     "Skrypt 2: wysyła do bazy zapytanie 2 (filmy z reżyserami – relacja)",
     wszystkie(
         kod_php(S, r"SELECT\s+.+\s+FROM\s+`?filmy`?.+(JOIN\s+`?rezyserzy`?|,\s*`?rezyserzy`?)"),
-        html_element(strona, "p", min_ile=7),
+        *[html_tekst(b_prawy, None, [tytul, rezyser]) for _, tytul, rezyser in REZYSERIA],
+        html_tekst(b_prawy_nowy, None, "Film testowy"),
     ),
 )
 
 kryterium(
     "R.5.8",
-    "Skrypt 2: format '<id>. <tytul>, reżyseria: <imie> <nazwisko>'",
+    "Skrypt 2: format '<id>. <tytul>, reżyseria: <imie> <nazwisko>' (dane z bazy)",
     wszystkie(
-        html_tekst(strona, "p", "1. Arrival, reżyseria: Denis Villeneuve"),
-        html_tekst(strona, "p", "4. Milczenie, reżyseria: Martin Scorseze"),
-        html_tekst(strona, "p", "7. Bodyguard Zawodowiec, reżyseria: Patrick Hughes"),
+        *[html_tekst(b_prawy, None, f"{nr}. {tytul}, reżyseria: {rezyser}") for nr, tytul, rezyser in REZYSERIA],
+        html_tekst(b_prawy_nowy, None, "20. Film testowy, reżyseria: Ron Clements"),
     ),
 )
 
