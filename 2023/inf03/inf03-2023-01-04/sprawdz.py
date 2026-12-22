@@ -1,10 +1,11 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2023-01-04", baza="biuro", import_sql="egzamin3.sql")
+start("inf03-2023-01-04", baza="biuro", import_sql="egzamin3.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,60 +22,84 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: id, dataWyjazdu, cel, cena z tabeli wycieczki dla dostępnych wycieczek",
-    zapytanie(
-        1,
-        wierszy=6,
-        kolumn=4,
-        nazwy_kolumn=["id", "dataWyjazdu", "cel", "cena"],
-        warunek_wierszy=lambda w: {r[0] for r in w} == {1, 2, 3, 4, 6, 9},
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=6,
+            kolumn=4,
+            nazwy_kolumn=["id", "dataWyjazdu", "cel", "cena"],
+            warunek_wierszy=lambda w: {r[0] for r in w} == {1, 2, 3, 4, 6, 9},
+        ),
+        # w danych z arkusza niedostępne są tylko wycieczki o id 5, 7 i 8
+        zapytanie_jak_wzor(
+            1,
+            "SELECT id, dataWyjazdu, cel, cena FROM wycieczki WHERE dostepna = 1",
+            przed="UPDATE wycieczki SET dostepna = 0 WHERE id IN (1, 9); UPDATE wycieczki SET dostepna = 1 WHERE id = 5",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwaPliku i podpis z tabeli zdjecia, sortowane malejąco po podpis",
-    zapytanie(
-        2,
-        wierszy=9,
-        kolumn=2,
-        nazwy_kolumn=["nazwaPliku", "podpis"],
-        wszystkie_wiersze=[
-            ("2.jpg", "Wenecja"),
-            ("4.jpg", "Warszawa"),
-            ("6.jpg", "Paryz"),
-            ("7.jpg", "Nowy Jork"),
-            ("9.jpg", "Moskwa"),
-            ("1.jpg", "Londyn"),
-            ("5.jpg", "Budapeszt"),
-            ("3.jpg", "Berlin"),
-            ("8.jpg", "Barcelona"),
-        ],
-        kolejnosc=True,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=9,
+            kolumn=2,
+            nazwy_kolumn=["nazwaPliku", "podpis"],
+            wszystkie_wiersze=[
+                ("2.jpg", "Wenecja"),
+                ("4.jpg", "Warszawa"),
+                ("6.jpg", "Paryz"),
+                ("7.jpg", "Nowy Jork"),
+                ("9.jpg", "Moskwa"),
+                ("1.jpg", "Londyn"),
+                ("5.jpg", "Budapeszt"),
+                ("3.jpg", "Berlin"),
+                ("8.jpg", "Barcelona"),
+            ],
+            kolejnosc=True,
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT nazwaPliku, podpis FROM zdjecia ORDER BY podpis DESC",
+            przed="UPDATE zdjecia SET podpis = 'Ateny' WHERE id = 2; INSERT INTO zdjecia VALUES (10, '10.jpg', 'Zakopane')",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: cel, cena, podpis dla wycieczek o cenie > 1200",
-    zapytanie(
-        3,
-        wierszy=5,
-        kolumn=3,
-        nazwy_kolumn=["cel", "cena", "podpis"],
-        wszystkie_wiersze=[
-            ("Francja, Paryz", 1300, "Paryz"),
-            ("Francja, Paryz", 1350, "Paryz"),
-            ("Hiszpania, Barcelona", 1500, "Barcelona"),
-            ("Hiszpania, Barcelona", 1500, "Barcelona"),
-            ("Hiszpania, Barcelona", 1400, "Barcelona"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=5,
+            kolumn=3,
+            nazwy_kolumn=["cel", "cena", "podpis"],
+            wszystkie_wiersze=[
+                ("Francja, Paryz", 1300, "Paryz"),
+                ("Francja, Paryz", 1350, "Paryz"),
+                ("Hiszpania, Barcelona", 1500, "Barcelona"),
+                ("Hiszpania, Barcelona", 1500, "Barcelona"),
+                ("Hiszpania, Barcelona", 1400, "Barcelona"),
+            ],
+            kolejnosc=False,
+        ),
+        # wycieczka za 1201 zł i wycieczka z innym zdjęciem niż dotąd
+        zapytanie_jak_wzor(
+            3,
+            "SELECT cel, cena, podpis FROM zdjecia JOIN wycieczki ON zdjecia.id = wycieczki.zdjecia_id WHERE cena > 1200",
+            przed="UPDATE wycieczki SET cena = 1201 WHERE id = 3; UPDATE wycieczki SET zdjecia_id = 1 WHERE id = 7",
+        ),
     ),
 )
 
+
 def _sprawdz_liczba_dni(wiersze):
     nazwy = [r[0].lower() for r in wiersze]
-    if "liczbadi" in nazwy or "liczbadni" not in nazwy or "datawyjazdu" not in nazwy:
+    if "liczbadni" not in nazwy or "datawyjazdu" not in nazwy:
         return False
     idx_data = nazwy.index("datawyjazdu")
     idx_dni = nazwy.index("liczbadni")
@@ -83,10 +108,11 @@ def _sprawdz_liczba_dni(wiersze):
     typ = str(wiersze[idx_dni][1]).lower()
     return "int" in typ and "unsigned" in typ
 
+
 kryterium(
     "R.1.6",
     "Zapytanie 4: dodanie kolumny liczbaDni (int UNSIGNED) do tabeli wycieczki po dataWyjazdu",
-    sql_sprawdz("SHOW COLUMNS FROM wycieczki", warunek_wierszy=_sprawdz_liczba_dni),
+    wszystkie(zapytanie(4), sql_sprawdz("SHOW COLUMNS FROM wycieczki", warunek_wierszy=_sprawdz_liczba_dni)),
 )
 
 # ---------------------------------------------------------------------------
@@ -101,6 +127,50 @@ b_lewy = blok(s, zawiera_tekst="Bestselery")
 b_srodkowy = blok(s, zawiera_tekst="Nasze zdjęcia")
 b_prawy = blok(s, zawiera_tekst="Skontaktuj się")
 b_stopka = blok(s, selektor="footer")
+
+# Ta sama strona po zmianie danych: wycieczki i zdjęcia mają pochodzić z bazy, a nie z kodu HTML
+wykonaj_sql(
+    "UPDATE wycieczki SET dostepna = 0 WHERE id = 1; UPDATE wycieczki SET dostepna = 1, cena = 1355 WHERE id = 5; "
+    "UPDATE zdjecia SET podpis = 'Ateny' WHERE id = 2"
+)
+s2 = pobierz_php("wycieczki.php")
+wykonaj_sql(
+    "UPDATE wycieczki SET dostepna = 1 WHERE id = 1; UPDATE wycieczki SET dostepna = 0, cena = 1350 WHERE id = 5; "
+    "UPDATE zdjecia SET podpis = 'Wenecja' WHERE id = 2"
+)
+b_dane2 = blok(s2, zawiera_tekst="Wycieczki, na które są wolne miejsca")
+b_srodkowy2 = blok(s2, zawiera_tekst="Nasze zdjęcia")
+
+WYCIECZKI = [
+    (1, "2019-09-08", "Wlochy, Wenecja", 1200),
+    (2, "2019-09-14", "Wlochy, Wenecja", 1200),
+    (3, "2019-08-14", "Polska, Warszawa", 640),
+    (4, "2019-08-14", "Francja, Paryz", 1300),
+    (6, "2019-09-14", "Francja, Paryz", 1200),
+    (9, "2019-09-14", "Hiszpania, Barcelona", 1400),
+]
+WYCIECZKI2 = [w for w in WYCIECZKI if w[0] != 1] + [(5, "2019-07-14", "Francja, Paryz", 1355)]
+ZDJECIA = [
+    ("2.jpg", "Wenecja"), ("4.jpg", "Warszawa"), ("6.jpg", "Paryz"), ("7.jpg", "Nowy Jork"), ("9.jpg", "Moskwa"),
+    ("1.jpg", "Londyn"), ("5.jpg", "Budapeszt"), ("3.jpg", "Berlin"), ("8.jpg", "Barcelona"),
+]
+ZDJECIA2 = ZDJECIA[1:] + [("2.jpg", "Ateny")]
+
+
+def _lista_wycieczek(b, wycieczki):
+    """Czy elementy listy to dokładnie te wycieczki, każda w formacie z arkusza?"""
+    wzorce = [
+        re.compile(rf"^{id_}\. ?dnia {data} jedziemy do {cel} ?, ?cena: ?{cena}\W*$", re.I) for id_, data, cel, cena in wycieczki
+    ]
+    return html_wartosci(b, "ul li", wzorce, kolejnosc=False)
+
+
+def _obrazy(b, zdjecia):
+    """Czy w bloku są dokładnie te obrazy (src i alt) w kolejności z zapytania 2?"""
+    return wszystkie(
+        html_wartosci(b, "img", [plik for plik, _ in zdjecia], atrybut="src"),
+        html_wartosci(b, "img", [podpis for _, podpis in zdjecia], atrybut="alt"),
+    )
 
 kryterium("R.2.1", "Witrynę zapisano w pliku wycieczki.php", plik_istnieje("wycieczki.php"))
 
@@ -118,6 +188,7 @@ kryterium(
         html_element(b_srodkowy, "h2"),
         html_element(b_prawy, "h2"),
         html_element(b_stopka, "p"),
+        (len({id(b.tag) for b in (b_baner, b_dane, b_lewy, b_srodkowy, b_prawy, b_stopka)}) == 6, "treść nie jest podzielona na sześć osobnych bloków"),
     ),
 )
 
@@ -132,7 +203,7 @@ kryterium(
             html_tekst(b_srodkowy, "h2", "Nasze zdjęcia"),
             html_tekst(b_prawy, "h2", "Skontaktuj się"),
         ),
-        html_element(s, "p", min_ile=1),
+        html_tekst(s, "p", re.compile(r"\w")),
     ),
 )
 
@@ -298,8 +369,12 @@ kryterium(
 
 kryterium(
     "R.5.2",
-    "Zamknięcie połączenia z bazą danych",
-    php_zamkniecie("wycieczki.php"),
+    "Ostatnią operacją na bazie jest zamknięcie połączenia",
+    wszystkie(
+        php_zamkniecie("wycieczki.php"),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php("wycieczki.php", r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
 )
 
 kryterium(
@@ -308,11 +383,11 @@ kryterium(
     ktorykolwiek(
         kod_php(
             "wycieczki.php",
-            r"SELECT\s+`?id`?\s*,\s*`?dataWyjazdu`?\s*,\s*`?cel`?\s*,\s*`?cena`?\s+FROM\s+`?wycieczki`?\s+WHERE\s+`?dostepna`?\s*=\s*(?:TRUE|1|'1')",
+            r"SELECT\s+`?id`?\s*,\s*`?dataWyjazdu`?\s*,\s*`?cel`?\s*,\s*`?cena`?\s+FROM\s+`?wycieczki`?\s+WHERE\s+`?dostepna`?\s*=\s*(?:TRUE|1|'1')(?!\s*(?:AND|OR|LIMIT)\b)",
         ),
         kod_php(
             "wycieczki.php",
-            r"SELECT\s+`?nazwaPliku`?\s*,\s*`?podpis`?\s+FROM\s+`?zdjecia`?\s+ORDER\s+BY\s+`?podpis`?\s+DESC",
+            r"SELECT\s+`?nazwaPliku`?\s*,\s*`?podpis`?\s+FROM\s+`?zdjecia`?\s+ORDER\s+BY\s+(?:`?zdjecia`?\.)?`?podpis`?\s+DESC(?!\s*LIMIT\b)",
         ),
     ),
 )
@@ -320,31 +395,18 @@ kryterium(
 kryterium(
     "R.5.4",
     "Skrypt 1 wyświetla wiersze w formacie '<id>. dnia <dataWyjazdu> jedziemy do <cel>, cena: <cena>'",
-    wszystkie(
-        html_element(b_dane, "ul li", dokladnie=6),
-        html_tekst(b_dane, "ul", "1. dnia 2019-09-08 jedziemy do Wlochy, Wenecja, cena: 1200"),
-        html_tekst(b_dane, "ul", "2. dnia 2019-09-14 jedziemy do Wlochy, Wenecja, cena: 1200"),
-        html_tekst(b_dane, "ul", "3. dnia 2019-08-14 jedziemy do Polska, Warszawa, cena: 640"),
-        html_tekst(b_dane, "ul", "4. dnia 2019-08-14 jedziemy do Francja, Paryz, cena: 1300"),
-        html_tekst(b_dane, "ul", "6. dnia 2019-09-14 jedziemy do Francja, Paryz, cena: 1200"),
-        html_tekst(b_dane, "ul", "9. dnia 2019-09-14 jedziemy do Hiszpania, Barcelona, cena: 1400"),
-    ),
+    # drugi raz po zmianie dostępności i ceny wycieczek w bazie
+    wszystkie(_lista_wycieczek(b_dane, WYCIECZKI), _lista_wycieczek(b_dane2, WYCIECZKI2)),
 )
 
 kryterium(
     "R.5.5",
-    "Skrypt 2 wyświetla 9 obrazów (src=nazwaPliku, alt=podpis)",
+    "Skrypt 2 wyświetla 9 obrazów (src=nazwaPliku, alt=podpis) w kolejności z zapytania 2",
     wszystkie(
-        html_element(b_srodkowy, "img", dokladnie=9),
-        html_atrybut(b_srodkowy, "img[src='2.jpg']", "alt", "Wenecja"),
-        html_atrybut(b_srodkowy, "img[src='4.jpg']", "alt", "Warszawa"),
-        html_atrybut(b_srodkowy, "img[src='6.jpg']", "alt", "Paryz"),
-        html_atrybut(b_srodkowy, "img[src='7.jpg']", "alt", "Nowy Jork"),
-        html_atrybut(b_srodkowy, "img[src='9.jpg']", "alt", "Moskwa"),
-        html_atrybut(b_srodkowy, "img[src='1.jpg']", "alt", "Londyn"),
-        html_atrybut(b_srodkowy, "img[src='5.jpg']", "alt", "Budapeszt"),
-        html_atrybut(b_srodkowy, "img[src='3.jpg']", "alt", "Berlin"),
-        html_atrybut(b_srodkowy, "img[src='8.jpg']", "alt", "Barcelona"),
+        _obrazy(b_srodkowy, ZDJECIA),
+        # po zmianie podpisu zdjęcia w bazie
+        _obrazy(b_srodkowy2, ZDJECIA2),
+        pliki_istnieja(*(plik for plik, _ in ZDJECIA)),
     ),
 )
 
