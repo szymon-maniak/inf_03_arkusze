@@ -4,10 +4,12 @@ import re
 import sys
 from pathlib import Path
 
+from bs4 import BeautifulSoup
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-01-09", baza="baza", import_sql="baza2.sql", uzytkownicy=["KatarzynaNowak"])
+start("e14-2019-01-09", baza="baza", import_sql="baza2.sql", uzytkownicy=["KatarzynaNowak"], bez_komentarzy=True)
 
 S = "index.php"
 CSS = "styl3.css"
@@ -16,6 +18,13 @@ CSS = "styl3.css"
 # R.1 Operacje na bazie danych
 # ---------------------------------------------------------------------------
 
+# Dodatkowe zwierzęta: w danych z arkusza gromady zajmują kolejne id (1-2 ryby, 3-5 ptaki, 6-9 ssaki),
+# a płazów i gadów w ogóle nie ma
+NOWE = """INSERT INTO zwierzeta VALUES
+    (20, 1, 2, 'Karp testowy', 'Azja', 0, ''), (21, 2, 1, 'Zaba testowa', 'Polska', 1, ''),
+    (22, 3, 2, 'Zolw testowy', 'Ameryka', 1, ''), (23, 4, 3, 'Kruk testowy', 'Azja', 0, ''),
+    (24, 5, 4, 'Lis testowy', 'Polska', 0, '')"""
+
 recznie("R.1.1", "Import tabel do bazy baza udokumentowany zrzutem import.png (cały ekran z paskiem zadań)")
 
 kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy_istnieja(4))
@@ -23,33 +32,60 @@ kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy
 kryterium(
     "R.1.3",
     "Zapytanie 1: gatunek i wystepowanie ryb (2 rekordy: sum, jesiotr)",
-    zapytanie(
-        1,
-        wierszy=2,
-        kolumn=2,
-        nazwy_kolumn=["gatunek", "wystepowanie"],
-        zawiera_wiersz=[("Sum pospolity", "Eurazja"), ("Jesiotr zachodni", "Europa")],
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=2,
+            kolumn=2,
+            nazwy_kolumn=["gatunek", "wystepowanie"],
+            zawiera_wiersz=[("Sum pospolity", "Eurazja"), ("Jesiotr zachodni", "Europa")],
+        ),
+        zapytanie_jak_wzor(1, "SELECT gatunek, wystepowanie FROM zwierzeta WHERE Gromady_id = 1", przed=NOWE),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id i gatunek ze zwierzeta oraz nazwa gromady (relacja) – 9 rekordów o id 1-9",
-    zapytanie(
-        2,
-        wierszy=9,
-        kolumn=3,
-        nazwy_kolumn=["id", "gatunek", "nazwa"],
-        warunek_wierszy=lambda w: {int(r[0]) for r in w} == set(range(1, 10)),
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=9,
+            kolumn=3,
+            nazwy_kolumn=["id", "gatunek", "nazwa"],
+            warunek_wierszy=lambda w: {int(r[0]) for r in w} == set(range(1, 10)),
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT zwierzeta.id, gatunek, nazwa FROM zwierzeta JOIN gromady ON zwierzeta.Gromady_id = gromady.id",
+            przed=NOWE,
+        ),
     ),
 )
 
-kryterium("R.1.5", "Zapytanie 3: liczba rekordów dla ssaków (wartość 4)", zapytanie(3, wartosc=4))
+kryterium(
+    "R.1.5",
+    "Zapytanie 3: liczba rekordów dla ssaków (wartość 4)",
+    wszystkie(
+        zapytanie(3, wartosc=4),
+        zapytanie_jak_wzor(3, "SELECT COUNT(*) FROM zwierzeta WHERE Gromady_id = 5", przed=NOWE),
+    ),
+)
 
 kryterium(
     "R.1.6",
     "Zapytanie 4: utworzenie użytkownika KatarzynaNowak z hasłem K4tNow",
-    wszystkie(zapytanie(4, sql_zawiera=[r"CREATE\s+USER", r"KatarzynaNowak", r"K4tNow"]), sql_uzytkownik("KatarzynaNowak")),
+    wszystkie(
+        zapytanie(4, sql_zawiera=r"CREATE\s+USER"),
+        ktorykolwiek(
+            sql_haslo("KatarzynaNowak", "K4tNow"),
+            # konto anonimowe ''@'localhost' (np. w XAMPP) blokuje logowanie użytkownika z hostem '%', choć hasło jest dobre
+            sql_sprawdz(
+                "SELECT User FROM mysql.user WHERE User = 'KatarzynaNowak' AND authentication_string = PASSWORD('K4tNow')",
+                min_wierszy=1,
+            ),
+        ),
+    ),
 )
 
 # ---------------------------------------------------------------------------
@@ -57,8 +93,16 @@ kryterium(
 # ---------------------------------------------------------------------------
 
 strona = pobierz_php(S)
-s1 = wyslij_formularz(S, ["1"])
-s5 = wyslij_formularz(S, ["5"])
+GROMADY = {1: "RYBY", 2: "PŁAZY", 3: "GADY", 4: "PTAKI", 5: "SSAKI"}
+
+# Strony na danych z dodatkowymi zwierzętami, więc wyniki muszą pochodzić z bazy
+wykonaj_sql(NOWE)
+ZWIERZETA = sql_wiersze(
+    "SELECT zwierzeta.id, gatunek, wystepowanie, Gromady_id, nazwa FROM zwierzeta JOIN gromady ON Gromady_id = gromady.id"
+)
+s_nowe = pobierz_php(S)
+S_GROMADY = {nr: wyslij_formularz(S, [str(nr)]) for nr in GROMADY}
+wykonaj_sql("DELETE FROM zwierzeta WHERE id >= 20")
 
 b_baner = blok(strona, zawiera_selektor="h1")
 b_form = blok(strona, zawiera_selektor="form")
@@ -116,10 +160,7 @@ kryterium(
 kryterium(
     "R.2.5",
     "Blok formularza: lista numerowana ol/li: Ryby, Płazy, Gady, Ptaki, Ssaki",
-    wszystkie(
-        html_element(b_form, "ol li", dokladnie=5),
-        html_tekst(b_form, "ol li", ["Ryby", "Płazy", "Gady", "Ptaki", "Ssaki"]),
-    ),
+    html_wartosci(b_form, "ol li", ["Ryby", "Płazy", "Gady", "Ptaki", "Ssaki"]),
 )
 
 
@@ -148,7 +189,7 @@ kryterium(
     ),
 )
 
-kryterium("R.2.8", "Stopka: 'autor Atlasu zwierząt:' + numer PESEL", html_tekst(b_stopka, None, "autor Atlasu zwierząt:"))
+kryterium("R.2.8", "Stopka: 'autor Atlasu zwierząt:' + numer PESEL", html_podpis(b_stopka, None, "autor Atlasu zwierząt:"))
 
 # ---------------------------------------------------------------------------
 # R.3 Działanie witryny internetowej
@@ -170,7 +211,7 @@ kryterium(
 kryterium(
     "R.3.4",
     "Stopka: odnośnik 'Poznaj inne strony o zwierzętach' do atlas-zwierzat.pl",
-    html_tekst(b_stopka, "a[href*='atlas-zwierzat.pl']", "Poznaj inne strony o zwierzętach"),
+    html_link_zewnetrzny(b_stopka, "atlas-zwierzat.pl", "Poznaj inne strony o zwierzętach"),
 )
 
 kryterium("R.3.5", "Strona otwierana w osobnym oknie (target=_blank)", html_atrybut(b_stopka, "a[href*='atlas-zwierzat.pl']", "target", "_blank"))
@@ -250,75 +291,90 @@ kryterium(
 kryterium(
     "R.5.1",
     "Skrypt PHP działa bez błędów PHP (także po wysłaniu formularza)",
-    wszystkie(plik_istnieje(S), php_ok(strona), php_ok(s1), php_ok(s5), kod_php(S, r";")),
+    wszystkie(plik_istnieje(S), php_ok(strona), *[php_ok(s) for s in S_GROMADY.values()], kod_php(S, r";")),
 )
 
 kryterium("R.5.2", "Połączenie z serwerem bazy danych i wybór bazy baza", php_polaczenie(S, "baza"))
 
 kryterium("R.5.3", "Zamknięcie połączenia z bazą po wykonaniu operacji", php_zamkniecie(S))
 
+def _wiersze(b):
+    """Tekst bloku podzielony tak, jak widać w przeglądarce (nowy wiersz: <br>, akapit, element listy, wiersz tabeli...)."""
+    html = re.sub(r"\s+", " ", str(b.tag or ""))
+    html = re.sub(r"</?(br|p|li|ol|ul|div|section|article|main|aside|table|tr|h[1-6]|hr)\b[^>]*>", "\n", html, flags=re.I)
+    return [normalizuj_tekst(w) for w in BeautifulSoup(html, "html.parser").get_text().split("\n") if w.strip()]
+
+
+# Wynik skryptu 1: strona po wysłaniu formularza bez bloku prawego, w którym są wszystkie zwierzęta
+for _s in S_GROMADY.values():
+    _b = blok(_s, zawiera_tekst="Wszystkie zwierzęta w bazie")
+    if _b.tag is not None:
+        _b.tag.extract()
+WYNIK1 = {nr: ElementRef(s, s.soup.body or s.soup, "wynik skryptu 1") for nr, s in S_GROMADY.items()}
+
+
+def _zwierzeta_gromady(nr):
+    """Czy dla wpisanego numeru są wszystkie zwierzęta tej gromady i żadnych innych?"""
+    for _, gatunek, _, gromada, _ in ZWIERZETA:
+        jest = html_tekst(WYNIK1[nr], None, gatunek)[0]
+        if jest != (gromada == nr):
+            return False, f"dla gromady {nr} " + (f"wyświetlono zwierzę innej gromady ({gatunek})" if jest else f"brak zwierzęcia {gatunek}")
+    return bool(ZWIERZETA), "brak danych w tabeli zwierzeta"
+
+
 kryterium(
     "R.5.4",
-    "Skrypt 1: zapytanie zależne od wartości pola formularza (1 – ryby, 5 – ssaki)",
-    wszystkie(
-        kod_php(S, r"\$_POST\s*\["),
-        kod_php(S, r"SELECT\s+.+\s+FROM\s+`?zwierzeta`?\s+WHERE\s+.*gromady_id"),
-        html_tekst(s1, None, "Sum pospolity, Eurazja"),
-        nie_(html_tekst(s1, None, "Wilk szary, Europa"), "dla gromady 1 wyświetlono zwierzęta innej gromady (ssaki)"),
-        html_tekst(s5, None, ["Wilk szary, Europa, Ameryka", "Dingo australijski, Australia"]),
-        nie_(html_tekst(s5, None, "Sum pospolity, Eurazja"), "dla gromady 5 wyświetlono zwierzęta innej gromady (ryby)"),
-    ),
+    "Skrypt 1: zapytanie zależne od wartości pola formularza (1 – ryby, 2 – płazy itd.)",
+    wszystkie(kod_php(S, r"\$_POST\s*\["), *[_zwierzeta_gromady(nr) for nr in GROMADY]),
 )
+
+
+def _naglowek_gromady(nr):
+    """Czy z pięciu nazw gromad w nagłówkach h2 jest tylko ta właściwa (None = żadna)?"""
+    s = WYNIK1[nr] if nr else strona
+    jest = [nazwa for nazwa in GROMADY.values() if html_tekst(s, "h2", nazwa, dokladnie=True)[0]]
+    oczekiwane = [GROMADY[nr]] if nr else []
+    opis = f"dla wartości {nr}" if nr else "bez wybrania gromady"
+    return jest == oczekiwane, f"{opis} nagłówki h2 to {jest}, oczekiwano {oczekiwane}"
+
 
 kryterium(
     "R.5.5",
-    "Skrypt 1: nagłówek h2 zależny od wartości pola (1 – RYBY, 5 – SSAKI)",
-    wszystkie(
-        html_tekst(s1, "h2", "RYBY", dokladnie=True),
-        html_tekst(s5, "h2", "SSAKI", dokladnie=True),
-        nie_(html_tekst(strona, "h2", "RYBY", dokladnie=True), "nagłówek RYBY wyświetlany także bez wybrania gromady"),
-    ),
+    "Skrypt 1: nagłówek h2 zależny od wartości pola (1 – RYBY, 2 – PŁAZY, 3 – GADY, 4 – PTAKI, 5 – SSAKI)",
+    wszystkie(*[_naglowek_gromady(nr) for nr in (None, *GROMADY)]),
 )
 
 
-def _osobne_wiersze(s, fragment):
-    wezel = s.soup.find(string=re.compile(re.escape(fragment)))
-    if wezel is None:
-        return False, f"nie znaleziono tekstu {fragment!r}"
-    rodzic = wezel.parent
-    if rodzic.name in ("p", "li", "div", "tr", "td", "span") and not rodzic.find("br"):
-        return True, ""
-    if rodzic.find("br") or wezel.find_next_sibling("br") is not None or wezel.find_previous_sibling("br") is not None:
-        return True, ""
-    return False, "rekordy nie są wypisane w osobnych wierszach (brak <br>, <p>, <li>...)"
+def _w_osobnych_wierszach(b, rekordy):
+    wiersze = _wiersze(b)
+    brak = [r for r in rekordy if normalizuj_tekst(r) not in wiersze]
+    return not brak, f"brak osobnego wiersza {brak[0]!r}" if brak else ""
 
 
 kryterium(
     "R.5.6",
     "Skrypt 1: rekordy w osobnych wierszach w formacie '<gatunek>, <występowanie>' (dane z bazy)",
-    wszystkie(
-        html_tekst(s1, None, ["Sum pospolity, Eurazja", "Jesiotr zachodni, Europa"]),
-        _osobne_wiersze(s1, "Sum pospolity, Eurazja"),
-    ),
+    wszystkie(*[_w_osobnych_wierszach(WYNIK1[nr], [f"{g}, {w}" for _, g, w, gr, _ in ZWIERZETA if gr == nr]) for nr in GROMADY]),
 )
 
-kryterium(
-    "R.5.7",
-    "Skrypt 2: wysyła do bazy zapytanie 2 (zwierzęta z nazwą gromady – relacja)",
-    kod_php(S, r"SELECT\s+.+\s+FROM\s+`?zwierzeta`?\s+(JOIN\s+`?gromady`?|,\s*`?gromady`?)"),
-)
+b_prawy_nowe = blok(s_nowe, zawiera_tekst="Wszystkie zwierzęta w bazie")
+
+
+def _zapytanie_2():
+    """Czy blok prawy pokazuje wszystkie zwierzęta z bazy razem z nazwą ich gromady?"""
+    wiersze = _wiersze(b_prawy_nowe)
+    for _, gatunek, _, _, gromada in ZWIERZETA:
+        if not any(normalizuj_tekst(gatunek) in w and normalizuj_tekst(gromada) in w for w in wiersze):
+            return False, f"w bloku prawym brak zwierzęcia {gatunek} z gromadą {gromada}"
+    return True, ""
+
+
+kryterium("R.5.7", "Skrypt 2: wysyła do bazy zapytanie 2 (zwierzęta z nazwą gromady – relacja)", _zapytanie_2())
 
 kryterium(
     "R.5.8",
     "Skrypt 2: rekordy w osobnych wierszach w formacie '<id>. <gatunek>, <nazwa gromady>' (dane z bazy)",
-    wszystkie(
-        html_tekst(
-            blok(strona, zawiera_tekst="Wszystkie zwierzęta w bazie"),
-            None,
-            ["1. Sum pospolity, ryby", "2. Jesiotr zachodni, ryby", "3. Wrona siwa, ptaki", "6. Wilk szary, ssaki", "9. Dingo australijski, ssaki"],
-        ),
-        _osobne_wiersze(strona, "1. Sum pospolity, ryby"),
-    ),
+    _w_osobnych_wierszach(b_prawy_nowe, [f"{nr}. {g}, {gromada}" for nr, g, _, _, gromada in ZWIERZETA]),
 )
 
 # ---------------------------------------------------------------------------
