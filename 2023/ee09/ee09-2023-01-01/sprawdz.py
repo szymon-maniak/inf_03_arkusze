@@ -1,10 +1,11 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2023-01-01", baza="firma", import_sql="baza.sql")
+start("ee09-2023-01-01", baza="firma", import_sql="baza.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,42 +22,71 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: imie, nazwisko, adres, miasto, czyRODO, czyBadania dla pracownika o id=2",
-    zapytanie(
-        1,
-        wierszy=1,
-        kolumn=6,
-        nazwy_kolumn=["imie", "nazwisko", "adres", "miasto", "czyRODO", "czyBadania"],
-        zawiera_wiersz=("Anna", "Nowak", "ul. Piekarska 6", "Bytom", 1, 1),
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=1,
+            kolumn=6,
+            nazwy_kolumn=["imie", "nazwisko", "adres", "miasto", "czyRODO", "czyBadania"],
+            zawiera_wiersz=("Anna", "Nowak", "ul. Piekarska 6", "Bytom", 1, 1),
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT imie, nazwisko, adres, miasto, czyRODO, czyBadania FROM pracownicy WHERE id = 2",
+            przed="UPDATE pracownicy SET imie = 'Ewelina', nazwisko = 'Lis' WHERE id = 2",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: zliczenie wszystkich rekordów w tabeli pracownicy (9)",
-    zapytanie(2, wierszy=1, kolumn=1, wartosc=9),
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=1, wartosc=9),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT COUNT(*) FROM pracownicy",
+            przed="INSERT INTO pracownicy VALUES (12, 1, 'Ewa', 'Lis', 'ul. Nowa 8', 'Opole', 0, 0, '1990-01-01')",
+        ),
+    ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: id, imie, nazwisko dla pracownika o id=2",
-    zapytanie(
-        3,
-        wierszy=1,
-        kolumn=3,
-        nazwy_kolumn=["id", "imie", "nazwisko"],
-        zawiera_wiersz=(2, "Anna", "Nowak"),
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=1,
+            kolumn=3,
+            nazwy_kolumn=["id", "imie", "nazwisko"],
+            zawiera_wiersz=(2, "Anna", "Nowak"),
+        ),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT id, imie, nazwisko FROM pracownicy WHERE id = 2",
+            przed="UPDATE pracownicy SET imie = 'Ewelina', nazwisko = 'Lis' WHERE id = 2",
+        ),
     ),
 )
 
 kryterium(
     "R.1.6",
     "Zapytanie 4: id pracownika, nazwa i opis stanowiska dla pracownika o id=2",
-    zapytanie(
-        4,
-        wierszy=1,
-        kolumn=3,
-        nazwy_kolumn=["id", "nazwa", "opis"],
-        zawiera_wiersz=(2, "kierownik", "kierownik grupy programistow"),
+    wszystkie(
+        zapytanie(
+            4,
+            wierszy=1,
+            kolumn=3,
+            nazwy_kolumn=["id", "nazwa", "opis"],
+            zawiera_wiersz=(2, "kierownik", "kierownik grupy programistow"),
+        ),
+        # inne stanowisko pracownika: relacja nie może być zastąpiona wpisanymi na stałe identyfikatorami
+        zapytanie_jak_wzor(
+            4,
+            "SELECT pracownicy.id, nazwa, opis FROM pracownicy JOIN stanowiska ON pracownicy.stanowiska_id = stanowiska.id WHERE pracownicy.id = 2",
+            przed="UPDATE pracownicy SET stanowiska_id = 3 WHERE id = 2",
+        ),
     ),
 )
 
@@ -66,14 +96,32 @@ kryterium(
 
 s = pobierz_php("index.php")
 
+# Druga strona po zmianie danych w bazie: skrypty mają działać niezależnie od wartości zwróconych zapytaniami
+wykonaj_sql(
+    "UPDATE pracownicy SET imie = 'Ewelina', nazwisko = 'Lis', adres = 'ul. Polna 7', miasto = 'Opole', "
+    "czyRODO = 0, czyBadania = 0, stanowiska_id = 3 WHERE id = 2"
+)
+wykonaj_sql("INSERT INTO pracownicy VALUES (10, 1, 'Jan', 'Lis', 'ul. Polna 7', 'Opole', 0, 0, '1990-01-01')")
+s2 = pobierz_php("index.php")
+wykonaj_sql(
+    "UPDATE pracownicy SET imie = 'Anna', nazwisko = 'Nowak', adres = 'ul. Piekarska 6', miasto = 'Bytom', "
+    "czyRODO = 1, czyBadania = 1, stanowiska_id = 1 WHERE id = 2"
+)
+wykonaj_sql("DELETE FROM pracownicy WHERE id = 10")
+
 b_lewy = blok(s, zawiera_tekst="Akta Pracownicze")
 b_prawy = blok(s, zawiera_selektor="img[src='2.jpg']")
 b_stopka = blok(s, selektor="footer")
+b_lewy2 = blok(s2, zawiera_tekst="Akta Pracownicze")
+b_prawy2 = blok(s2, zawiera_selektor="img[src='2.jpg']")
 
 kryterium(
     "R.2.1",
-    "Plik 2.jpg przeskalowany z zachowaniem proporcji: 400×267 px (±5 px), JPEG",
-    obraz("2.jpg", szerokosc=400, wysokosc=267, tolerancja=5, format="JPEG"),
+    "Plik 2.jpg przeskalowany z zachowaniem proporcji: szerokość 400 px, wysokość 267 px (±5 px), JPEG",
+    wszystkie(
+        obraz("2.jpg", szerokosc=400, wysokosc=267, tolerancja_wys=5, format="JPEG"),
+        obraz_z_oryginalu("2.jpg"),
+    ),
 )
 
 kryterium("R.2.2", "Witrynę zapisano w pliku index.php", plik_istnieje("index.php"))
@@ -89,6 +137,7 @@ kryterium(
         html_element(b_lewy, "h1"),
         html_element(b_prawy, "img"),
         html_element(b_stopka, "ul"),
+        (len({id(b.tag) for b in (b_lewy, b_prawy, b_stopka)}) == 3, "treść nie jest podzielona na trzy osobne bloki"),
     ),
 )
 
@@ -105,10 +154,10 @@ kryterium(
             html_tekst(b_lewy, "h3", "adres"),
             html_tekst(b_lewy, "h3", "Dokumenty pracownika"),
         ),
-        html_element(b_lewy, "p", min_ile=1),
-        html_element(b_prawy, "h2"),
-        html_element(b_prawy, "h4"),
-        html_element(b_prawy, "h5"),
+        html_tekst(b_lewy, "p", re.compile(r"\w")),
+        html_tekst(b_prawy, "h2", re.compile(r"\w")),
+        html_tekst(b_prawy, "h4", re.compile(r"\w")),
+        html_tekst(b_prawy, "h5", re.compile(r"\w")),
     ),
 )
 
@@ -117,7 +166,7 @@ kryterium(
     "W stopce lista punktowana <ul> z dwoma elementami <li>",
     wszystkie(
         html_element(b_stopka, "ul"),
-        html_element(b_stopka, "ul > li", dokladnie=2),
+        html_wartosci(b_stopka, "ul > li", ["skontaktuj się", "poznaj naszą firmę"], dokladnie=False),
     ),
 )
 
@@ -142,7 +191,7 @@ recznie("R.3.1", "Układ bloków w przeglądarce zgodny z obrazem 2 w arkuszu")
 kryterium(
     "R.3.2",
     "Odnośnik otwierający / pobierający plik cv.txt",
-    html_link(s, href="cv.txt"),
+    wszystkie(html_link(s, href="cv.txt"), plik_istnieje("cv.txt")),
 )
 
 kryterium(
@@ -271,11 +320,20 @@ kryterium(
     "Połączenie z bazą firma i brak błędów PHP",
     wszystkie(
         php_ok(s),
-        php_polaczenie("index.php", "firma"),
+        php_ok(s2),
+        php_polaczenie("index.php", "firma", wymagaj_localhost_root=True),
     ),
 )
 
-kryterium("R.5.2", "Zamknięcie połączenia z bazą danych", php_zamkniecie("index.php"))
+kryterium(
+    "R.5.2",
+    "Ostatnią operacją na bazie jest zamknięcie połączenia",
+    wszystkie(
+        php_zamkniecie("index.php"),
+        # po ostatnim zamknięciu połączenia nie ma już zapytań ani odczytu wyników
+        kod_php("index.php", r"(mysqli_close\s*\(|->\s*close\s*\(|=\s*null\s*;)(?!.*(mysqli_(query|fetch\w*)|->\s*(query|fetch\w*|execute))\s*\()"),
+    ),
+)
 
 kryterium(
     "R.5.3",
@@ -292,10 +350,9 @@ kryterium(
     "R.5.4",
     "Skrypt 1 wyświetla w bloku lewym imię, nazwisko, adres, miasto oraz linie horyzontalne (<hr>)",
     wszystkie(
-        html_tekst(b_lewy, None, "Anna"),
-        html_tekst(b_lewy, None, "Nowak"),
-        html_tekst(b_lewy, None, "ul. Piekarska 6"),
-        html_tekst(b_lewy, None, "Bytom"),
+        html_tekst(b_lewy, None, ["Anna", "Nowak", "ul. Piekarska 6", "Bytom"]),
+        # drugi raz po zmianie danych pracownika w bazie
+        html_tekst(b_lewy2, None, ["Ewelina", "Lis", "ul. Polna 7", "Opole"]),
         html_element(b_lewy, "hr", min_ile=2),
     ),
 )
@@ -304,10 +361,11 @@ kryterium(
     "R.5.5",
     "Skrypt 1 sprawdza czyRODO/czyBadania instrukcją warunkową i wyświetla komunikat",
     wszystkie(
-        kod_php("index.php", r"\b(?:if|switch)\s*\(|\?.*:"),
+        kod_php("index.php", r"\b(?:if|switch|match)\s*\(|\?.*:"),
+        # ten sam komunikat musi być zgodny z wartością 1 oraz (po zmianie w bazie) 0
         ktorykolwiek(
-            html_tekst(b_lewy, "p", "RODO: podpisano"),
-            html_tekst(b_lewy, "p", "Badania: aktualne"),
+            wszystkie(html_tekst(b_lewy, "p", "RODO: podpisano"), html_tekst(b_lewy2, "p", "RODO: niepodpisano")),
+            wszystkie(html_tekst(b_lewy, "p", "Badania: aktualne"), html_tekst(b_lewy2, "p", "Badania: nieaktualne")),
         ),
     ),
 )
@@ -315,15 +373,18 @@ kryterium(
 kryterium(
     "R.5.6",
     "Skrypt 2 wyświetla liczbę pracowników (9)",
-    html_tekst(b_lewy, "p", "9"),
+    # drugi raz po dodaniu pracownika do bazy
+    wszystkie(html_tekst(b_lewy, "p", re.compile(r"(?<!\d)9(?!\d)")), html_tekst(b_lewy2, "p", re.compile(r"(?<!\d)10(?!\d)"))),
 )
 
 kryterium(
     "R.5.7",
     "Skrypt 3 ustala nazwę pliku na podstawie id (<id>.jpg) i wyświetla obraz 2.jpg",
     wszystkie(
-        kod_php("index.php", r"\.jpg"),
         html_atrybut(b_prawy, "img", "src", "2.jpg"),
+        # nazwa ma powstać z id zwróconego zapytaniem, a nie być wpisana na stałe w kodzie
+        nie_(kod_php("index.php", r"(?<!\d)2\.jpg"), "nazwa pliku 2.jpg jest wpisana na stałe w skrypcie"),
+        nie_(kod_php("index.php", r"<img[^>]*(?<!\d)2\.jpg", tylko_php=False), "nazwa pliku 2.jpg jest wpisana na stałe w znaczniku img"),
     ),
 )
 
@@ -331,8 +392,8 @@ kryterium(
     "R.5.8",
     "Skrypt 3 wyświetla imię i nazwisko pracownika w nagłówku h2",
     wszystkie(
-        html_tekst(b_prawy, "h2", "Anna"),
-        html_tekst(b_prawy, "h2", "Nowak"),
+        html_tekst(b_prawy, "h2", ["Anna", "Nowak"]),
+        html_tekst(b_prawy2, "h2", ["Ewelina", "Lis"]),
     ),
 )
 
@@ -342,6 +403,8 @@ kryterium(
     wszystkie(
         html_tekst(b_prawy, "h4", "kierownik"),
         html_tekst(b_prawy, "h5", "kierownik grupy programistow"),
+        html_tekst(b_prawy2, "h4", "sekretarka"),
+        html_tekst(b_prawy2, "h5", "prace biurowe i kadry"),
     ),
 )
 
