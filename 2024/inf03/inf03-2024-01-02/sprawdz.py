@@ -269,7 +269,7 @@ kryterium(
         # gdy skrypt nic nie wyświetla, zasady każą sprawdzić samą funkcję w kodzie
         ktorykolwiek(
             html_tekst(s_wyslane, "body", "anna@poczta.pl", wielkosc_liter=True),
-            (not s_wyslane.blad and not html_tekst(s_wyslane, "body", "anna@poczta.pl")[0], "email nie jest zapisany małymi literami"),
+            (not s_wyslane.blad and not html_tekst(s_wyslane, "body", "anna@poczta.pl")[0], s_wyslane.blad or "email nie jest zapisany małymi literami"),
         ),
     ),
 )
