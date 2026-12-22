@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2018-06-04", baza="baza", import_sql="baza.sql")
+start("e14-2018-06-04", baza="baza", import_sql="baza.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Rezultat 1: Operacje na bazie danych
@@ -24,38 +24,57 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa i miasto z tabeli lokale (Wszystkie Smaki, Zakopane)",
-    zapytanie(
-        1,
-        wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["nazwa", "miasto"],
-        pierwszy_wiersz=("Wszystkie Smaki", "Zakopane"),
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["nazwa", "miasto"],
+            pierwszy_wiersz=("Wszystkie Smaki", "Zakopane"),
+        ),
+        # w danych z arkusza jest tylko jeden lokal
+        zapytanie_jak_wzor(
+            1, "SELECT nazwa, miasto FROM lokale", przed="INSERT INTO lokale VALUES (2, 'Bar', 'Opole', 'Krótka', 7)"
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id, nazwa, cena z tabeli dania dla przekąsek (typ = 3, 5 rekordów)",
-    zapytanie(
-        2,
-        wierszy=5,
-        kolumn=3,
-        nazwy_kolumn=["id", "nazwa", "cena"],
-        wszystkie_wiersze=[
-            (9, "Owoce morza", 20),
-            (10, "Grzybki, warzywka, sos", 15),
-            (11, "Orzechy i chipsy", 10),
-            (12, "Tatar i jajo", 15),
-            (13, "Bukiet warzyw", 10),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=5,
+            kolumn=3,
+            nazwy_kolumn=["id", "nazwa", "cena"],
+            wszystkie_wiersze=[
+                (9, "Owoce morza", 20),
+                (10, "Grzybki, warzywka, sos", 15),
+                (11, "Orzechy i chipsy", 10),
+                (12, "Tatar i jajo", 15),
+                (13, "Bukiet warzyw", 10),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT id, nazwa, cena FROM dania WHERE typ = 3",
+            przed="UPDATE dania SET typ = 1 WHERE id = 10; UPDATE dania SET typ = 3 WHERE id = 14",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: najniższa cena dania mięsnego (typ = 2) z tabeli dania (wartość 30)",
-    zapytanie(3, wartosc=30),
+    wszystkie(
+        zapytanie(3, wartosc=30),
+        # w danych z arkusza najniższą cenę ma też pierwsze danie mięsne
+        zapytanie_jak_wzor(
+            3, "SELECT MIN(cena) FROM dania WHERE typ = 2", przed="UPDATE dania SET cena = 28 WHERE id = 7"
+        ),
+    ),
 )
 
 kryterium(
@@ -64,6 +83,12 @@ kryterium(
     wszystkie(
         zapytanie(4, sql_zawiera=[r"UPDATE\s+`?lokale`?", r"SET"]),
         sql_sprawdz("SELECT numer FROM lokale WHERE id = 1", wartosc=23),
+        # w danych z arkusza jest tylko jeden lokal, więc brak WHERE niczego nie zmienia
+        zapytanie_jak_wzor(
+            4,
+            "UPDATE lokale SET numer = 23 WHERE id = 1",
+            przed="INSERT INTO lokale VALUES (2, 'Wszystkie Smaki', 'Zakopane', 'Orkana', 1)",
+        ),
     ),
 )
 
@@ -149,18 +174,20 @@ kryterium(
 
 
 def _sprawdz_stopke():
-    if b_stopka.tag is None:
-        return False, "nie znaleziono stopki"
-    txt = b_stopka.tag.get_text(" ", strip=True)
-    if normalizuj_tekst("Stronę internetową opracował:") not in normalizuj_tekst(txt):
-        return False, f"w stopce brak napisu 'Stronę internetową opracował:' (jest: {txt!r})"
-    po = txt.split(":", 1)[1].strip() if ":" in txt else ""
-    if not po:
-        return False, "w stopce brak numeru PESEL / danych autora"
-    ma_pochylenie = bool(b_stopka.tag.find(["i", "em"])) or css_dla("styl4.css", b_stopka, "font-style", "italic")[0]
-    if not ma_pochylenie:
-        return False, "numer PESEL w stopce nie jest pochylony (<i> / <em> / font-style: italic)"
-    return True, ""
+    """Czy tekst zaraz po "Stronę internetową opracował:" (numer zdającego, a nie dowolne słowo stopki) jest pochylony?"""
+    ok, powod = html_podpis(b_stopka, None, "Stronę internetową opracował:")
+    if not ok:
+        return False, powod
+    etykieta, przed = re.sub(r"\W", "", normalizuj_tekst("Stronę internetową opracował:")), ""
+    for tekst in b_stopka.tag.find_all(string=True):
+        nowy = przed + re.sub(r"\W", "", normalizuj_tekst(tekst))
+        if etykieta in nowy and not nowy.endswith(etykieta):
+            for el in tekst.parents:
+                if el.name in ("i", "em") or css_dla("styl4.css", ElementRef(b_stopka.strona, el), "font-style", "italic")[0]:
+                    return True, ""
+            return False, "numer zdającego w stopce nie jest pochylony"
+        przed = nowy
+    return False, "w stopce brak numeru zdającego"
 
 
 kryterium(
@@ -317,71 +344,53 @@ kryterium(
 )
 
 
-def _sprawdz_skrypt1():
-    if b_lewy.tag is None:
-        return False, "nie znaleziono panelu lewego"
-    txt = b_lewy.tag.get_text(" ", strip=True)
-    if not re.search(r"\b30\b", txt):
-        return False, f"w panelu lewym brak minimalnej ceny dania mięsnego (30), tekst: {txt!r}"
-    return True, ""
+# Ta sama strona po zmianie danych: dania i najniższa cena mają pochodzić z bazy
+wykonaj_sql(
+    "UPDATE dania SET cena = 28 WHERE id = 7; UPDATE dania SET typ = 4 WHERE id = 13; "
+    "UPDATE dania SET typ = 3, cena = 17 WHERE id = 14"
+)
+s2 = pobierz_php("kulinaria.php")
+wykonaj_sql(
+    "UPDATE dania SET cena = 30 WHERE id = 7; UPDATE dania SET typ = 3 WHERE id = 13; "
+    "UPDATE dania SET typ = 4, cena = 3 WHERE id = 14"
+)
+
+PRZEKASKI = [
+    (9, "Owoce morza", 20), (10, "Grzybki, warzywka, sos", 15), (11, "Orzechy i chipsy", 10),
+    (12, "Tatar i jajo", 15), (13, "Bukiet warzyw", 10),
+]
+PRZEKASKI2 = PRZEKASKI[:4] + [(14, "Sok porzeczkowy", 17)]
+NAPOJE = [(14, "Sok porzeczkowy", 3), (15, "Cola", 3), (16, "Woda", 2)]
+NAPOJE2 = [(13, "Bukiet warzyw", 10)] + NAPOJE[1:]
+
+
+def _ma_dania(b, dania):
+    """Czy paragrafy panelu to dokładnie te dania: w każdym id, nazwa i cena?"""
+    wzorce = [re.compile(rf"\b{id_}\b\W*{re.escape(nazwa)}\D*\b{cena}\b", re.I) for id_, nazwa, cena in dania]
+    return html_wartosci(b, "p", wzorce, kolejnosc=False)
 
 
 kryterium(
     "R.4.6",
     "Skrypt 1 wyświetla w panelu lewym minimalną cenę dania mięsnego (30)",
-    wszystkie(php_ok(s), _sprawdz_skrypt1()),
+    wszystkie(
+        php_ok(s),
+        html_tekst(b_lewy, None, re.compile(r"\b30\b")),
+        # po zmianie ceny jednego dania najniższa to 28
+        html_tekst(blok(s2, zawiera_selektor="img[src='menu.jpg']"), None, re.compile(r"\b28\b")),
+    ),
 )
-
-
-def _sprawdz_skrypt2():
-    if b_srodkowy.tag is None:
-        return False, "nie znaleziono panelu środkowego"
-    p_list = b_srodkowy.tag.select("p")
-    if len(p_list) != 5:
-        return False, f"oczekiwano 5 paragrafów z przekąskami, znaleziono {len(p_list)}"
-    teksty = [normalizuj_tekst(p.get_text(" ", strip=True)) for p in p_list]
-    ocz = [
-        ("9", "Owoce morza", "20"),
-        ("10", "Grzybki, warzywka, sos", "15"),
-        ("11", "Orzechy i chipsy", "10"),
-        ("12", "Tatar i jajo", "15"),
-        ("13", "Bukiet warzyw", "10"),
-    ]
-    for id_, nazwa, cena in ocz:
-        if not any(id_ in t and normalizuj_tekst(nazwa) in t and cena in t for t in teksty):
-            return False, f"brak wpisu '{id_} {nazwa} {cena}' w paragrafach panelu środkowego"
-    return True, ""
-
 
 kryterium(
     "R.4.7",
     "Skrypt 2 wyświetla w panelu środkowym 5 przekąsek (id, nazwa, cena) w osobnych paragrafach",
-    wszystkie(php_ok(s), _sprawdz_skrypt2()),
+    wszystkie(php_ok(s), _ma_dania(b_srodkowy, PRZEKASKI), _ma_dania(blok(s2, zawiera_tekst="Przekąski"), PRZEKASKI2)),
 )
-
-
-def _sprawdz_skrypt3():
-    if b_prawy.tag is None:
-        return False, "nie znaleziono panelu prawego"
-    p_list = b_prawy.tag.select("p")
-    if len(p_list) != 3:
-        return False, f"oczekiwano 3 paragrafów z napojami, znaleziono {len(p_list)}"
-    teksty = [normalizuj_tekst(p.get_text(" ", strip=True)) for p in p_list]
-    ocz = [
-        ("14", "Sok porzeczkowy", "3"),
-        ("15", "Cola", "3"),
-        ("16", "Woda", "2"),
-    ]
-    for id_, nazwa, cena in ocz:
-        if not any(id_ in t and normalizuj_tekst(nazwa) in t and cena in t for t in teksty):
-            return False, f"brak wpisu '{id_} {nazwa} {cena}' w paragrafach panelu prawego"
-    return True, ""
-
 
 kryterium(
     "R.4.8",
     "Skrypt 3 wyświetla w panelu prawym 3 napoje (id, nazwa, cena) w osobnych paragrafach",
-    wszystkie(php_ok(s), _sprawdz_skrypt3()),
+    wszystkie(php_ok(s), _ma_dania(b_prawy, NAPOJE), _ma_dania(blok(s2, zawiera_tekst="Napoje"), NAPOJE2)),
 )
 
 # ---------------------------------------------------------------------------
