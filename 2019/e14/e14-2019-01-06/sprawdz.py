@@ -1,14 +1,16 @@
 """Sprawdzarka e14-2019-01-06."""
 
 import sys
+import time
 from pathlib import Path
 
 from PIL import Image as _Image, ImageStat as _ImageStat
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import sprawdzarka
 from sprawdzarka import *
 
-start("e14-2019-01-06")
+start("e14-2019-01-06", bez_komentarzy=True)
 
 S = "biuro.php"
 CSS = "styl6.css"
@@ -179,15 +181,16 @@ kryterium(
     "Blok prawy: lista punktowana z dwiema zagnieżdżonymi listami numerowanymi zgodnie z obrazem 3",
     wszystkie(
         _listy(),
-        html_tekst(
+        html_wartosci(
             b_prawy,
             "ul li",
             ["autokarowe", "po Polsce z przewodnikiem", "do Niemiec i Czech", "samolotem", "wczasy w Grecji", "zwiedzanie Barcelony", "zwiedzanie Wenecji"],
+            dokladnie=False,
         ),
     ),
 )
 
-kryterium("R.2.9", "Stopka: 'Stronę przygotował:' + numer PESEL", html_tekst(b_stopka, None, "Stronę przygotował:"))
+kryterium("R.2.9", "Stopka: 'Stronę przygotował:' + numer PESEL", html_podpis(b_stopka, None, "Stronę przygotował:"))
 
 # ---------------------------------------------------------------------------
 # R.3 Działanie witryny internetowej
@@ -207,7 +210,7 @@ kryterium(
 kryterium(
     "R.3.3",
     "Odnośnik 'Tu znajdziesz zdjęcia z naszych wycieczek' do http://galeria.pl",
-    html_tekst(strona, "a[href*='galeria.pl']", "Tu znajdziesz zdjęcia z naszych wycieczek"),
+    html_link_zewnetrzny(strona, "galeria.pl", "Tu znajdziesz zdjęcia z naszych wycieczek"),
 )
 
 kryterium("R.3.4", "Odnośnik do galeria.pl otwierany w osobnym oknie (target=_blank)", html_atrybut(strona, "a[href*='galeria.pl']", "target", "_blank"))
@@ -291,24 +294,41 @@ kryterium(
 # ---------------------------------------------------------------------------
 
 wlacz_sesje()
+_czas = time.time()
 pierwsze = pobierz_php(S)
+# ciasteczko odebrane od serwera przy pierwszym wyświetleniu strony
+_ciastko = next((c for c in sprawdzarka._stan.cookies if c.name == "ciastko"), None)
 kolejne = pobierz_php(S)
+
+
+def _ciasteczko():
+    """Czy ustawione ciasteczko ma nazwę 'ciastko', zawartość '1' i wygasa po jednej godzinie?"""
+    if _ciastko is None:
+        return False, "przy pierwszym wyświetleniu strona nie tworzy ciasteczka 'ciastko'"
+    if _ciastko.value != "1":
+        return False, f"zawartość ciasteczka to {_ciastko.value!r}, oczekiwano '1'"
+    if _ciastko.expires is None:
+        return False, "ciasteczko nie ma daty wygaśnięcia (znika po zamknięciu przeglądarki)"
+    if abs(_ciastko.expires - _czas - 3600) > 30:
+        return False, f"ciasteczko wygasa po {round(_ciastko.expires - _czas)} s, oczekiwano 3600 s"
+    return True, ""
+
 
 kryterium("R.5.1", "Skrypt napisano w języku PHP (działa bez błędów PHP)", wszystkie(plik_istnieje(S), php_ok(pierwsze), php_ok(kolejne), kod_php(S, r";")))
 
 kryterium(
     "R.5.2",
     "Funkcja ustawiająca ciasteczko 'ciastko' o zawartości '1' i wygaśnięciu po godzinie (np. setcookie('ciastko', '1', time()+3600))",
-    kod_php(
-        S,
-        r"""setcookie\s*\(\s*['"]ciastko['"]\s*,\s*['"]?1['"]?\s*,\s*(time\s*\(\s*\)\s*\+\s*(3600|60\s*\*\s*60|\(?\s*60\s*\*\s*60\s*\)?)|strtotime\s*\(\s*['"]\+\s*1\s*hour|\d{10,})""",
-    ),
+    wszystkie(kod_php(S, r"\bset(raw)?cookie\s*\("), _ciasteczko()),
 )
 
 kryterium(
     "R.5.3",
-    "Pierwsze wyświetlenie: komunikat 'Witaj! Nasza strona używa ciasteczek' w paragrafie w bloku ciasteczek",
-    html_tekst(blok(pierwsze, zawiera_tekst="Witaj"), "p", "Witaj! Nasza strona używa ciasteczek"),
+    "Pierwsze wyświetlenie: komunikat 'Witaj! Nasza strona używa ciasteczek' i utworzenie ciasteczka",
+    wszystkie(
+        html_tekst(pierwsze, None, "Witaj! Nasza strona używa ciasteczek"),
+        (_ciastko is not None, "strona nie tworzy ciasteczka 'ciastko'"),
+    ),
 )
 
 kryterium(
@@ -317,7 +337,10 @@ kryterium(
     wszystkie(
         html_tekst(kolejne, None, "Witaj ponownie na naszej stronie"),
         nie_(html_tekst(kolejne, None, "Nasza strona używa ciasteczek"), "przy kolejnym wyświetleniu nadal wyświetlany jest komunikat pierwszej wizyty"),
-        kod_php(S, r"setcookie\s*\([^;]*,[^;]*,[^;]*\)"),
+        (
+            _ciastko is not None and _ciastko.expires is not None,
+            "ciasteczko bez daty wygaśnięcia znika po zamknięciu przeglądarki",
+        ),
     ),
 )
 
@@ -325,7 +348,7 @@ kryterium(
     "R.5.5",
     "Komunikaty zapisane w paragrafie w bloku ciasteczek",
     wszystkie(
-        html_tekst(blok(pierwsze, zawiera_tekst="Witaj"), "p", "Witaj"),
+        html_tekst(blok(pierwsze, zawiera_tekst="Witaj"), "p", "Witaj! Nasza strona używa ciasteczek"),
         html_tekst(blok(kolejne, zawiera_tekst="Witaj"), "p", "Witaj ponownie na naszej stronie"),
     ),
 )
