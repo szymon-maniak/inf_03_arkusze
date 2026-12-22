@@ -75,17 +75,7 @@ kryterium(
 kryterium(
     "R.1.6",
     "Zapytanie 4: utworzenie użytkownika KatarzynaNowak z hasłem K4tNow",
-    wszystkie(
-        zapytanie(4, sql_zawiera=r"CREATE\s+USER"),
-        ktorykolwiek(
-            sql_haslo("KatarzynaNowak", "K4tNow"),
-            # konto anonimowe ''@'localhost' (np. w XAMPP) blokuje logowanie użytkownika z hostem '%', choć hasło jest dobre
-            sql_sprawdz(
-                "SELECT User FROM mysql.user WHERE User = 'KatarzynaNowak' AND authentication_string = PASSWORD('K4tNow')",
-                min_wierszy=1,
-            ),
-        ),
-    ),
+    wszystkie(zapytanie(4, sql_zawiera=r"CREATE\s+USER"), sql_haslo("KatarzynaNowak", "K4tNow")),
 )
 
 # ---------------------------------------------------------------------------

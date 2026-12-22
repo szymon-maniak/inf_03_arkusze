@@ -1,6 +1,7 @@
 """Wspólny moduł sprawdzający rozwiązania egzaminów INF.03 / EE.09 / E.14."""
 
 import atexit
+import hashlib
 import http.cookiejar
 from decimal import Decimal
 import json
@@ -1225,7 +1226,11 @@ def sql_uzytkownik(nazwa, host=None):
 
 
 def sql_haslo(nazwa, haslo, host=None):
-    """Sprawdza hasło użytkownika MySQL, logując się nim (a nie szukając hasła w treści zapytania)."""
+    """Sprawdza hasło użytkownika MySQL, logując się nim (a nie szukając hasła w treści zapytania).
+
+    Gdy logowanie się nie uda, porównywany jest zapisany skrót hasła: konto anonimowe ''@'localhost' (np. w XAMPP)
+    blokuje logowanie z localhost użytkownikowi z hostem '%', choć hasło jest dobre.
+    """
     if _stan.blad_bazy:
         return False, _stan.blad_bazy
     if _stan.conn is None:
@@ -1241,7 +1246,16 @@ def sql_haslo(nazwa, haslo, host=None):
         except pymysql.MySQLError:
             return False
 
+    def zgodny_skrot():
+        """Czy zapisany skrót (mysql_native_password) któregoś konta o tej nazwie pasuje do hasła?"""
+        skrot = "*" + hashlib.sha1(hashlib.sha1(haslo.encode("utf-8")).digest()).hexdigest().upper()
+        with _stan.conn.cursor() as cur:
+            cur.execute("SELECT Host, authentication_string FROM mysql.user WHERE User = %s", (nazwa,))
+            return any(s == skrot for h, s in cur.fetchall() if host is None or h == host)
+
     if not zaloguj(haslo):
+        if zgodny_skrot():
+            return True, ""
         return False, f"użytkownik {nazwa} nie może się zalogować hasłem {haslo!r}"
     if zaloguj(haslo + "_zle"):
         return False, f"użytkownik {nazwa} loguje się dowolnym hasłem"
