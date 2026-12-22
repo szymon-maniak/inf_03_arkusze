@@ -1,12 +1,13 @@
 """Sprawdzarka e14-2018-06-01."""
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2018-06-01", baza="baza", import_sql="baza.sql")
+start("e14-2018-06-01", baza="baza", import_sql="baza.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Rezultat 1: Operacje na bazie danych
@@ -37,35 +38,50 @@ kryterium(
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwa i cena z tabeli dania dla dań mięsnych (typ = 2, 5 rekordów)",
-    zapytanie(
-        2,
-        wierszy=5,
-        kolumn=2,
-        nazwy_kolumn=["nazwa", "cena"],
-        wszystkie_wiersze=[
-            ("Kaczka i owoc", 30),
-            ("Kurczak pieczony", 40),
-            ("wieprzowy przysmak", 35),
-            ("Mintaj w panierce", 30),
-            ("Alle kotlet", 30),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=5,
+            kolumn=2,
+            nazwy_kolumn=["nazwa", "cena"],
+            wszystkie_wiersze=[
+                ("Kaczka i owoc", 30),
+                ("Kurczak pieczony", 40),
+                ("wieprzowy przysmak", 35),
+                ("Mintaj w panierce", 30),
+                ("Alle kotlet", 30),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT nazwa, cena FROM dania WHERE typ = 2",
+            przed="UPDATE dania SET typ = 1 WHERE id = 5; UPDATE dania SET typ = 2 WHERE id = 14",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa z tabeli dania dla przekąsek (typ = 3) o cenie < 15 (Orzechy i chipsy, Bukiet warzyw)",
-    zapytanie(
-        3,
-        wierszy=2,
-        kolumn=1,
-        nazwy_kolumn=["nazwa"],
-        wszystkie_wiersze=[
-            ("Orzechy i chipsy",),
-            ("Bukiet warzyw",),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=2,
+            kolumn=1,
+            nazwy_kolumn=["nazwa"],
+            wszystkie_wiersze=[
+                ("Orzechy i chipsy",),
+                ("Bukiet warzyw",),
+            ],
+            kolejnosc=False,
+        ),
+        # w danych z arkusza nie ma przekąsek w cenie między 10 a 15 zł
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nazwa FROM dania WHERE typ = 3 AND cena < 15",
+            przed="UPDATE dania SET cena = 14 WHERE id = 9",
+        ),
     ),
 )
 
@@ -79,6 +95,12 @@ kryterium(
             "SELECT id FROM pracownicy WHERE stanowisko = 4 ORDER BY id",
             wierszy=3,
             zawiera_wiersz=[(4,), (5,), (6,)],
+        ),
+        # inni kelnerzy niż w danych z arkusza
+        zapytanie_jak_wzor(
+            4,
+            "UPDATE pracownicy SET stanowisko = 4 WHERE stanowisko = 3",
+            przed="UPDATE pracownicy SET stanowisko = 3 WHERE id = 2; UPDATE pracownicy SET stanowisko = 1 WHERE id = 5",
         ),
     ),
 )
@@ -160,10 +182,16 @@ kryterium(
     "R.2.7",
     "W panelu prawym lista punktowana ul z 3 elementami (Obiady od 40 zł, Przekąski od 10 zł, Kolacje od 20 zł)",
     wszystkie(
-        html_element(b_prawy, "ul li", dokladnie=3),
-        ktorykolwiek(html_tekst(b_prawy, "ul li", "Obiady od 40 zł"), html_tekst(b_prawy, "ul li", "Obiady od 40zł")),
-        ktorykolwiek(html_tekst(b_prawy, "ul li", "Przekąski od 10 zł"), html_tekst(b_prawy, "ul li", "Przekąski od 10zł")),
-        ktorykolwiek(html_tekst(b_prawy, "ul li", "Kolacje od 20 zł"), html_tekst(b_prawy, "ul li", "Kolacje od 20zł")),
+        html_wartosci(
+            b_prawy,
+            "ul li",
+            [
+                ["Obiady od 40 zł", "Obiady od 40zł"],
+                ["Przekąski od 10 zł", "Przekąski od 10zł"],
+                ["Kolacje od 20 zł", "Kolacje od 20zł"],
+            ],
+            dokladnie=False,
+        ),
     ),
 )
 
@@ -223,38 +251,57 @@ def _sprawdz_pola_formularza():
         return False, f"czwarte pole (zgoda) ma type={typy[3]!r}, oczekiwano 'checkbox'"
 
     tekst = normalizuj_tekst(form.get_text(" ", strip=True))
-    podpisy = [
-        "Data (format rrrr-mm-dd):",
-        "Ile osób?",
-        "Twój numer telefonu:",
-        "Zgadzam się na przetwarzanie moich danych osobowych",
-    ]
-    braki = [p for p in podpisy if normalizuj_tekst(p) not in tekst]
-    if braki:
-        return False, f"brak podpisów w formularzu: {', '.join(braki)}"
+    if normalizuj_tekst("Zgadzam się na przetwarzanie moich danych osobowych") not in tekst:
+        return False, "brak napisu 'Zgadzam się na przetwarzanie moich danych osobowych'"
+    return True, ""
+
+
+def _podpisy_pol(podpisy):
+    """Czy przed kolejnymi polami formularza są kolejne podpisy z obrazu 2 (None = bez sprawdzania)?"""
+    form = b_dolny.tag.find("form") if b_dolny.tag is not None else None
+    if form is None:
+        return False, "brak formularza"
+    przed, tekst = [], ""
+    for el in form.descendants:
+        if getattr(el, "name", None) in ("input", "textarea", "select"):
+            if (el.get("type") or "text").strip().lower() not in ("submit", "reset", "button", "image", "hidden"):
+                przed.append(normalizuj_tekst(tekst))
+            tekst = ""
+        elif type(el) is NavigableString:
+            tekst += f" {el}"
+    if len(przed) != len(podpisy):
+        return False, f"formularz ma {len(przed)} pól, oczekiwano {len(podpisy)}"
+    for nr, (jest, podpis) in enumerate(zip(przed, podpisy), start=1):
+        if podpis and not re.search(rf"(?:^|\W){re.escape(normalizuj_tekst(podpis))}(?:\W|$)", jest):
+            return False, f"przed polem nr {nr} brak podpisu '{podpis}' (jest: {jest!r})"
     return True, ""
 
 
 kryterium(
     "R.2.9",
     "Cztery pola formularza z podpisami (data text, ile osób number, telefon text, zgoda checkbox)",
-    _sprawdz_pola_formularza(),
+    wszystkie(
+        _sprawdz_pola_formularza(),
+        _podpisy_pol(["Data (format rrrr-mm-dd)", "Ile osób?", "Twój numer telefonu", None]),
+    ),
 )
 
 
 def _sprawdz_stopke():
-    if b_stopka.tag is None:
-        return False, "nie znaleziono stopki"
-    txt = b_stopka.tag.get_text(" ", strip=True)
-    if normalizuj_tekst("Stronę internetową opracował:") not in normalizuj_tekst(txt):
-        return False, f"w stopce brak napisu 'Stronę internetową opracował:' (jest: {txt!r})"
-    po = txt.split(":", 1)[1].strip() if ":" in txt else ""
-    if not po:
-        return False, "w stopce brak numeru PESEL / danych autora"
-    ma_pochylenie = bool(b_stopka.tag.find(["i", "em"])) or css_dla(plik_css, b_stopka, "font-style", "italic")[0]
-    if not ma_pochylenie:
-        return False, "numer PESEL w stopce nie jest pochylony (<i> / <em> / font-style: italic)"
-    return True, ""
+    """Czy tekst zaraz po "Stronę internetową opracował:" (numer zdającego, a nie dowolne słowo stopki) jest pochylony?"""
+    ok, powod = html_podpis(b_stopka, None, "Stronę internetową opracował:")
+    if not ok:
+        return False, powod
+    etykieta, przed = re.sub(r"\W", "", normalizuj_tekst("Stronę internetową opracował:")), ""
+    for tekst in b_stopka.tag.find_all(string=True):
+        nowy = przed + re.sub(r"\W", "", normalizuj_tekst(tekst))
+        if etykieta in nowy and not nowy.endswith(etykieta):
+            for el in tekst.parents:
+                if el.name in ("i", "em") or css_dla(plik_css, ElementRef(b_stopka.strona, el), "font-style", "italic")[0]:
+                    return True, ""
+            return False, "numer zdającego w stopce nie jest pochylony"
+        przed = nowy
+    return False, "w stopce brak numeru zdającego"
 
 
 kryterium(
@@ -422,15 +469,16 @@ kryterium(
 
 kryterium(
     "R.4.7",
-    "Skrypt wysyła zapytanie INSERT INTO rezerwacje i rekord trafia do bazy",
+    "Skrypt wysyła zapytanie INSERT INTO rezerwacje i rekord trafia do bazy (bez numeru stolika)",
     wszystkie(
         php_ok(s_rez),
         kod_php("rezerwacja.php", r"INSERT\s+INTO\s+`?rezerwacje`?"),
         sql_sprawdz(
-            "SELECT DATE_FORMAT(data_rez, '%Y-%m-%d'), liczba_osob, telefon "
+            # numer stolika ma zostać pusty: NULL (albo 0, gdy serwer bez trybu ścisłego dostanie '')
+            "SELECT COALESCE(nr_stolika, 0), DATE_FORMAT(data_rez, '%Y-%m-%d'), liczba_osob, telefon "
             "FROM rezerwacje WHERE telefon = '987654321'",
             wierszy=1,
-            zawiera_wiersz=("2020-05-10", 5, "987654321"),
+            zawiera_wiersz=(0, "2020-05-10", 5, "987654321"),
         ),
     ),
 )
