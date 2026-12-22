@@ -1,8 +1,18 @@
 # 💻 Egzamin zawodowy INF.03 / EE.09 / E.14
 
-Zbiór arkuszy z egzaminu zawodowego z kwalifikacji **INF.03** oraz starszych **EE.09** i **E.14** – części praktycznej i pisemnej. Do każdego arkusza praktycznego są materiały potrzebne do wykonania zadań, zasady oceniania i (tam, gdzie już są) moje rozwiązania.
+Zbiór arkuszy z egzaminu zawodowego z kwalifikacji **INF.03** oraz starszych **EE.09** i **E.14** – części praktycznej i pisemnej.
 
-Najlepiej najpierw rozwiązać zadanie samodzielnie, a dopiero potem zajrzeć do folderu `rozwiazanie`.
+- **164 arkusze praktyczne** z materiałami, zasadami oceniania i moimi rozwiązaniami,
+- **sprawdzarka** – do każdego arkusza skrypt, który sprawdza rozwiązanie kryterium po kryterium według oficjalnych zasad oceniania,
+- **35 testów pisemnych** z kluczem odpowiedzi.
+
+## 🚀 Jak korzystać
+
+1. Wybierz arkusz ze [spisu](#spis-arkuszy) i otwórz jego treść (`…-arkusz.pdf`).
+2. Pliki do zadania są w folderze `materialy/` (albo w oryginalnym archiwum `…-pliki.7z` / `.zip` – hasło jest w arkuszu).
+3. Rozwiąż zadanie samodzielnie, najlepiej w osobnym folderze w katalogu egzaminu, np. `moje/` (foldery `moje*` nie trafiają do gita).
+4. Sprawdź się: w folderze egzaminu uruchom `python3 sprawdz.py moje` i zobacz, które kryteria spełniasz.
+5. Na koniec porównaj swoją pracę z folderem `rozwiazanie/` i z zasadami oceniania.
 
 ## 📂 Struktura
 
@@ -17,6 +27,7 @@ Arkusze są podzielone najpierw na **lata**, a w każdym roku na **kwalifikacje*
       inf03-2025-06-01-pliki.7z      – oryginalne archiwum z egzaminu (hasło jest w arkuszu)
       materialy/                     – rozpakowane pliki do wykonania zadania
       rozwiazanie/                   – rozwiązanie
+      sprawdz.py                     – sprawdzarka tego arkusza
 TEORIA/
   2024/
     ee09/
@@ -29,11 +40,11 @@ Nazwa folderu i plików to zawsze `kwalifikacja-rok-miesiąc-numer`, np. `inf03-
 
 Niektóre rozwiązania mają kilka wersji – wtedy są w folderach `rozwiazanie-2`, `rozwiazanie-php`, `rozwiazanie-js` albo `rozwiazanie-petla-for` / `rozwiazanie-petla-while`.
 
-Po dodaniu nowego rozwiązania odśwież poniższe statystyki poleceniem `python3 aktualizuj_readme.py`.
+W rozwiązaniach nie ma zrzutów ekranu (np. `kw1.png`), których wymaga część zadań – kryteria z nimi sprawdzarka oznacza jako „do sprawdzenia ręcznie”. W stopkach stron zamiast numeru PESEL jest imię i nazwisko.
 
 ## ✅ Sprawdzarka
 
-W folderach egzaminów znajdują się skrypty `sprawdz.py` (korzystające ze wspólnego modułu `sprawdzarka.py`), które sprawdzają rozwiązanie kryterium po kryterium z zasad oceniania.
+W folderze każdego egzaminu jest skrypt `sprawdz.py` (korzysta ze wspólnego modułu `sprawdzarka.py`), który sprawdza rozwiązanie kryterium po kryterium z zasad oceniania. Strony PHP są uruchamiane na lokalnym serwerze, zapytania wykonywane na prawdziwej bazie, a skrypty JS – w przeglądarce bez okna.
 
 Wymagania:
 - Python 3 oraz pakiety: `pip install pymysql pillow beautifulsoup4`
@@ -46,38 +57,12 @@ Uruchamianie z folderu konkretnego egzaminu:
 ```bash
 python3 sprawdz.py                  # sprawdza folder rozwiazanie/
 python3 sprawdz.py rozwiazanie-2    # sprawdza inną wersję rozwiązania
+python3 sprawdz.py moje             # sprawdza Twoje rozwiązanie
 ```
 
-### Funkcje do dokładniejszego sprawdzania
+Wynik to lista kryteriów: ✓ spełnione, ✗ niespełnione (z powodem), ? do sprawdzenia ręcznie. Opis funkcji do pisania własnych `sprawdz.py` jest w pliku [SPRAWDZARKA.md](SPRAWDZARKA.md).
 
-Opis parametrów jest przy każdej funkcji w `sprawdzarka.py`. Nowe parametry są domyślnie wyłączone.
-
-| Co sprawdzić | Funkcja |
-|---|---|
-| Styl ma **każdy** pasujący element, a nie jeden z kilku | `css_dla(..., wszystkie=True)`, tak samo `html_atrybut`, `html_tekst`, `html_zdarzenie` |
-| „Jedynie górny” margines, „tylko prawe i dolne” obramowanie | `css_jedynie("styl.css", b, "padding", {"top": "20px"})` |
-| Styl „jedynie w menu”, a nie dla wszystkich `<a>` | `css_tylko_dla("styl.css", b_menu, "color", "navy", "a")` |
-| Ramka bez koloru albo czarna; styl z `@media` | `css_dla(..., scisle=True)`; `css_dla(..., media="max-width")` |
-| Kolejne opcje listy, nagłówki tabeli, `src` obrazów | `html_wartosci(b, "select option", ["Opel", "Fiat"])`, `html_wartosci(b, "img", [...], atrybut="src")` |
-| Jeden znacznik z kilkoma atrybutami i treścią naraz | `html_znacznik(b, "img", {"src": "1.jpg", "alt": "Kot"})` |
-| Dane we właściwych kolumnach tabeli | `html_wiersze_tabeli(b, [("Lublin", "lubelskie")])` |
-| Numer zdającego po „Autor:” (także w `<i>` / `<b>`) | `html_podpis(b_stopka, "p", "Autor:", "i")` |
-| Odnośnik z `http://` / `https://` | `html_link_zewnetrzny(b, "https://pixabay.com")` |
-| Wynik pod przyciskiem | `html_tekst_po(s, "button", "40 zł")` |
-| Zapytanie działa jak wzorcowe, także na zmienionych danych | `zapytanie_jak_wzor(2, "SELECT ... WHERE typy_id = 1", przed="INSERT INTO ...")` |
-| Dokładne wartości w bazie, `NULL`, hasło użytkownika | `sql_sprawdz(..., wszystkie_wiersze=[("Ewa", SQL_NULL)], dokladnie=True)`, `sql_haslo("anna", "anna123")` |
-| Zakomentowany kod się nie liczy | `start(..., bez_komentarzy=True)` |
-| Obraz wykadrowany (nie ściśnięty), odbity w dobrą stronę | `obraz_z_oryginalu("1.jpg", przeksztalcenie="odbicie_pionowe")` |
-| Skrypt JS naprawdę liczy poprawnie | `uruchom_js(...)` – przykład niżej |
-
-`uruchom_js` otwiera stronę w przeglądarce bez okna, wykonuje podane kroki i zwraca stronę po działaniu skryptu:
-
-```python
-s = uruchom_js("index.html", [("wpisz", "#litry", 10), ("klik", "button")])
-kryterium("R.5.3", "10 litrów benzyny kosztuje 40 zł", html_tekst(s, "#wynik", "40"))
-```
-
-Wynik sprawdzają też `js_styl` (kolor, rozmiar, widoczność), `js_komunikat` (`alert`, konsola) i `js_bez_bledow`.
+Po dodaniu nowego arkusza albo rozwiązania odśwież statystyki i spis poleceniem `python3 aktualizuj_readme.py`.
 
 <!-- postep:start -->
 ## 📊 Postęp
@@ -97,4 +82,262 @@ Wszystkie arkusze są rozwiązane ✅
 
 <!-- postep:koniec -->
 
-**Powodzenia!** 💪
+<!-- spis:start -->
+<a id="spis-arkuszy"></a>
+
+## 🗂️ Spis arkuszy
+
+Kliknij rok, żeby rozwinąć listę. 📄 – treść zadania, 📋 – zasady oceniania.
+
+<details>
+<summary><b>2026</b> (24)</summary>
+
+| Arkusz | Treść | Zasady | Rozwiązanie | Technologie |
+|---|---|---|---|---|
+| [inf03-2026-01-01](2026/inf03/inf03-2026-01-01) | [📄](2026/inf03/inf03-2026-01-01/inf03-2026-01-01-arkusz.pdf) | [📋](2026/inf03/inf03-2026-01-01/inf03-2026-01-01-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-01-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-01-02](2026/inf03/inf03-2026-01-02) | [📄](2026/inf03/inf03-2026-01-02/inf03-2026-01-02-arkusz.pdf) | [📋](2026/inf03/inf03-2026-01-02/inf03-2026-01-02-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-01-02/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-01-03](2026/inf03/inf03-2026-01-03) | [📄](2026/inf03/inf03-2026-01-03/inf03-2026-01-03-arkusz.pdf) | [📋](2026/inf03/inf03-2026-01-03/inf03-2026-01-03-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-01-03/rozwiazanie) | `HTML` `CSS` `JS` |
+| [inf03-2026-01-04](2026/inf03/inf03-2026-01-04) | [📄](2026/inf03/inf03-2026-01-04/inf03-2026-01-04-arkusz.pdf) | [📋](2026/inf03/inf03-2026-01-04/inf03-2026-01-04-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-01-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-01-05](2026/inf03/inf03-2026-01-05) | [📄](2026/inf03/inf03-2026-01-05/inf03-2026-01-05-arkusz.pdf) | [📋](2026/inf03/inf03-2026-01-05/inf03-2026-01-05-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-01-05/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-01-06](2026/inf03/inf03-2026-01-06) | [📄](2026/inf03/inf03-2026-01-06/inf03-2026-01-06-arkusz.pdf) | [📋](2026/inf03/inf03-2026-01-06/inf03-2026-01-06-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-01-06/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-01-07](2026/inf03/inf03-2026-01-07) | [📄](2026/inf03/inf03-2026-01-07/inf03-2026-01-07-arkusz.pdf) | [📋](2026/inf03/inf03-2026-01-07/inf03-2026-01-07-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-01-07/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-01-08](2026/inf03/inf03-2026-01-08) | [📄](2026/inf03/inf03-2026-01-08/inf03-2026-01-08-arkusz.pdf) | [📋](2026/inf03/inf03-2026-01-08/inf03-2026-01-08-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-01-08/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-01-09](2026/inf03/inf03-2026-01-09) | [📄](2026/inf03/inf03-2026-01-09/inf03-2026-01-09-arkusz.pdf) | [📋](2026/inf03/inf03-2026-01-09/inf03-2026-01-09-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-01-09/rozwiazanie) | `HTML` `CSS` `PHP` `JS` `SQL` |
+| [inf03-2026-01-10](2026/inf03/inf03-2026-01-10) | [📄](2026/inf03/inf03-2026-01-10/inf03-2026-01-10-arkusz.pdf) | [📋](2026/inf03/inf03-2026-01-10/inf03-2026-01-10-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-01-10/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-01-11](2026/inf03/inf03-2026-01-11) | [📄](2026/inf03/inf03-2026-01-11/inf03-2026-01-11-arkusz.pdf) | [📋](2026/inf03/inf03-2026-01-11/inf03-2026-01-11-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-01-11/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-01-12](2026/inf03/inf03-2026-01-12) | [📄](2026/inf03/inf03-2026-01-12/inf03-2026-01-12-arkusz.pdf) | [📋](2026/inf03/inf03-2026-01-12/inf03-2026-01-12-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-01-12/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2026-06-01](2026/inf03/inf03-2026-06-01) | [📄](2026/inf03/inf03-2026-06-01/inf03-2026-06-01-arkusz.pdf) | [📋](2026/inf03/inf03-2026-06-01/inf03-2026-06-01-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-06-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-06-02](2026/inf03/inf03-2026-06-02) | [📄](2026/inf03/inf03-2026-06-02/inf03-2026-06-02-arkusz.pdf) | [📋](2026/inf03/inf03-2026-06-02/inf03-2026-06-02-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-06-02/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-06-03](2026/inf03/inf03-2026-06-03) | [📄](2026/inf03/inf03-2026-06-03/inf03-2026-06-03-arkusz.pdf) | [📋](2026/inf03/inf03-2026-06-03/inf03-2026-06-03-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-06-03/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2026-06-04](2026/inf03/inf03-2026-06-04) | [📄](2026/inf03/inf03-2026-06-04/inf03-2026-06-04-arkusz.pdf) | [📋](2026/inf03/inf03-2026-06-04/inf03-2026-06-04-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-06-04/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2026-06-05](2026/inf03/inf03-2026-06-05) | [📄](2026/inf03/inf03-2026-06-05/inf03-2026-06-05-arkusz.pdf) | [📋](2026/inf03/inf03-2026-06-05/inf03-2026-06-05-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-06-05/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-06-06](2026/inf03/inf03-2026-06-06) | [📄](2026/inf03/inf03-2026-06-06/inf03-2026-06-06-arkusz.pdf) | [📋](2026/inf03/inf03-2026-06-06/inf03-2026-06-06-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-06-06/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2026-06-07](2026/inf03/inf03-2026-06-07) | [📄](2026/inf03/inf03-2026-06-07/inf03-2026-06-07-arkusz.pdf) | [📋](2026/inf03/inf03-2026-06-07/inf03-2026-06-07-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-06-07/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2026-06-08](2026/inf03/inf03-2026-06-08) | [📄](2026/inf03/inf03-2026-06-08/inf03-2026-06-08-arkusz.pdf) | [📋](2026/inf03/inf03-2026-06-08/inf03-2026-06-08-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-06-08/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2026-06-09](2026/inf03/inf03-2026-06-09) | [📄](2026/inf03/inf03-2026-06-09/inf03-2026-06-09-arkusz.pdf) | [📋](2026/inf03/inf03-2026-06-09/inf03-2026-06-09-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-06-09/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2026-06-10](2026/inf03/inf03-2026-06-10) | [📄](2026/inf03/inf03-2026-06-10/inf03-2026-06-10-arkusz.pdf) | [📋](2026/inf03/inf03-2026-06-10/inf03-2026-06-10-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-06-10/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2026-06-11](2026/inf03/inf03-2026-06-11) | [📄](2026/inf03/inf03-2026-06-11/inf03-2026-06-11-arkusz.pdf) | [📋](2026/inf03/inf03-2026-06-11/inf03-2026-06-11-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-06-11/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2026-06-12](2026/inf03/inf03-2026-06-12) | [📄](2026/inf03/inf03-2026-06-12/inf03-2026-06-12-arkusz.pdf) | [📋](2026/inf03/inf03-2026-06-12/inf03-2026-06-12-zasady.pdf) | [rozwiązanie](2026/inf03/inf03-2026-06-12/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+
+</details>
+
+<details>
+<summary><b>2025</b> (26)</summary>
+
+| Arkusz | Treść | Zasady | Rozwiązanie | Technologie |
+|---|---|---|---|---|
+| [inf03-2025-01-01](2025/inf03/inf03-2025-01-01) | [📄](2025/inf03/inf03-2025-01-01/inf03-2025-01-01-arkusz.pdf) | [📋](2025/inf03/inf03-2025-01-01/inf03-2025-01-01-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-01-01/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2025-01-02](2025/inf03/inf03-2025-01-02) | [📄](2025/inf03/inf03-2025-01-02/inf03-2025-01-02-arkusz.pdf) | [📋](2025/inf03/inf03-2025-01-02/inf03-2025-01-02-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-01-02/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2025-01-03](2025/inf03/inf03-2025-01-03) | [📄](2025/inf03/inf03-2025-01-03/inf03-2025-01-03-arkusz.pdf) | [📋](2025/inf03/inf03-2025-01-03/inf03-2025-01-03-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-01-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-01-04](2025/inf03/inf03-2025-01-04) | [📄](2025/inf03/inf03-2025-01-04/inf03-2025-01-04-arkusz.pdf) | [📋](2025/inf03/inf03-2025-01-04/inf03-2025-01-04-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-01-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-01-05](2025/inf03/inf03-2025-01-05) | [📄](2025/inf03/inf03-2025-01-05/inf03-2025-01-05-arkusz.pdf) | [📋](2025/inf03/inf03-2025-01-05/inf03-2025-01-05-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-01-05/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-01-06](2025/inf03/inf03-2025-01-06) | [📄](2025/inf03/inf03-2025-01-06/inf03-2025-01-06-arkusz.pdf) | [📋](2025/inf03/inf03-2025-01-06/inf03-2025-01-06-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-01-06/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2025-01-07](2025/inf03/inf03-2025-01-07) | [📄](2025/inf03/inf03-2025-01-07/inf03-2025-01-07-arkusz.pdf) | [📋](2025/inf03/inf03-2025-01-07/inf03-2025-01-07-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-01-07/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-01-08](2025/inf03/inf03-2025-01-08) | [📄](2025/inf03/inf03-2025-01-08/inf03-2025-01-08-arkusz.pdf) | [📋](2025/inf03/inf03-2025-01-08/inf03-2025-01-08-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-01-08/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-01-09](2025/inf03/inf03-2025-01-09) | [📄](2025/inf03/inf03-2025-01-09/inf03-2025-01-09-arkusz.pdf) | [📋](2025/inf03/inf03-2025-01-09/inf03-2025-01-09-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-01-09/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-01-10](2025/inf03/inf03-2025-01-10) | [📄](2025/inf03/inf03-2025-01-10/inf03-2025-01-10-arkusz.pdf) | [📋](2025/inf03/inf03-2025-01-10/inf03-2025-01-10-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-01-10/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-01-11](2025/inf03/inf03-2025-01-11) | [📄](2025/inf03/inf03-2025-01-11/inf03-2025-01-11-arkusz.pdf) | [📋](2025/inf03/inf03-2025-01-11/inf03-2025-01-11-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-01-11/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-01-12](2025/inf03/inf03-2025-01-12) | [📄](2025/inf03/inf03-2025-01-12/inf03-2025-01-12-arkusz.pdf) | [📋](2025/inf03/inf03-2025-01-12/inf03-2025-01-12-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-01-12/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-06-01](2025/inf03/inf03-2025-06-01) | [📄](2025/inf03/inf03-2025-06-01/inf03-2025-06-01-arkusz.pdf) | [📋](2025/inf03/inf03-2025-06-01/inf03-2025-06-01-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-06-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-06-02](2025/inf03/inf03-2025-06-02) | [📄](2025/inf03/inf03-2025-06-02/inf03-2025-06-02-arkusz.pdf) | [📋](2025/inf03/inf03-2025-06-02/inf03-2025-06-02-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-06-02/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2025-06-03](2025/inf03/inf03-2025-06-03) | [📄](2025/inf03/inf03-2025-06-03/inf03-2025-06-03-arkusz.pdf) | [📋](2025/inf03/inf03-2025-06-03/inf03-2025-06-03-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-06-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-06-04](2025/inf03/inf03-2025-06-04) | [📄](2025/inf03/inf03-2025-06-04/inf03-2025-06-04-arkusz.pdf) | [📋](2025/inf03/inf03-2025-06-04/inf03-2025-06-04-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-06-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-06-05](2025/inf03/inf03-2025-06-05) | [📄](2025/inf03/inf03-2025-06-05/inf03-2025-06-05-arkusz.pdf) | [📋](2025/inf03/inf03-2025-06-05/inf03-2025-06-05-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-06-05/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2025-06-06](2025/inf03/inf03-2025-06-06) | [📄](2025/inf03/inf03-2025-06-06/inf03-2025-06-06-arkusz.pdf) | [📋](2025/inf03/inf03-2025-06-06/inf03-2025-06-06-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-06-06/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-06-07](2025/inf03/inf03-2025-06-07) | [📄](2025/inf03/inf03-2025-06-07/inf03-2025-06-07-arkusz.pdf) | [📋](2025/inf03/inf03-2025-06-07/inf03-2025-06-07-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-06-07/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-06-08](2025/inf03/inf03-2025-06-08) | [📄](2025/inf03/inf03-2025-06-08/inf03-2025-06-08-arkusz.pdf) | [📋](2025/inf03/inf03-2025-06-08/inf03-2025-06-08-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-06-08/rozwiazanie) | `HTML` `CSS` `PHP` `JS` `SQL` |
+| [inf03-2025-06-09](2025/inf03/inf03-2025-06-09) | [📄](2025/inf03/inf03-2025-06-09/inf03-2025-06-09-arkusz.pdf) | [📋](2025/inf03/inf03-2025-06-09/inf03-2025-06-09-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-06-09/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-06-10](2025/inf03/inf03-2025-06-10) | [📄](2025/inf03/inf03-2025-06-10/inf03-2025-06-10-arkusz.pdf) | [📋](2025/inf03/inf03-2025-06-10/inf03-2025-06-10-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-06-10/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-06-11](2025/inf03/inf03-2025-06-11) | [📄](2025/inf03/inf03-2025-06-11/inf03-2025-06-11-arkusz.pdf) | [📋](2025/inf03/inf03-2025-06-11/inf03-2025-06-11-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-06-11/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2025-06-12](2025/inf03/inf03-2025-06-12) | [📄](2025/inf03/inf03-2025-06-12/inf03-2025-06-12-arkusz.pdf) | [📋](2025/inf03/inf03-2025-06-12/inf03-2025-06-12-zasady.pdf) | [rozwiązanie](2025/inf03/inf03-2025-06-12/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2025-01-01](2025/ee09/ee09-2025-01-01) | [📄](2025/ee09/ee09-2025-01-01/ee09-2025-01-01-arkusz.pdf) | — | [rozwiązanie](2025/ee09/ee09-2025-01-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2025-01-01](2025/e14/e14-2025-01-01) | [📄](2025/e14/e14-2025-01-01/e14-2025-01-01-arkusz.pdf) | — | [rozwiązanie](2025/e14/e14-2025-01-01/rozwiazanie) | `HTML` `CSS` `JS` |
+
+</details>
+
+<details>
+<summary><b>2024</b> (24)</summary>
+
+| Arkusz | Treść | Zasady | Rozwiązanie | Technologie |
+|---|---|---|---|---|
+| [inf03-2024-01-01](2024/inf03/inf03-2024-01-01) | [📄](2024/inf03/inf03-2024-01-01/inf03-2024-01-01-arkusz.pdf) | [📋](2024/inf03/inf03-2024-01-01/inf03-2024-01-01-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-01-01/rozwiazanie) | `HTML` `CSS` `JS` |
+| [inf03-2024-01-02](2024/inf03/inf03-2024-01-02) | [📄](2024/inf03/inf03-2024-01-02/inf03-2024-01-02-arkusz.pdf) | [📋](2024/inf03/inf03-2024-01-02/inf03-2024-01-02-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-01-02/rozwiazanie) | `HTML` `CSS` `JS` |
+| [inf03-2024-01-03](2024/inf03/inf03-2024-01-03) | [📄](2024/inf03/inf03-2024-01-03/inf03-2024-01-03-arkusz.pdf) | — | [rozwiązanie](2024/inf03/inf03-2024-01-03/rozwiazanie) | `HTML` `CSS` `JS` |
+| [inf03-2024-01-04](2024/inf03/inf03-2024-01-04) | [📄](2024/inf03/inf03-2024-01-04/inf03-2024-01-04-arkusz.pdf) | [📋](2024/inf03/inf03-2024-01-04/inf03-2024-01-04-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-01-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2024-01-05](2024/inf03/inf03-2024-01-05) | [📄](2024/inf03/inf03-2024-01-05/inf03-2024-01-05-arkusz.pdf) | [📋](2024/inf03/inf03-2024-01-05/inf03-2024-01-05-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-01-05/rozwiazanie), [js](2024/inf03/inf03-2024-01-05/rozwiazanie-js) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2024-01-06](2024/inf03/inf03-2024-01-06) | [📄](2024/inf03/inf03-2024-01-06/inf03-2024-01-06-arkusz.pdf) | [📋](2024/inf03/inf03-2024-01-06/inf03-2024-01-06-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-01-06/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2024-01-07](2024/inf03/inf03-2024-01-07) | [📄](2024/inf03/inf03-2024-01-07/inf03-2024-01-07-arkusz.pdf) | — | [rozwiązanie](2024/inf03/inf03-2024-01-07/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2024-01-08](2024/inf03/inf03-2024-01-08) | [📄](2024/inf03/inf03-2024-01-08/inf03-2024-01-08-arkusz.pdf) | [📋](2024/inf03/inf03-2024-01-08/inf03-2024-01-08-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-01-08/rozwiazanie), [2](2024/inf03/inf03-2024-01-08/rozwiazanie-2), [js](2024/inf03/inf03-2024-01-08/rozwiazanie-js) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2024-06-01](2024/inf03/inf03-2024-06-01) | [📄](2024/inf03/inf03-2024-06-01/inf03-2024-06-01-arkusz.pdf) | [📋](2024/inf03/inf03-2024-06-01/inf03-2024-06-01-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-06-01/rozwiazanie), [2](2024/inf03/inf03-2024-06-01/rozwiazanie-2), [php](2024/inf03/inf03-2024-06-01/rozwiazanie-php) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2024-06-02](2024/inf03/inf03-2024-06-02) | [📄](2024/inf03/inf03-2024-06-02/inf03-2024-06-02-arkusz.pdf) | [📋](2024/inf03/inf03-2024-06-02/inf03-2024-06-02-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-06-02/rozwiazanie), [2](2024/inf03/inf03-2024-06-02/rozwiazanie-2) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2024-06-03](2024/inf03/inf03-2024-06-03) | [📄](2024/inf03/inf03-2024-06-03/inf03-2024-06-03-arkusz.pdf) | [📋](2024/inf03/inf03-2024-06-03/inf03-2024-06-03-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-06-03/rozwiazanie), [2](2024/inf03/inf03-2024-06-03/rozwiazanie-2), [php](2024/inf03/inf03-2024-06-03/rozwiazanie-php) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2024-06-04](2024/inf03/inf03-2024-06-04) | [📄](2024/inf03/inf03-2024-06-04/inf03-2024-06-04-arkusz.pdf) | [📋](2024/inf03/inf03-2024-06-04/inf03-2024-06-04-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-06-04/rozwiazanie), [2](2024/inf03/inf03-2024-06-04/rozwiazanie-2), [php](2024/inf03/inf03-2024-06-04/rozwiazanie-php) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2024-06-05](2024/inf03/inf03-2024-06-05) | [📄](2024/inf03/inf03-2024-06-05/inf03-2024-06-05-arkusz.pdf) | [📋](2024/inf03/inf03-2024-06-05/inf03-2024-06-05-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-06-05/rozwiazanie), [2](2024/inf03/inf03-2024-06-05/rozwiazanie-2), [php](2024/inf03/inf03-2024-06-05/rozwiazanie-php) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2024-06-06](2024/inf03/inf03-2024-06-06) | [📄](2024/inf03/inf03-2024-06-06/inf03-2024-06-06-arkusz.pdf) | [📋](2024/inf03/inf03-2024-06-06/inf03-2024-06-06-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-06-06/rozwiazanie), [2](2024/inf03/inf03-2024-06-06/rozwiazanie-2) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2024-06-07](2024/inf03/inf03-2024-06-07) | [📄](2024/inf03/inf03-2024-06-07/inf03-2024-06-07-arkusz.pdf) | [📋](2024/inf03/inf03-2024-06-07/inf03-2024-06-07-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-06-07/rozwiazanie), [2](2024/inf03/inf03-2024-06-07/rozwiazanie-2), [php](2024/inf03/inf03-2024-06-07/rozwiazanie-php) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2024-06-08](2024/inf03/inf03-2024-06-08) | [📄](2024/inf03/inf03-2024-06-08/inf03-2024-06-08-arkusz.pdf) | [📋](2024/inf03/inf03-2024-06-08/inf03-2024-06-08-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-06-08/rozwiazanie), [2](2024/inf03/inf03-2024-06-08/rozwiazanie-2) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2024-06-09](2024/inf03/inf03-2024-06-09) | [📄](2024/inf03/inf03-2024-06-09/inf03-2024-06-09-arkusz.pdf) | [📋](2024/inf03/inf03-2024-06-09/inf03-2024-06-09-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-06-09/rozwiazanie), [2](2024/inf03/inf03-2024-06-09/rozwiazanie-2), [js](2024/inf03/inf03-2024-06-09/rozwiazanie-js) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2024-06-10](2024/inf03/inf03-2024-06-10) | [📄](2024/inf03/inf03-2024-06-10/inf03-2024-06-10-arkusz.pdf) | [📋](2024/inf03/inf03-2024-06-10/inf03-2024-06-10-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-06-10/rozwiazanie), [2](2024/inf03/inf03-2024-06-10/rozwiazanie-2), [js](2024/inf03/inf03-2024-06-10/rozwiazanie-js) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2024-06-11](2024/inf03/inf03-2024-06-11) | [📄](2024/inf03/inf03-2024-06-11/inf03-2024-06-11-arkusz.pdf) | [📋](2024/inf03/inf03-2024-06-11/inf03-2024-06-11-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-06-11/rozwiazanie), [2](2024/inf03/inf03-2024-06-11/rozwiazanie-2), [php](2024/inf03/inf03-2024-06-11/rozwiazanie-php) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2024-06-12](2024/inf03/inf03-2024-06-12) | [📄](2024/inf03/inf03-2024-06-12/inf03-2024-06-12-arkusz.pdf) | [📋](2024/inf03/inf03-2024-06-12/inf03-2024-06-12-zasady.pdf) | [rozwiązanie](2024/inf03/inf03-2024-06-12/rozwiazanie), [2](2024/inf03/inf03-2024-06-12/rozwiazanie-2), [js](2024/inf03/inf03-2024-06-12/rozwiazanie-js) | `HTML` `CSS` `JS` `SQL` |
+| [ee09-2024-01-01](2024/ee09/ee09-2024-01-01) | [📄](2024/ee09/ee09-2024-01-01/ee09-2024-01-01-arkusz.pdf) | — | [rozwiązanie](2024/ee09/ee09-2024-01-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2024-01-02](2024/ee09/ee09-2024-01-02) | [📄](2024/ee09/ee09-2024-01-02/ee09-2024-01-02-arkusz.pdf) | — | [rozwiązanie](2024/ee09/ee09-2024-01-02/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2024-06-01](2024/ee09/ee09-2024-06-01) | [📄](2024/ee09/ee09-2024-06-01/ee09-2024-06-01-arkusz.pdf) | [📋](2024/ee09/ee09-2024-06-01/ee09-2024-06-01-zasady.pdf) | [rozwiązanie](2024/ee09/ee09-2024-06-01/rozwiazanie), [2](2024/ee09/ee09-2024-06-01/rozwiazanie-2), [php](2024/ee09/ee09-2024-06-01/rozwiazanie-php) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2024-01-01](2024/e14/e14-2024-01-01) | [📄](2024/e14/e14-2024-01-01/e14-2024-01-01-arkusz.pdf) | — | [rozwiązanie](2024/e14/e14-2024-01-01/rozwiazanie) | `HTML` `CSS` `JS` |
+
+</details>
+
+<details>
+<summary><b>2023</b> (13)</summary>
+
+| Arkusz | Treść | Zasady | Rozwiązanie | Technologie |
+|---|---|---|---|---|
+| [inf03-2023-01-01](2023/inf03/inf03-2023-01-01) | [📄](2023/inf03/inf03-2023-01-01/inf03-2023-01-01-arkusz.pdf) | [📋](2023/inf03/inf03-2023-01-01/inf03-2023-01-01-zasady.pdf) | [rozwiązanie](2023/inf03/inf03-2023-01-01/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2023-01-02](2023/inf03/inf03-2023-01-02) | [📄](2023/inf03/inf03-2023-01-02/inf03-2023-01-02-arkusz.pdf) | [📋](2023/inf03/inf03-2023-01-02/inf03-2023-01-02-zasady.pdf) | [rozwiązanie](2023/inf03/inf03-2023-01-02/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2023-01-03](2023/inf03/inf03-2023-01-03) | [📄](2023/inf03/inf03-2023-01-03/inf03-2023-01-03-arkusz.pdf) | [📋](2023/inf03/inf03-2023-01-03/inf03-2023-01-03-zasady.pdf) | [rozwiązanie](2023/inf03/inf03-2023-01-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2023-01-04](2023/inf03/inf03-2023-01-04) | [📄](2023/inf03/inf03-2023-01-04/inf03-2023-01-04-arkusz.pdf) | [📋](2023/inf03/inf03-2023-01-04/inf03-2023-01-04-zasady.pdf) | [rozwiązanie](2023/inf03/inf03-2023-01-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2023-01-05](2023/inf03/inf03-2023-01-05) | [📄](2023/inf03/inf03-2023-01-05/inf03-2023-01-05-arkusz.pdf) | [📋](2023/inf03/inf03-2023-01-05/inf03-2023-01-05-zasady.pdf) | [rozwiązanie](2023/inf03/inf03-2023-01-05/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2023-06-01](2023/inf03/inf03-2023-06-01) | [📄](2023/inf03/inf03-2023-06-01/inf03-2023-06-01-arkusz.pdf) | [📋](2023/inf03/inf03-2023-06-01/inf03-2023-06-01-zasady.pdf) | [rozwiązanie](2023/inf03/inf03-2023-06-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2023-06-02](2023/inf03/inf03-2023-06-02) | [📄](2023/inf03/inf03-2023-06-02/inf03-2023-06-02-arkusz.pdf) | [📋](2023/inf03/inf03-2023-06-02/inf03-2023-06-02-zasady.pdf) | [rozwiązanie](2023/inf03/inf03-2023-06-02/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2023-06-04](2023/inf03/inf03-2023-06-04) | [📄](2023/inf03/inf03-2023-06-04/inf03-2023-06-04-arkusz.pdf) | [📋](2023/inf03/inf03-2023-06-04/inf03-2023-06-04-zasady.pdf) | [rozwiązanie](2023/inf03/inf03-2023-06-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2023-06-07](2023/inf03/inf03-2023-06-07) | [📄](2023/inf03/inf03-2023-06-07/inf03-2023-06-07-arkusz.pdf) | [📋](2023/inf03/inf03-2023-06-07/inf03-2023-06-07-zasady.pdf) | [rozwiązanie](2023/inf03/inf03-2023-06-07/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2023-01-01](2023/ee09/ee09-2023-01-01) | [📄](2023/ee09/ee09-2023-01-01/ee09-2023-01-01-arkusz.pdf) | [📋](2023/ee09/ee09-2023-01-01/ee09-2023-01-01-zasady.pdf) | [rozwiązanie](2023/ee09/ee09-2023-01-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2023-01-02](2023/ee09/ee09-2023-01-02) | [📄](2023/ee09/ee09-2023-01-02/ee09-2023-01-02-arkusz.pdf) | [📋](2023/ee09/ee09-2023-01-02/ee09-2023-01-02-zasady.pdf) | [rozwiązanie](2023/ee09/ee09-2023-01-02/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [ee09-2023-01-03](2023/ee09/ee09-2023-01-03) | [📄](2023/ee09/ee09-2023-01-03/ee09-2023-01-03-arkusz.pdf) | [📋](2023/ee09/ee09-2023-01-03/ee09-2023-01-03-zasady.pdf) | [rozwiązanie](2023/ee09/ee09-2023-01-03/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [ee09-2023-01-04](2023/ee09/ee09-2023-01-04) | [📄](2023/ee09/ee09-2023-01-04/ee09-2023-01-04-arkusz.pdf) | [📋](2023/ee09/ee09-2023-01-04/ee09-2023-01-04-zasady.pdf) | [rozwiązanie](2023/ee09/ee09-2023-01-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+
+</details>
+
+<details>
+<summary><b>2022</b> (15)</summary>
+
+| Arkusz | Treść | Zasady | Rozwiązanie | Technologie |
+|---|---|---|---|---|
+| [inf03-2022-01-01](2022/inf03/inf03-2022-01-01) | [📄](2022/inf03/inf03-2022-01-01/inf03-2022-01-01-arkusz.pdf) | [📋](2022/inf03/inf03-2022-01-01/inf03-2022-01-01-zasady.pdf) | [rozwiązanie](2022/inf03/inf03-2022-01-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2022-06-01](2022/inf03/inf03-2022-06-01) | [📄](2022/inf03/inf03-2022-06-01/inf03-2022-06-01-arkusz.pdf) | [📋](2022/inf03/inf03-2022-06-01/inf03-2022-06-01-zasady.pdf) | [rozwiązanie](2022/inf03/inf03-2022-06-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [inf03-2022-06-02](2022/inf03/inf03-2022-06-02) | [📄](2022/inf03/inf03-2022-06-02/inf03-2022-06-02-arkusz.pdf) | [📋](2022/inf03/inf03-2022-06-02/inf03-2022-06-02-zasady.pdf) | [rozwiązanie](2022/inf03/inf03-2022-06-02/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [inf03-2022-06-03](2022/inf03/inf03-2022-06-03) | [📄](2022/inf03/inf03-2022-06-03/inf03-2022-06-03-arkusz.pdf) | [📋](2022/inf03/inf03-2022-06-03/inf03-2022-06-03-zasady.pdf) | [rozwiązanie](2022/inf03/inf03-2022-06-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2022-01-01](2022/ee09/ee09-2022-01-01) | [📄](2022/ee09/ee09-2022-01-01/ee09-2022-01-01-arkusz.pdf) | [📋](2022/ee09/ee09-2022-01-01/ee09-2022-01-01-zasady.pdf) | [rozwiązanie](2022/ee09/ee09-2022-01-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2022-01-02](2022/ee09/ee09-2022-01-02) | [📄](2022/ee09/ee09-2022-01-02/ee09-2022-01-02-arkusz.pdf) | [📋](2022/ee09/ee09-2022-01-02/ee09-2022-01-02-zasady.pdf) | [rozwiązanie](2022/ee09/ee09-2022-01-02/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2022-01-03](2022/ee09/ee09-2022-01-03) | [📄](2022/ee09/ee09-2022-01-03/ee09-2022-01-03-arkusz.pdf) | [📋](2022/ee09/ee09-2022-01-03/ee09-2022-01-03-zasady.pdf) | [rozwiązanie](2022/ee09/ee09-2022-01-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2022-01-04](2022/ee09/ee09-2022-01-04) | [📄](2022/ee09/ee09-2022-01-04/ee09-2022-01-04-arkusz.pdf) | [📋](2022/ee09/ee09-2022-01-04/ee09-2022-01-04-zasady.pdf) | [rozwiązanie](2022/ee09/ee09-2022-01-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2022-01-05](2022/ee09/ee09-2022-01-05) | [📄](2022/ee09/ee09-2022-01-05/ee09-2022-01-05-arkusz.pdf) | [📋](2022/ee09/ee09-2022-01-05/ee09-2022-01-05-zasady.pdf) | [rozwiązanie](2022/ee09/ee09-2022-01-05/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2022-01-06](2022/ee09/ee09-2022-01-06) | [📄](2022/ee09/ee09-2022-01-06/ee09-2022-01-06-arkusz.pdf) | [📋](2022/ee09/ee09-2022-01-06/ee09-2022-01-06-zasady.pdf) | [rozwiązanie](2022/ee09/ee09-2022-01-06/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [ee09-2022-01-07](2022/ee09/ee09-2022-01-07) | [📄](2022/ee09/ee09-2022-01-07/ee09-2022-01-07-arkusz.pdf) | [📋](2022/ee09/ee09-2022-01-07/ee09-2022-01-07-zasady.pdf) | [rozwiązanie](2022/ee09/ee09-2022-01-07/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [ee09-2022-06-01](2022/ee09/ee09-2022-06-01) | [📄](2022/ee09/ee09-2022-06-01/ee09-2022-06-01-arkusz.pdf) | [📋](2022/ee09/ee09-2022-06-01/ee09-2022-06-01-zasady.pdf) | [rozwiązanie](2022/ee09/ee09-2022-06-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2022-06-02](2022/ee09/ee09-2022-06-02) | [📄](2022/ee09/ee09-2022-06-02/ee09-2022-06-02-arkusz.pdf) | [📋](2022/ee09/ee09-2022-06-02/ee09-2022-06-02-zasady.pdf) | [rozwiązanie](2022/ee09/ee09-2022-06-02/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [ee09-2022-06-03](2022/ee09/ee09-2022-06-03) | [📄](2022/ee09/ee09-2022-06-03/ee09-2022-06-03-arkusz.pdf) | [📋](2022/ee09/ee09-2022-06-03/ee09-2022-06-03-zasady.pdf) | [rozwiązanie](2022/ee09/ee09-2022-06-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2022-06-04](2022/ee09/ee09-2022-06-04) | [📄](2022/ee09/ee09-2022-06-04/ee09-2022-06-04-arkusz.pdf) | [📋](2022/ee09/ee09-2022-06-04/ee09-2022-06-04-zasady.pdf) | [rozwiązanie](2022/ee09/ee09-2022-06-04/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+
+</details>
+
+<details>
+<summary><b>2021</b> (11)</summary>
+
+| Arkusz | Treść | Zasady | Rozwiązanie | Technologie |
+|---|---|---|---|---|
+| [inf03-2021-06-01](2021/inf03/inf03-2021-06-01) | [📄](2021/inf03/inf03-2021-06-01/inf03-2021-06-01-arkusz.pdf) | [📋](2021/inf03/inf03-2021-06-01/inf03-2021-06-01-zasady.pdf) | [rozwiązanie](2021/inf03/inf03-2021-06-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2021-01-01](2021/ee09/ee09-2021-01-01) | [📄](2021/ee09/ee09-2021-01-01/ee09-2021-01-01-arkusz.pdf) | [📋](2021/ee09/ee09-2021-01-01/ee09-2021-01-01-zasady.pdf) | [rozwiązanie](2021/ee09/ee09-2021-01-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2021-01-02](2021/ee09/ee09-2021-01-02) | [📄](2021/ee09/ee09-2021-01-02/ee09-2021-01-02-arkusz.pdf) | [📋](2021/ee09/ee09-2021-01-02/ee09-2021-01-02-zasady.pdf) | [rozwiązanie](2021/ee09/ee09-2021-01-02/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2021-01-03](2021/ee09/ee09-2021-01-03) | [📄](2021/ee09/ee09-2021-01-03/ee09-2021-01-03-arkusz.pdf) | [📋](2021/ee09/ee09-2021-01-03/ee09-2021-01-03-zasady.pdf) | [rozwiązanie](2021/ee09/ee09-2021-01-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2021-01-04](2021/ee09/ee09-2021-01-04) | [📄](2021/ee09/ee09-2021-01-04/ee09-2021-01-04-arkusz.pdf) | [📋](2021/ee09/ee09-2021-01-04/ee09-2021-01-04-zasady.pdf) | [rozwiązanie](2021/ee09/ee09-2021-01-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2021-01-05](2021/ee09/ee09-2021-01-05) | [📄](2021/ee09/ee09-2021-01-05/ee09-2021-01-05-arkusz.pdf) | [📋](2021/ee09/ee09-2021-01-05/ee09-2021-01-05-zasady.pdf) | [rozwiązanie](2021/ee09/ee09-2021-01-05/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2021-01-06](2021/ee09/ee09-2021-01-06) | [📄](2021/ee09/ee09-2021-01-06/ee09-2021-01-06-arkusz.pdf) | [📋](2021/ee09/ee09-2021-01-06/ee09-2021-01-06-zasady.pdf) | [rozwiązanie](2021/ee09/ee09-2021-01-06/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2021-06-01](2021/ee09/ee09-2021-06-01) | [📄](2021/ee09/ee09-2021-06-01/ee09-2021-06-01-arkusz.pdf) | [📋](2021/ee09/ee09-2021-06-01/ee09-2021-06-01-zasady.pdf) | [rozwiązanie](2021/ee09/ee09-2021-06-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2021-06-02](2021/ee09/ee09-2021-06-02) | [📄](2021/ee09/ee09-2021-06-02/ee09-2021-06-02-arkusz.pdf) | [📋](2021/ee09/ee09-2021-06-02/ee09-2021-06-02-zasady.pdf) | [rozwiązanie](2021/ee09/ee09-2021-06-02/rozwiazanie), [php](2021/ee09/ee09-2021-06-02/rozwiazanie-php) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2021-06-03](2021/ee09/ee09-2021-06-03) | [📄](2021/ee09/ee09-2021-06-03/ee09-2021-06-03-arkusz.pdf) | [📋](2021/ee09/ee09-2021-06-03/ee09-2021-06-03-zasady.pdf) | [rozwiązanie](2021/ee09/ee09-2021-06-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2021-06-04](2021/ee09/ee09-2021-06-04) | [📄](2021/ee09/ee09-2021-06-04/ee09-2021-06-04-arkusz.pdf) | [📋](2021/ee09/ee09-2021-06-04/ee09-2021-06-04-zasady.pdf) | [rozwiązanie](2021/ee09/ee09-2021-06-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+
+</details>
+
+<details>
+<summary><b>2020</b> (17)</summary>
+
+| Arkusz | Treść | Zasady | Rozwiązanie | Technologie |
+|---|---|---|---|---|
+| [ee09-2020-01-01](2020/ee09/ee09-2020-01-01) | [📄](2020/ee09/ee09-2020-01-01/ee09-2020-01-01-arkusz.pdf) | [📋](2020/ee09/ee09-2020-01-01/ee09-2020-01-01-zasady.pdf) | [rozwiązanie](2020/ee09/ee09-2020-01-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2020-01-02](2020/ee09/ee09-2020-01-02) | [📄](2020/ee09/ee09-2020-01-02/ee09-2020-01-02-arkusz.pdf) | [📋](2020/ee09/ee09-2020-01-02/ee09-2020-01-02-zasady.pdf) | [rozwiązanie](2020/ee09/ee09-2020-01-02/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [ee09-2020-01-03](2020/ee09/ee09-2020-01-03) | [📄](2020/ee09/ee09-2020-01-03/ee09-2020-01-03-arkusz.pdf) | [📋](2020/ee09/ee09-2020-01-03/ee09-2020-01-03-zasady.pdf) | [rozwiązanie](2020/ee09/ee09-2020-01-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2020-06-01](2020/ee09/ee09-2020-06-01) | [📄](2020/ee09/ee09-2020-06-01/ee09-2020-06-01-arkusz.pdf) | [📋](2020/ee09/ee09-2020-06-01/ee09-2020-06-01-zasady.pdf) | [rozwiązanie](2020/ee09/ee09-2020-06-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2020-06-02](2020/ee09/ee09-2020-06-02) | [📄](2020/ee09/ee09-2020-06-02/ee09-2020-06-02-arkusz.pdf) | [📋](2020/ee09/ee09-2020-06-02/ee09-2020-06-02-zasady.pdf) | [rozwiązanie](2020/ee09/ee09-2020-06-02/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2020-06-03](2020/ee09/ee09-2020-06-03) | [📄](2020/ee09/ee09-2020-06-03/ee09-2020-06-03-arkusz.pdf) | [📋](2020/ee09/ee09-2020-06-03/ee09-2020-06-03-zasady.pdf) | [rozwiązanie](2020/ee09/ee09-2020-06-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2020-06-04](2020/ee09/ee09-2020-06-04) | [📄](2020/ee09/ee09-2020-06-04/ee09-2020-06-04-arkusz.pdf) | [📋](2020/ee09/ee09-2020-06-04/ee09-2020-06-04-zasady.pdf) | [rozwiązanie](2020/ee09/ee09-2020-06-04/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [ee09-2020-06-05](2020/ee09/ee09-2020-06-05) | [📄](2020/ee09/ee09-2020-06-05/ee09-2020-06-05-arkusz.pdf) | [📋](2020/ee09/ee09-2020-06-05/ee09-2020-06-05-zasady.pdf) | [rozwiązanie](2020/ee09/ee09-2020-06-05/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [ee09-2020-06-06](2020/ee09/ee09-2020-06-06) | [📄](2020/ee09/ee09-2020-06-06/ee09-2020-06-06-arkusz.pdf) | [📋](2020/ee09/ee09-2020-06-06/ee09-2020-06-06-zasady.pdf) | [rozwiązanie](2020/ee09/ee09-2020-06-06/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2020-01-01](2020/e14/e14-2020-01-01) | [📄](2020/e14/e14-2020-01-01/e14-2020-01-01-arkusz.pdf) | [📋](2020/e14/e14-2020-01-01/e14-2020-01-01-zasady.pdf) | [rozwiązanie](2020/e14/e14-2020-01-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2020-01-02](2020/e14/e14-2020-01-02) | [📄](2020/e14/e14-2020-01-02/e14-2020-01-02-arkusz.pdf) | [📋](2020/e14/e14-2020-01-02/e14-2020-01-02-zasady.pdf) | [rozwiązanie](2020/e14/e14-2020-01-02/rozwiazanie) | `HTML` `CSS` `JS` |
+| [e14-2020-01-03](2020/e14/e14-2020-01-03) | [📄](2020/e14/e14-2020-01-03/e14-2020-01-03-arkusz.pdf) | [📋](2020/e14/e14-2020-01-03/e14-2020-01-03-zasady.pdf) | [rozwiązanie](2020/e14/e14-2020-01-03/rozwiazanie) | `HTML` `CSS` `JS` |
+| [e14-2020-01-04](2020/e14/e14-2020-01-04) | [📄](2020/e14/e14-2020-01-04/e14-2020-01-04-arkusz.pdf) | [📋](2020/e14/e14-2020-01-04/e14-2020-01-04-zasady.pdf) | [rozwiązanie](2020/e14/e14-2020-01-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2020-06-01](2020/e14/e14-2020-06-01) | [📄](2020/e14/e14-2020-06-01/e14-2020-06-01-arkusz.pdf) | [📋](2020/e14/e14-2020-06-01/e14-2020-06-01-zasady.pdf) | [rozwiązanie](2020/e14/e14-2020-06-01/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [e14-2020-06-02](2020/e14/e14-2020-06-02) | [📄](2020/e14/e14-2020-06-02/e14-2020-06-02-arkusz.pdf) | [📋](2020/e14/e14-2020-06-02/e14-2020-06-02-zasady.pdf) | [rozwiązanie](2020/e14/e14-2020-06-02/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2020-06-03](2020/e14/e14-2020-06-03) | [📄](2020/e14/e14-2020-06-03/e14-2020-06-03-arkusz.pdf) | [📋](2020/e14/e14-2020-06-03/e14-2020-06-03-zasady.pdf) | [rozwiązanie](2020/e14/e14-2020-06-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2020-06-04](2020/e14/e14-2020-06-04) | [📄](2020/e14/e14-2020-06-04/e14-2020-06-04-arkusz.pdf) | [📋](2020/e14/e14-2020-06-04/e14-2020-06-04-zasady.pdf) | [rozwiązanie](2020/e14/e14-2020-06-04/rozwiazanie) | `HTML` `CSS` `PHP` `JS` `SQL` |
+
+</details>
+
+<details>
+<summary><b>2019</b> (24)</summary>
+
+| Arkusz | Treść | Zasady | Rozwiązanie | Technologie |
+|---|---|---|---|---|
+| [ee09-2019-06-01](2019/ee09/ee09-2019-06-01) | [📄](2019/ee09/ee09-2019-06-01/ee09-2019-06-01-arkusz.pdf) | [📋](2019/ee09/ee09-2019-06-01/ee09-2019-06-01-zasady.pdf) | [rozwiązanie](2019/ee09/ee09-2019-06-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2019-06-02](2019/ee09/ee09-2019-06-02) | [📄](2019/ee09/ee09-2019-06-02/ee09-2019-06-02-arkusz.pdf) | [📋](2019/ee09/ee09-2019-06-02/ee09-2019-06-02-zasady.pdf) | [rozwiązanie](2019/ee09/ee09-2019-06-02/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [ee09-2019-06-03](2019/ee09/ee09-2019-06-03) | [📄](2019/ee09/ee09-2019-06-03/ee09-2019-06-03-arkusz.pdf) | [📋](2019/ee09/ee09-2019-06-03/ee09-2019-06-03-zasady.pdf) | [rozwiązanie](2019/ee09/ee09-2019-06-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [ee09-2019-06-04](2019/ee09/ee09-2019-06-04) | [📄](2019/ee09/ee09-2019-06-04/ee09-2019-06-04-arkusz.pdf) | [📋](2019/ee09/ee09-2019-06-04/ee09-2019-06-04-zasady.pdf) | [rozwiązanie](2019/ee09/ee09-2019-06-04/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [ee09-2019-06-05](2019/ee09/ee09-2019-06-05) | [📄](2019/ee09/ee09-2019-06-05/ee09-2019-06-05-arkusz.pdf) | [📋](2019/ee09/ee09-2019-06-05/ee09-2019-06-05-zasady.pdf) | [rozwiązanie](2019/ee09/ee09-2019-06-05/rozwiazanie) | `HTML` `CSS` `JS` `SQL` |
+| [ee09-2019-06-06](2019/ee09/ee09-2019-06-06) | [📄](2019/ee09/ee09-2019-06-06/ee09-2019-06-06-arkusz.pdf) | [📋](2019/ee09/ee09-2019-06-06/ee09-2019-06-06-zasady.pdf) | [rozwiązanie](2019/ee09/ee09-2019-06-06/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2019-01-01](2019/e14/e14-2019-01-01) | [📄](2019/e14/e14-2019-01-01/e14-2019-01-01-arkusz.pdf) | [📋](2019/e14/e14-2019-01-01/e14-2019-01-01-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-01-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2019-01-02](2019/e14/e14-2019-01-02) | [📄](2019/e14/e14-2019-01-02/e14-2019-01-02-arkusz.pdf) | [📋](2019/e14/e14-2019-01-02/e14-2019-01-02-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-01-02/rozwiazanie) | `HTML` `CSS` `JS` |
+| [e14-2019-01-03](2019/e14/e14-2019-01-03) | [📄](2019/e14/e14-2019-01-03/e14-2019-01-03-arkusz.pdf) | [📋](2019/e14/e14-2019-01-03/e14-2019-01-03-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-01-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2019-01-04](2019/e14/e14-2019-01-04) | [📄](2019/e14/e14-2019-01-04/e14-2019-01-04-arkusz.pdf) | [📋](2019/e14/e14-2019-01-04/e14-2019-01-04-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-01-04/rozwiazanie) | `HTML` `CSS` `JS` |
+| [e14-2019-01-05](2019/e14/e14-2019-01-05) | [📄](2019/e14/e14-2019-01-05/e14-2019-01-05-arkusz.pdf) | [📋](2019/e14/e14-2019-01-05/e14-2019-01-05-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-01-05/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2019-01-06](2019/e14/e14-2019-01-06) | [📄](2019/e14/e14-2019-01-06/e14-2019-01-06-arkusz.pdf) | [📋](2019/e14/e14-2019-01-06/e14-2019-01-06-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-01-06/rozwiazanie) | `HTML` `CSS` `PHP` |
+| [e14-2019-01-07](2019/e14/e14-2019-01-07) | [📄](2019/e14/e14-2019-01-07/e14-2019-01-07-arkusz.pdf) | [📋](2019/e14/e14-2019-01-07/e14-2019-01-07-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-01-07/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2019-01-08](2019/e14/e14-2019-01-08) | [📄](2019/e14/e14-2019-01-08/e14-2019-01-08-arkusz.pdf) | [📋](2019/e14/e14-2019-01-08/e14-2019-01-08-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-01-08/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2019-01-09](2019/e14/e14-2019-01-09) | [📄](2019/e14/e14-2019-01-09/e14-2019-01-09-arkusz.pdf) | [📋](2019/e14/e14-2019-01-09/e14-2019-01-09-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-01-09/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2019-01-10](2019/e14/e14-2019-01-10) | [📄](2019/e14/e14-2019-01-10/e14-2019-01-10-arkusz.pdf) | [📋](2019/e14/e14-2019-01-10/e14-2019-01-10-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-01-10/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2019-01-11](2019/e14/e14-2019-01-11) | [📄](2019/e14/e14-2019-01-11/e14-2019-01-11-arkusz.pdf) | [📋](2019/e14/e14-2019-01-11/e14-2019-01-11-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-01-11/rozwiazanie) | `HTML` `CSS` `JS` |
+| [e14-2019-01-12](2019/e14/e14-2019-01-12) | [📄](2019/e14/e14-2019-01-12/e14-2019-01-12-arkusz.pdf) | [📋](2019/e14/e14-2019-01-12/e14-2019-01-12-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-01-12/rozwiazanie) | `HTML` `CSS` `JS` |
+| [e14-2019-06-01](2019/e14/e14-2019-06-01) | [📄](2019/e14/e14-2019-06-01/e14-2019-06-01-arkusz.pdf) | [📋](2019/e14/e14-2019-06-01/e14-2019-06-01-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-06-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2019-06-02](2019/e14/e14-2019-06-02) | [📄](2019/e14/e14-2019-06-02/e14-2019-06-02-arkusz.pdf) | [📋](2019/e14/e14-2019-06-02/e14-2019-06-02-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-06-02/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2019-06-03](2019/e14/e14-2019-06-03) | [📄](2019/e14/e14-2019-06-03/e14-2019-06-03-arkusz.pdf) | [📋](2019/e14/e14-2019-06-03/e14-2019-06-03-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-06-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2019-06-04](2019/e14/e14-2019-06-04) | [📄](2019/e14/e14-2019-06-04/e14-2019-06-04-arkusz.pdf) | [📋](2019/e14/e14-2019-06-04/e14-2019-06-04-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-06-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2019-06-05](2019/e14/e14-2019-06-05) | [📄](2019/e14/e14-2019-06-05/e14-2019-06-05-arkusz.pdf) | [📋](2019/e14/e14-2019-06-05/e14-2019-06-05-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-06-05/rozwiazanie) | `HTML` `CSS` `JS` |
+| [e14-2019-06-06](2019/e14/e14-2019-06-06) | [📄](2019/e14/e14-2019-06-06/e14-2019-06-06-arkusz.pdf) | [📋](2019/e14/e14-2019-06-06/e14-2019-06-06-zasady.pdf) | [rozwiązanie](2019/e14/e14-2019-06-06/rozwiazanie) | `HTML` `CSS` `JS` |
+
+</details>
+
+<details>
+<summary><b>2018</b> (10)</summary>
+
+| Arkusz | Treść | Zasady | Rozwiązanie | Technologie |
+|---|---|---|---|---|
+| [e14-2018-01-01](2018/e14/e14-2018-01-01) | [📄](2018/e14/e14-2018-01-01/e14-2018-01-01-arkusz.pdf) | — | [rozwiązanie](2018/e14/e14-2018-01-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2018-01-02](2018/e14/e14-2018-01-02) | [📄](2018/e14/e14-2018-01-02/e14-2018-01-02-arkusz.pdf) | — | [petla-for](2018/e14/e14-2018-01-02/rozwiazanie-petla-for), [petla-while](2018/e14/e14-2018-01-02/rozwiazanie-petla-while) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2018-01-03](2018/e14/e14-2018-01-03) | [📄](2018/e14/e14-2018-01-03/e14-2018-01-03-arkusz.pdf) | — | [rozwiązanie](2018/e14/e14-2018-01-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2018-01-04](2018/e14/e14-2018-01-04) | [📄](2018/e14/e14-2018-01-04/e14-2018-01-04-arkusz.pdf) | — | [rozwiązanie](2018/e14/e14-2018-01-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2018-06-01](2018/e14/e14-2018-06-01) | [📄](2018/e14/e14-2018-06-01/e14-2018-06-01-arkusz.pdf) | [📋](2018/e14/e14-2018-06-01/e14-2018-06-01-zasady.pdf) | [rozwiązanie](2018/e14/e14-2018-06-01/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2018-06-02](2018/e14/e14-2018-06-02) | [📄](2018/e14/e14-2018-06-02/e14-2018-06-02-arkusz.pdf) | [📋](2018/e14/e14-2018-06-02/e14-2018-06-02-zasady.pdf) | [rozwiązanie](2018/e14/e14-2018-06-02/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2018-06-03](2018/e14/e14-2018-06-03) | [📄](2018/e14/e14-2018-06-03/e14-2018-06-03-arkusz.pdf) | [📋](2018/e14/e14-2018-06-03/e14-2018-06-03-zasady.pdf) | [rozwiązanie](2018/e14/e14-2018-06-03/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2018-06-04](2018/e14/e14-2018-06-04) | [📄](2018/e14/e14-2018-06-04/e14-2018-06-04-arkusz.pdf) | [📋](2018/e14/e14-2018-06-04/e14-2018-06-04-zasady.pdf) | [rozwiązanie](2018/e14/e14-2018-06-04/rozwiazanie) | `HTML` `CSS` `PHP` `SQL` |
+| [e14-2018-06-05](2018/e14/e14-2018-06-05) | [📄](2018/e14/e14-2018-06-05/e14-2018-06-05-arkusz.pdf) | [📋](2018/e14/e14-2018-06-05/e14-2018-06-05-zasady.pdf) | [rozwiązanie](2018/e14/e14-2018-06-05/rozwiazanie) | `HTML` `CSS` `JS` |
+| [e14-2018-06-06](2018/e14/e14-2018-06-06) | [📄](2018/e14/e14-2018-06-06/e14-2018-06-06-arkusz.pdf) | [📋](2018/e14/e14-2018-06-06/e14-2018-06-06-zasady.pdf) | [rozwiązanie](2018/e14/e14-2018-06-06/rozwiazanie) | `HTML` `CSS` `JS` |
+
+</details>
+
+### 📝 Testy pisemne (TEORIA)
+
+| Kwalifikacja | Sesje |
+|---|---|
+| EE.09 | [2019-06](TEORIA/2019/ee09/ee09-2019-06), [2020-01](TEORIA/2020/ee09/ee09-2020-01), [2020-06](TEORIA/2020/ee09/ee09-2020-06), [2021-01](TEORIA/2021/ee09/ee09-2021-01), [2021-06](TEORIA/2021/ee09/ee09-2021-06), [2022-01](TEORIA/2022/ee09/ee09-2022-01), [2022-06](TEORIA/2022/ee09/ee09-2022-06), [2023-01](TEORIA/2023/ee09/ee09-2023-01), [2023-06](TEORIA/2023/ee09/ee09-2023-06), [2024-01](TEORIA/2024/ee09/ee09-2024-01), [2024-06](TEORIA/2024/ee09/ee09-2024-06) |
+| E.14 | [2014-06](TEORIA/2014/e14/e14-2014-06), [2014-09](TEORIA/2014/e14/e14-2014-09), [2015-01](TEORIA/2015/e14/e14-2015-01), [2015-06](TEORIA/2015/e14/e14-2015-06), [2015-09](TEORIA/2015/e14/e14-2015-09), [2016-01](TEORIA/2016/e14/e14-2016-01), [2016-06](TEORIA/2016/e14/e14-2016-06), [2016-10](TEORIA/2016/e14/e14-2016-10), [2017-01](TEORIA/2017/e14/e14-2017-01), [2017-06](TEORIA/2017/e14/e14-2017-06), [2018-01](TEORIA/2018/e14/e14-2018-01), [2018-06](TEORIA/2018/e14/e14-2018-06), [2019-01](TEORIA/2019/e14/e14-2019-01), [2019-06](TEORIA/2019/e14/e14-2019-06), [2020-01](TEORIA/2020/e14/e14-2020-01), [2020-06](TEORIA/2020/e14/e14-2020-06), [2021-01](TEORIA/2021/e14/e14-2021-01), [2021-06](TEORIA/2021/e14/e14-2021-06), [2022-01](TEORIA/2022/e14/e14-2022-01), [2022-06](TEORIA/2022/e14/e14-2022-06), [2023-01](TEORIA/2023/e14/e14-2023-01), [2023-06](TEORIA/2023/e14/e14-2023-06), [2024-01](TEORIA/2024/e14/e14-2024-01), [2024-06](TEORIA/2024/e14/e14-2024-06) |
+
+<!-- spis:koniec -->
+
+## ⚖️ Licencja i prawa autorskie
+
+Arkusze egzaminacyjne, zasady oceniania, klucze odpowiedzi i materiały do zadań (pliki `*-arkusz.pdf`, `*-zasady.*`, `*-odpowiedzi.pdf`, `*-pliki.*`, foldery `materialy/` oraz pochodzące z nich pliki w rozwiązaniach) pochodzą z **Centralnej Komisji Egzaminacyjnej (CKE)** i nie są moją własnością. Udostępniam je wyłącznie w celach edukacyjnych, do nauki do egzaminu zawodowego.
+
+Licencja [MIT](LICENSE.txt) obejmuje tylko moje rozwiązania (`rozwiazanie*/`) i skrypty (`sprawdz.py`, `sprawdzarka.py`, `aktualizuj_readme.py`).
+
+**Powodzenia na egzaminie!** 💪

@@ -1,4 +1,4 @@
-"""Odswieza w README.md tabelke postepu i liste nierozwiazanych arkuszy.
+"""Odswieza w README.md tabelke postepu, liste nierozwiazanych arkuszy i spis wszystkich arkuszy.
 
 Uruchom w folderze repo:  python3 aktualizuj_readme.py
 Arkusz liczy sie jako rozwiazany, gdy ma folder zaczynajacy sie od "rozwiazanie" z plikami w srodku.
@@ -10,6 +10,8 @@ import re
 NAZWY = {"inf03": "INF.03", "ee09": "EE.09", "e14": "E.14"}
 START = "<!-- postep:start -->"
 KONIEC = "<!-- postep:koniec -->"
+SPIS_START = "<!-- spis:start -->"
+SPIS_KONIEC = "<!-- spis:koniec -->"
 
 
 def foldery(sciezka):
@@ -25,6 +27,86 @@ def ma_rozwiazanie(folder):
                 if any(not p.startswith(".") for p in pliki):
                     return True
     return False
+
+
+def pliki(folder):
+    """Nazwy plikow (bez ukrytych) w folderze."""
+    return sorted(n for n in os.listdir(folder)
+                  if not n.startswith(".") and os.path.isfile(os.path.join(folder, n)))
+
+
+def technologie(folder):
+    """Technologie uzyte w rozwiazaniach: PHP, JS, SQL."""
+    tech = set()
+    for nazwa in foldery(folder):
+        if not nazwa.startswith("rozwiazanie"):
+            continue
+        for sciezka, _, nazwy in os.walk(os.path.join(folder, nazwa)):
+            for p in nazwy:
+                niska = p.lower()
+                if niska.endswith(".php"):
+                    tech.add("PHP")
+                elif niska.endswith(".js"):
+                    tech.add("JS")
+                elif niska.endswith(".sql") or niska in ("kwerendy.txt", "zapytania.txt", "baza.txt"):
+                    tech.add("SQL")
+                elif niska.endswith((".html", ".htm")):
+                    try:
+                        with open(os.path.join(sciezka, p), encoding="utf-8", errors="ignore") as f:
+                            if "<script" in f.read().lower():
+                                tech.add("JS")
+                    except OSError:
+                        pass
+    return [t for t in ("PHP", "JS", "SQL") if t in tech]
+
+
+def zbuduj_spis(egzaminy):
+    linie = ['<a id="spis-arkuszy"></a>', "", "## 🗂️ Spis arkuszy", "",
+             "Kliknij rok, żeby rozwinąć listę. 📄 – treść zadania, 📋 – zasady oceniania.", ""]
+    for rok in sorted({e[0] for e in egzaminy}, reverse=True):
+        z_roku = [e for e in egzaminy if e[0] == rok]
+        linie += [f"<details>", f"<summary><b>{rok}</b> ({len(z_roku)})</summary>", "",
+                  "| Arkusz | Treść | Zasady | Rozwiązanie | Technologie |",
+                  "|---|---|---|---|---|"]
+        for kw in NAZWY:
+            for r, k, egz, _, _ in z_roku:
+                if k != kw:
+                    continue
+                folder = f"{r}/{k}/{egz}"
+                nazwy_plikow = pliki(folder)
+                tresc = f"[📄]({folder}/{egz}-arkusz.pdf)" if f"{egz}-arkusz.pdf" in nazwy_plikow else "—"
+                zasady = next((p for p in nazwy_plikow if p == f"{egz}-zasady.pdf"), None) \
+                    or next((p for p in nazwy_plikow if p.startswith(f"{egz}-zasady.")), None)
+                zasady = f"[📋]({folder}/{zasady})" if zasady else "—"
+                wersje = [n for n in foldery(folder) if n.startswith("rozwiazanie")]
+                rozw = ", ".join(
+                    f"[{'rozwiązanie' if n == 'rozwiazanie' else n[len('rozwiazanie-'):]}]({folder}/{n})"
+                    for n in wersje) or "—"
+                tech = " ".join(f"`{t}`" for t in ["HTML", "CSS"] + technologie(folder))
+                linie.append(f"| [{egz}]({folder}) | {tresc} | {zasady} | {rozw} | {tech} |")
+        linie += ["", "</details>", ""]
+
+    if os.path.isdir("TEORIA"):
+        linie += ["### 📝 Testy pisemne (TEORIA)", "", "| Kwalifikacja | Sesje |", "|---|---|"]
+        for kw in NAZWY:
+            sesje = []
+            for rok in foldery("TEORIA"):
+                if os.path.isdir(os.path.join("TEORIA", rok, kw)):
+                    for t in foldery(os.path.join("TEORIA", rok, kw)):
+                        sesje.append(f"[{t[len(kw) + 1:]}](TEORIA/{rok}/{kw}/{t})")
+            if sesje:
+                linie.append(f"| {NAZWY[kw]} | {', '.join(sesje)} |")
+        linie.append("")
+    return "\n".join(linie)
+
+
+def podmien(tekst, start, koniec, tresc):
+    if start not in tekst or koniec not in tekst:
+        print(f"Brak znacznikow {start} i {koniec} w README.md – pomijam tę sekcję")
+        return tekst
+    przed = tekst.split(start)[0]
+    po = tekst.split(koniec)[1]
+    return przed + start + "\n" + tresc + "\n" + koniec + po
 
 
 def zbierz_egzaminy():
@@ -96,15 +178,11 @@ def zbuduj_sekcje(egzaminy, teoria):
 def main():
     with open("README.md", encoding="utf-8") as f:
         tekst = f.read()
-    if START not in tekst or KONIEC not in tekst:
-        print(f"Brak znacznikow {START} i {KONIEC} w README.md")
-        return
-    przed = tekst.split(START)[0]
-    po = tekst.split(KONIEC)[1]
     egzaminy = zbierz_egzaminy()
-    nowy = przed + START + "\n" + zbuduj_sekcje(egzaminy, policz_teorie()) + "\n" + KONIEC + po
+    tekst = podmien(tekst, START, KONIEC, zbuduj_sekcje(egzaminy, policz_teorie()))
+    tekst = podmien(tekst, SPIS_START, SPIS_KONIEC, zbuduj_spis(egzaminy))
     with open("README.md", "w", encoding="utf-8") as f:
-        f.write(nowy)
+        f.write(tekst)
     rozw = sum(1 for e in egzaminy if e[3])
     print(f"README zaktualizowane: {rozw}/{len(egzaminy)} arkuszy rozwiązanych.")
 
