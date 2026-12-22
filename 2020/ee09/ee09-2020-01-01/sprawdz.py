@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2020-01-01", baza="wedkowanie", import_sql="baza.sql")
+start("ee09-2020-01-01", baza="wedkowanie", import_sql="baza.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -22,55 +22,78 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: id, nazwa, wystepowanie z tabeli ryby dla styl_zycia = 2 (3 rekordy: Karp, Leszcz, Lin)",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=3,
-        nazwy_kolumn=["id", "nazwa", "wystepowanie"],
-        wszystkie_wiersze=[
-            (2, "Karp", "stawy, jeziora"),
-            (7, "Leszcz", "jeziora"),
-            (8, "Lin", "jeziora"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=3,
+            kolumn=3,
+            nazwy_kolumn=["id", "nazwa", "wystepowanie"],
+            wszystkie_wiersze=[
+                (2, "Karp", "stawy, jeziora"),
+                (7, "Leszcz", "jeziora"),
+                (8, "Lin", "jeziora"),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT id, nazwa, wystepowanie FROM ryby WHERE styl_zycia = 2",
+            przed="UPDATE ryby SET styl_zycia = 2 WHERE id = 5; UPDATE ryby SET styl_zycia = 1 WHERE id = 8",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: akwen i wojewodztwo z tabeli lowisko dla rodzaj = 2 lub 3 (4 rekordy)",
-    zapytanie(
-        2,
-        wierszy=4,
-        kolumn=2,
-        nazwy_kolumn=["akwen", "wojewodztwo"],
-        wszystkie_wiersze=[
-            ("Zbiornik Bukowka", "Dolnoslaskie"),
-            ("Jeziorko Bartbetowskie", "Warminsko-Mazurskie"),
-            ("Warta-Obrzycko", "Wielkopolskie"),
-            ("Przemsza k. Okradzinowa", "Slaskie"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=4,
+            kolumn=2,
+            nazwy_kolumn=["akwen", "wojewodztwo"],
+            wszystkie_wiersze=[
+                ("Zbiornik Bukowka", "Dolnoslaskie"),
+                ("Jeziorko Bartbetowskie", "Warminsko-Mazurskie"),
+                ("Warta-Obrzycko", "Wielkopolskie"),
+                ("Przemsza k. Okradzinowa", "Slaskie"),
+            ],
+            kolejnosc=False,
+        ),
+        # łowisko morskie (rodzaj 1), którego nie ma w danych z arkusza
+        zapytanie_jak_wzor(
+            2,
+            "SELECT akwen, wojewodztwo FROM lowisko WHERE rodzaj = 2 OR rodzaj = 3",
+            przed="UPDATE lowisko SET rodzaj = 1 WHERE id = 2; UPDATE lowisko SET rodzaj = 2 WHERE id = 5",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa z tabeli ryby dla ryb bez okresu ochronnego (od_miesiaca = 0) z użyciem relacji (5 rekordów)",
-    zapytanie(
-        3,
-        wierszy=5,
-        kolumn=1,
-        nazwy_kolumn=["nazwa"],
-        wszystkie_wiersze=[
-            ("Karp",),
-            ("Okon",),
-            ("Dorsz",),
-            ("Leszcz",),
-            ("Lin",),
-        ],
-        kolejnosc=False,
-        sql_zawiera=[r"ryby", r"okres_ochronny", r"ryby_id"],
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=5,
+            kolumn=1,
+            nazwy_kolumn=["nazwa"],
+            wszystkie_wiersze=[
+                ("Karp",),
+                ("Okon",),
+                ("Dorsz",),
+                ("Leszcz",),
+                ("Lin",),
+            ],
+            kolejnosc=False,
+            sql_zawiera=[r"ryby", r"okres_ochronny", r"ryby_id"],
+        ),
+        # w danych z arkusza okres_ochronny.id = Ryby_id, więc zła relacja daje ten sam wynik
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nazwa FROM ryby JOIN okres_ochronny ON ryby.id = okres_ochronny.Ryby_id WHERE od_miesiaca = 0",
+            przed="UPDATE okres_ochronny SET Ryby_id = 9 - Ryby_id",
+        ),
     ),
 )
 
@@ -117,29 +140,15 @@ def _rozne_bloki(*bloki):
     return True, ""
 
 
-def _link_zewnetrzny(cel, tekst, domena):
-    if isinstance(cel, ElementRef):
-        if cel.tag is None:
-            return False, f"nie znaleziono bloku: {cel.opis}"
-        korzen = cel.tag
-    else:
-        korzen = cel.soup
-    for a in korzen.find_all("a"):
-        href = (a.get("href") or "").strip().lower()
-        t = normalizuj_tekst(a.get_text(" ", strip=True))
-        if normalizuj_tekst(tekst) in t and domena.lower() in href:
-            return True, ""
-    return False, f"brak odnośnika {tekst!r} prowadzącego do {domena}"
-
-
-def _wiersze_w_osobnych_liniach():
+def _wiersze_w_osobnych_liniach(*oczekiwane):
+    """Czy każdy wiersz jest osobną linią bloku prawego (podział na linie jak w przeglądarce: <br>, akapity...)?"""
     if b_prawy.tag is None:
         return False, "brak bloku prawego"
-    html_p = str(b_prawy.tag)
-    m = re.search(r"Karp(.*?)Lin", html_p, re.I | re.S)
-    if not m or not re.search(r"<(?:br|p|div|li|tr)\b", m.group(1), re.I):
-        return False, "wiersze ze skryptu nie są rozdzielone na osobne linie (<br>, <p>, <div> lub <li>)"
-    return True, ""
+    kod = re.sub(r"\s+", " ", str(b_prawy.tag))
+    kod = re.sub(r"<br[^>]*>|</?(?:p|div|ol|ul|li|table|tr|h\d|section|article)\b[^>]*>", "\n", kod)
+    linie = [normalizuj_tekst(re.sub(r"<[^>]+>", "", linia)) for linia in kod.split("\n")]
+    brak = [w for w in oczekiwane if normalizuj_tekst(w) not in linie]
+    return not brak, f"brak osobnej linii {brak[0]!r}" if brak else ""
 
 
 kryterium(
@@ -170,11 +179,11 @@ kryterium(
 
 kryterium(
     "R.2.5",
-    "h2 'Wędkuj z nami!' (baner), h3 'Ryby spokojnego żeru (białe)' (prawy), paragraf w stopce",
+    "h2 'Wędkuj z nami!' (baner), h3 'Ryby spokojnego żeru (białe)' (prawy), paragraf z numerem PESEL w stopce",
     wszystkie(
         html_tekst(b_baner, "h2", "Wędkuj z nami!"),
         html_tekst(b_prawy, "h3", "Ryby spokojnego żeru (białe)"),
-        html_element(b_stopka, "p", min_ile=1),
+        html_podpis(b_stopka, "p", "Stronę wykonał:"),
     ),
 )
 
@@ -205,13 +214,13 @@ recznie("R.3.1", "Strona po uruchomieniu w przeglądarce ma układ w pełni zgod
 kryterium(
     "R.3.2",
     "Odnośnik 'Odwiedź także' otwiera stronę wedkuje.pl",
-    _link_zewnetrzny(b_prawy, "Odwiedź także", "wedkuje.pl"),
+    html_link_zewnetrzny(b_prawy, ["wedkuje.pl", "www.wedkuje.pl"], "Odwiedź także"),
 )
 
 kryterium(
     "R.3.3",
     "Odnośnik 'Polski Związek Wędkarski' otwiera stronę www.pzw.org.pl",
-    _link_zewnetrzny(b_prawy, "Polski Związek Wędkarski", "www.pzw.org.pl"),
+    html_link_zewnetrzny(b_prawy, "www.pzw.org.pl", "Polski Związek Wędkarski"),
 )
 
 kryterium(
@@ -359,17 +368,10 @@ kryterium(
 kryterium(
     "R.5.6",
     "Skrypt wyświetla każdy wiersz w osobnej linii wg wzoru: '<id>. <nazwa>, występuje w: <wystepowanie>'",
-    wszystkie(
-        _wiersze_w_osobnych_liniach(),
-        html_tekst(
-            b_prawy,
-            None,
-            [
-                "2. Karp, występuje w: stawy, jeziora",
-                "7. Leszcz, występuje w: jeziora",
-                "8. Lin, występuje w: jeziora",
-            ],
-        ),
+    _wiersze_w_osobnych_liniach(
+        "2. Karp, występuje w: stawy, jeziora",
+        "7. Leszcz, występuje w: jeziora",
+        "8. Lin, występuje w: jeziora",
     ),
 )
 
