@@ -1,10 +1,12 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2020-01-02", baza="samochody", import_sql="baza.sql", uzytkownicy=["joanna"])
+start("ee09-2020-01-02", baza="samochody", import_sql="baza.sql", uzytkownicy=["joanna"], bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,20 +23,41 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: model, kolor, stan z tabeli samochody dla rocznik > 2010 (4 rekordy)",
-    zapytanie(
-        1,
-        wierszy=4,
-        kolumn=3,
-        nazwy_kolumn=["model", "kolor", "stan"],
-        wszystkie_wiersze=[
-            ("Punto", "czerwony", "bardzo dobry"),
-            ("Corsa", "grafitowy", "bardzo dobry"),
-            ("Corolla", "czerwony", "bardzo dobry"),
-            ("Corolla", "szary", "dobry"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=4,
+            kolumn=3,
+            nazwy_kolumn=["model", "kolor", "stan"],
+            wszystkie_wiersze=[
+                ("Punto", "czerwony", "bardzo dobry"),
+                ("Corsa", "grafitowy", "bardzo dobry"),
+                ("Corolla", "czerwony", "bardzo dobry"),
+                ("Corolla", "szary", "dobry"),
+            ],
+            kolejnosc=False,
+        ),
+        # samochody z roczników 2010 i 2011, których nie ma w danych z arkusza
+        zapytanie_jak_wzor(
+            1,
+            "SELECT model, kolor, stan FROM samochody WHERE rocznik > 2010",
+            przed="UPDATE samochody SET rocznik = 2010 WHERE id = 2; UPDATE samochody SET rocznik = 2011 WHERE id = 5",
+        ),
     ),
 )
+
+
+def _tylko_yaris():
+    """Zapytanie 2 zmienia kolor wszystkich samochodów modelu Yaris i żadnego innego (nazwa koloru może mieć literówkę)."""
+    kolory = sql_wiersze("SELECT kolor FROM samochody WHERE model = 'Yaris'")
+    if not kolory or kolory[0][0] is None:
+        return False, "pole kolor dla modelu Yaris jest puste (NULL)"
+    return zapytanie_jak_wzor(
+        2,
+        f"UPDATE samochody SET kolor = {sprawdzarka._stan.conn.escape(kolory[0][0])} WHERE model = 'Yaris'",
+        przed="UPDATE samochody SET model = 'Yaris' WHERE id = 5; UPDATE samochody SET model = 'Auris' WHERE id = 8",
+    )
+
 
 kryterium(
     "R.1.4",
@@ -49,10 +72,7 @@ kryterium(
                 f"kolor Yaris to {w[0][0]!r}, oczekiwano 'ciemny niebieski'",
             ),
         ),
-        sql_sprawdz(
-            "SELECT COUNT(*) FROM samochody WHERE model != 'Yaris' AND kolor LIKE '%ciem%'",
-            wartosc=0,
-        ),
+        _tylko_yaris(),
     ),
 )
 
@@ -62,6 +82,7 @@ kryterium(
     wszystkie(
         zapytanie(3, sql_zawiera=[r"CREATE\s+USER", r"joanna", r"localhost", r"joan87\$"]),
         sql_uzytkownik("joanna", host="localhost"),
+        sql_haslo("joanna", "joan87$", host="localhost"),
     ),
 )
 
@@ -108,10 +129,13 @@ def _rozne_bloki(*bloki):
     return True, ""
 
 
+SEL_PRZYCISK = "button, input[type='button'], input[type='submit']"
+
+
 def _przycisk_oblicz():
     if b_glowny_k.tag is None:
         return False, "brak bloku głównego na kalkulacja.html"
-    for el in b_glowny_k.tag.select("button, input[type='button'], input[type='submit']"):
+    for el in b_glowny_k.tag.select(SEL_PRZYCISK):
         etyk = el.get("value") if el.name == "input" else el.get_text(" ", strip=True)
         if normalizuj_tekst(etyk) == "oblicz":
             return True, ""
@@ -159,17 +183,17 @@ kryterium(
 
 kryterium(
     "R.2.5",
-    "h2 'Witamy na stacji paliw!' (baner), h2 'Oferujemy paliwa:' lub 'Oblicz, ile litrów musisz zatankować' (główny) oraz paragraf w stopce lewej",
+    "h2 'Witamy na stacji paliw!' (baner), h2 'Oferujemy paliwa:' lub 'Oblicz, ile litrów musisz zatankować' (główny) oraz paragraf z numerem PESEL w stopce lewej",
     ktorykolwiek(
         wszystkie(
             html_tekst(b_baner_i, "h2", "Witamy na stacji paliw!"),
             html_tekst(b_glowny_i, "h2", "Oferujemy paliwa:"),
-            html_element(b_sl_i, "p", min_ile=1),
+            html_podpis(b_sl_i, "p", "Stronę opracował:"),
         ),
         wszystkie(
             html_tekst(b_baner_k, "h2", "Witamy na stacji paliw!"),
             html_tekst(b_glowny_k, "h2", "Oblicz, ile litrów musisz zatankować"),
-            html_element(b_sl_k, "p", min_ile=1),
+            html_podpis(b_sl_k, "p", "Stronę opracował:"),
         ),
     ),
 )
@@ -194,7 +218,15 @@ kryterium(
     "Na index.html w bloku głównym tabela 3x2 (<table>, <tr>, <td>) z ofertą paliw",
     wszystkie(
         html_tabela(b_glowny_i, wierszy=3, kolumn=2, wymagaj_td=True),
-        html_tekst(b_glowny_i, "table td, table th", ["Rodzaj", "Cena", "Benzyna", "4 zł", "Olej napędowy", "3,8 zł"]),
+        html_wiersze_tabeli(
+            b_glowny_i,
+            [
+                ("Rodzaj", "Cena"),
+                ("Benzyna", re.compile(r"^4([.,]00?)? ?z[łl]$", re.I)),
+                ("Olej napędowy", re.compile(r"^3[.,]80? ?z[łl]$", re.I)),
+            ],
+            tylko_te=True,
+        ),
     ),
 )
 
@@ -240,7 +272,7 @@ kryterium(
 kryterium(
     "R.3.4",
     "Po wciśnięciu przycisku wywoływana jest funkcja ze skryptu",
-    html_zdarzenie(b_glowny_k, "button, input[type='button'], input[type='submit']", "onclick"),
+    html_zdarzenie(b_glowny_k, SEL_PRZYCISK, "onclick", istnieje_funkcja=True),
 )
 
 kryterium(
@@ -360,8 +392,43 @@ kryterium(
 )
 
 # ---------------------------------------------------------------------------
-# R.5 Skrypt
+# R.5 Skrypt (uruchamiany w przeglądarce)
 # ---------------------------------------------------------------------------
+
+SEL_POLE = "input:not([type='button']):not([type='submit']):not([type='reset'])"
+
+# Oznacza pola, których wartość odczytuje skrypt
+_SLEDZ_ODCZYT = """
+for (const w of ['value', 'valueAsNumber']) {
+    const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, w);
+    Object.defineProperty(HTMLInputElement.prototype, w, {...d, get() { this.dataset.odczyt = 1; return d.get.call(this); }});
+}
+"""
+_ZAPISZ_ODCZYT = "document.querySelectorAll('[data-odczyt]').forEach(e => { e.dataset.pobrano = 1; });"
+
+
+def _oblicz(dystans, spalanie):
+    """Strona kalkulacja.html po wpisaniu wartości do pól i wciśnięciu przycisku OBLICZ."""
+    return uruchom_js(s_k, [
+        ("js", _SLEDZ_ODCZYT),
+        ("wpisz", (SEL_POLE, 0), dystans),
+        ("wpisz", (SEL_POLE, 1), spalanie),
+        ("klik", SEL_PRZYCISK, "OBLICZ"),
+        ("js", _ZAPISZ_ODCZYT),
+    ])
+
+
+def _jest_liczba(strona, oczekiwana):
+    """Czy skrypt wypisał oczekiwaną liczbę (na stronie lub w komunikacie), np. 14 albo 14.000000000000002?"""
+    if strona.blad:
+        return False, strona.blad
+    tekst = " ".join([strona.soup.body.get_text(" "), *strona.alerty])
+    liczby = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", tekst)]
+    return any(abs(x - oczekiwana) < 0.001 for x in liczby), f"{strona.nazwa}: skrypt nie wypisał wyniku {oczekiwana}"
+
+
+s_14 = _oblicz(200, 7)
+s_21 = _oblicz(350, 6)
 
 kryterium(
     "R.5.1",
@@ -375,6 +442,7 @@ kryterium(
     wszystkie(
         js_zawiera(s_k, r"\.value", regex=True),
         js_zawiera(s_k, r"getElementById|querySelector|getElementsBy", regex=True),
+        html_element(s_14, f"{SEL_POLE}[data-pobrano]", dokladnie=2),
     ),
 )
 
@@ -382,8 +450,9 @@ kryterium(
     "R.5.3",
     "Skrypt oblicza ilość potrzebnego paliwa na podstawie drogi i spalania (np. droga * spalanie / 100)",
     wszystkie(
-        js_zawiera(s_k, r"\*", regex=True),
-        js_zawiera(s_k, r"/\s*100\b|\*\s*0\.01\b", regex=True),
+        # 200 km przy 7 l/100 km (jak na obrazie 1) to 14 l, a 350 km przy 6 l/100 km to 21 l
+        _jest_liczba(s_14, 14),
+        _jest_liczba(s_21, 21),
     ),
 )
 
@@ -391,9 +460,8 @@ kryterium(
     "R.5.4",
     "Skrypt wypisuje wynik pod przyciskiem wg wzoru: 'Potrzebujesz: <wartość> litrów paliwa'",
     wszystkie(
-        js_zawiera(s_k, r"innerHTML|textContent|innerText", regex=True),
-        js_zawiera(s_k, r"Potrzebujesz:", regex=True, bez_wielkosci=True),
-        js_zawiera(s_k, r"litr[oó]w paliwa", regex=True, bez_wielkosci=True),
+        html_tekst_po(s_14, SEL_PRZYCISK, re.compile(r"Potrzebujesz: ?\d+([.,]\d+)? ?litr[oó]w paliwa", re.I)),
+        (not s_14.wyslano, "przycisk wysyła formularz, więc strona się przeładowuje i wynik znika"),
     ),
 )
 
