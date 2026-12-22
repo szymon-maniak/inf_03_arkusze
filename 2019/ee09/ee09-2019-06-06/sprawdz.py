@@ -1,10 +1,12 @@
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2019-06-06", baza="ratownictwo", import_sql="baza3.sql", uzytkownicy=["anna"])
+start("ee09-2019-06-06", baza="ratownictwo", import_sql="baza3.sql", uzytkownicy=["anna"], bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -347,6 +349,18 @@ kryterium(
 
 s_post = wyslij_formularz("pogotowie.html", ["2", "3", "Krakow, Florianska 10"])
 
+# PHP domyślnie używa strefy UTC, ale w php.ini lub w skrypcie może być ustawiony czas lokalny
+TERAZ = [datetime.now(timezone.utc), datetime.now(), datetime.now(ZoneInfo("Europe/Warsaw"))]
+
+
+def _aktualny_czas(czas):
+    """Czy czas zapisany w bazie różni się od aktualnego najwyżej o 2 minuty?"""
+    if not isinstance(czas, timedelta):
+        return False
+    roznice = [(czas.total_seconds() - (t.hour * 3600 + t.minute * 60 + t.second)) % 86400 for t in TERAZ]
+    return any(min(r, 86400 - r) <= 120 for r in roznice)
+
+
 kryterium(
     "R.5.1",
     "Skrypt PHP w zgloszenie.php działa bez błędów i łączy się z bazą ratownictwo",
@@ -381,8 +395,8 @@ kryterium(
             "AND adres = 'Krakow, Florianska 10' AND pilne = 0",
             wierszy=1,
             warunek_wierszy=lambda w: (
-                w[0][0] is not None and int(w[0][0]) >= 8 and w[0][5] is not None,
-                "dodany rekord z formularza nie ma poprawnego id lub czasu zgłoszenia",
+                w[0][0] is not None and int(w[0][0]) >= 8 and _aktualny_czas(w[0][5]),
+                f"dodany rekord z formularza nie ma automatycznego id lub aktualnego czasu (id: {w[0][0]}, czas: {w[0][5]})",
             ),
         ),
     ),
