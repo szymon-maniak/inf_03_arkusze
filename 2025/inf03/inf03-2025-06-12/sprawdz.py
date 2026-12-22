@@ -2,10 +2,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2025-06-12", baza="medica")
+start("inf03-2025-06-12", baza="medica", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy medica udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -13,30 +12,54 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa, cena, opis wszystkich abonamentów (3 rekordy: Standard, Premium, Dziecko)",
-    zapytanie(1, wierszy=3, kolumn=3, nazwy_kolumn=["nazwa", "cena", "opis"], warunek_wierszy=lambda w: ({r[0] for r in w} == {"Standard", "Premium", "Dziecko"}, f"nazwy: {[r[0] for r in w]}")),
+    wszystkie(
+        zapytanie(1, wierszy=3, kolumn=3, warunek_wierszy=lambda w: ({r[0] for r in w} == {"Standard", "Premium", "Dziecko"}, f"nazwy: {[r[0] for r in w]}")),
+        zapytanie_jak_wzor(
+            1, "SELECT nazwa, cena, opis FROM abonamenty", przed="INSERT INTO abonamenty (nazwa, cena, opis) VALUES ('Senior', 900, 'Test')"
+        ),
+    ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: średnia cena abonamentów zaokrąglona do 2 miejsc (alias Srednio_abonament) - 266,67",
-    zapytanie(2, wierszy=1, kolumn=1, nazwy_kolumn=["Srednio_abonament"], warunek_wierszy=lambda w: (abs(float(w[0][0]) - 266.67) < 0.005, f"wartość {w[0][0]}")),
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=1, nazwy_kolumn=["Srednio_abonament"], wartosc=266.67),
+        zapytanie_jak_wzor(2, "SELECT ROUND(AVG(cena), 2) FROM abonamenty", przed="UPDATE abonamenty SET cena = 777 WHERE id = 1"),
+    ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: nazwa abonamentu i cecha dla id = 1 (6 rekordów: Standard, cechy: Lekarz POZ, Endokrynolog, Kardiolog, Ginekolog, Urolog, Podstawowe badania laboratoryjne)",
-    zapytanie(
-        3,
-        wierszy=6,
-        kolumn=2,
-        warunek_wierszy=lambda w: (
-            {r[0] for r in w} == {"Standard"} and {r[1] for r in w} == {"Lekarz POZ", "Endokrynolog", "Kardiolog", "Ginekolog", "Urolog", "Podstawowe badania laboratoryjne"},
-            f"wiersze: {w}",
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=6,
+            kolumn=2,
+            warunek_wierszy=lambda w: (
+                {r[0] for r in w} == {"Standard"} and {r[1] for r in w} == {"Lekarz POZ", "Endokrynolog", "Kardiolog", "Ginekolog", "Urolog", "Podstawowe badania laboratoryjne"},
+                f"wiersze: {w}",
+            ),
+        ),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT nazwa, cecha FROM abonamenty JOIN szczegolyabonamentu ON abonamenty.id = Abonamenty_id "
+            "JOIN cechy ON cechy.id = Cechy_id WHERE abonamenty.id = 1",
+            przed="UPDATE abonamenty SET nazwa = 'Zwykły' WHERE id = 1; UPDATE szczegolyabonamentu SET Abonamenty_id = 1 WHERE id = 8",
         ),
     ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: nazwa i opis abonamentów ze słowami 'zdrowie' lub 'opieką' (2 rekordy: Standard, Dziecko)",
-    zapytanie(4, wierszy=2, kolumn=2, nazwy_kolumn=["nazwa", "opis"], warunek_wierszy=lambda w: ({r[0] for r in w} == {"Standard", "Dziecko"}, f"nazwy: {[r[0] for r in w]}")),
+    wszystkie(
+        zapytanie(4, wierszy=2, kolumn=2, warunek_wierszy=lambda w: ({r[0] for r in w} == {"Standard", "Dziecko"}, f"nazwy: {[r[0] for r in w]}")),
+        zapytanie_jak_wzor(
+            4,
+            "SELECT nazwa, opis FROM abonamenty WHERE opis LIKE '%zdrowie%' OR opis LIKE '%opieką%'",
+            przed="INSERT INTO abonamenty (nazwa, cena, opis) VALUES ('A', 1, 'Dbamy o zdrowie'), ('B', 1, 'zdrowie i sport'), "
+            "('C', 1, 'Otaczamy opieką'), ('D', 1, 'opieką otaczamy dzieci'), ('E', 1, 'Zdrowy sen'), ('F', 1, 'Opieka medyczna')",
+        ),
+    ),
 )
 
 # Strona medica.php
@@ -77,7 +100,7 @@ kryterium(
     "Działające połączenie z styl.css, formatowanie jedynie z tego arkusza",
     html_arkusz_css(s_get, "styl.css", tylko_zewnetrzny=True, sprawdz_selektory=True),
 )
-kryterium("R.3.3", "Odnośnik 'Dowiedz się więcej' otwiera opis.html", html_link(s_get, href="opis.html", tekst="Dowiedz się więcej"))
+kryterium("R.3.3", "Odnośnik 'Dowiedz się więcej' otwiera opis.html", wszystkie(plik_istnieje("opis.html"), html_link(s_get, href="opis.html", tekst="Dowiedz się więcej")))
 
 # R.4 Styl CSS witryny internetowej
 kryterium("R.4.1", "*: font-family Georgia", css("styl.css", "*", "font-family", "Georgia"))
@@ -176,12 +199,10 @@ kryterium(
     ),
 )
 def _pakiety_ok(w):
-    tekst = b_article.tag.get_text(" ", strip=True) if b_article.tag is not None else ""
-    for nazwa, cena in w:
-        formaty = {str(cena), str(cena).rstrip("0").rstrip("."), str(int(cena)) if float(cena).is_integer() else str(cena)}
-        if not any(f"Pakiet {nazwa} - cena {c} zł" in tekst for c in formaty):
-            return False, f"w bloku artykułu brak tekstu 'Pakiet {nazwa} - cena {cena} zł'"
-    return len(w) == 3, "oczekiwano 3 abonamentów"
+    return wszystkie(
+        (len(w) == 3, "oczekiwano 3 abonamentów"),
+        *(html_tekst(b_article, None, f"Pakiet {nazwa} - cena {cena} zł") for nazwa, cena in w),
+    )
 
 
 kryterium(
@@ -197,7 +218,17 @@ kryterium(
 kryterium("R.5.6", "Skrypt 2: pierwsza sekcja - wiersze zwrócone zapytaniem dla abonamentu o id 1", _cechy_sekcji(1, b_sek[0]))
 kryterium("R.5.7", "Skrypt 2: druga sekcja - wiersze zwrócone zapytaniem dla abonamentu o id 2", _cechy_sekcji(2, b_sek[1]))
 kryterium("R.5.8", "Skrypt 2: trzecia sekcja - wiersze zwrócone zapytaniem dla abonamentu o id 3", _cechy_sekcji(3, b_sek[2]))
-kryterium("R.5.9", "Skrypt 2 wyświetla wiersze w elemencie listy (tylko cecha)", wszystkie(*(html_element(b, "ul li", min_ile=1) for b in b_sek)))
+
+
+def _tylko_cechy():
+    """Czy treścią każdego elementu listy w sekcjach jest sama cecha (bez nazwy abonamentu)?"""
+    cechy = {normalizuj_tekst(c) for (c,) in sql_wiersze("SELECT cecha FROM cechy")}
+    elementy = [li.get_text(" ", strip=True) for b in b_sek if b.tag is not None for li in b.tag.select("ul li")]
+    inne = [e for e in elementy if normalizuj_tekst(e) not in cechy]
+    return bool(elementy) and not inne, f"element listy to nie sama cecha: {inne[0]!r}" if inne else "w sekcjach brak elementów listy"
+
+
+kryterium("R.5.9", "Skrypt 2 wyświetla wiersze w elemencie listy (tylko cecha)", _tylko_cechy())
 kryterium("R.5.10", "Zastosowana zmienna oraz znaczące nazewnictwo", php_zmienna(S))
 
 kryterium("Pliki", "Plik przeglądarka.txt istnieje i nie jest pusty", przegladarka_ok())
