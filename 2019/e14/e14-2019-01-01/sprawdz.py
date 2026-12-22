@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-01-01", baza="dane", import_sql="dane.sql")
+start("e14-2019-01-01", baza="dane", import_sql="dane.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -36,24 +36,42 @@ kryterium(
 kryterium(
     "R.1.4",
     "Zapytanie 2: tytul i nazwa (relacja filmy-gatunki) dla ocena = 6 (Milczenie, W starym, dobrym stylu)",
-    zapytanie(
-        2,
-        wierszy=2,
-        kolumn=2,
-        nazwy_kolumn=["tytul", "nazwa"],
-        zawiera_wiersz=[("Milczenie", "dramat"), ("W starym, dobrym stylu", "komedia")],
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=2,
+            nazwy_kolumn=["tytul", "nazwa"],
+            zawiera_wiersz=[("Milczenie", "dramat"), ("W starym, dobrym stylu", "komedia")],
+        ),
+        # w danych z arkusza 6 to najwyższa ocena
+        zapytanie_jak_wzor(
+            2,
+            "SELECT tytul, nazwa FROM filmy JOIN gatunki ON filmy.gatunki_id = gatunki.id WHERE ocena = 6",
+            przed="INSERT INTO filmy (id, gatunki_id, rezyserzy_id, tytul, rok, ocena) VALUES "
+            "(20, 1, 2, 'Test A', 2016, 7), (21, 4, 1, 'Test B', 2015, 6), (22, 5, 6, 'Test C', 2017, 16)",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: tytul i rok dla dramatów (gatunki_id = 3) o ocenie 5 (Sully, 2016)",
-    zapytanie(
-        3,
-        wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["tytul", "rok"],
-        zawiera_wiersz=[("Sully", 2016)],
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["tytul", "rok"],
+            zawiera_wiersz=[("Sully", 2016)],
+        ),
+        # w danych z arkusza są tylko dwa dramaty, z ocenami 5 i 6
+        zapytanie_jak_wzor(
+            3,
+            "SELECT tytul, rok FROM filmy WHERE gatunki_id = 3 AND ocena = 5",
+            przed="INSERT INTO filmy (id, gatunki_id, rezyserzy_id, tytul, rok, ocena) VALUES "
+            "(20, 3, 1, 'Test A', 2016, 4), (21, 3, 2, 'Test B', 2015, 5), (22, 2, 3, 'Test C', 2016, 5)",
+        ),
     ),
 )
 
@@ -176,15 +194,27 @@ kryterium(
     ),
 )
 
+
+def _przycisk(napis, selektor):
+    """Czy przycisk z podanym napisem pasuje do selektora (ma właściwy typ)?"""
+    if b_p2.tag is None:
+        return False, "nie znaleziono drugiego panelu prawego"
+    for el in b_p2.tag.select(selektor):
+        tekst = el.get("value", "") if el.name == "input" else el.get_text(" ", strip=True)
+        if normalizuj_tekst(tekst) == normalizuj_tekst(napis):
+            return True, ""
+    return False, f"przycisk {napis} nie ma właściwego typu"
+
+
 kryterium(
     "R.3.3",
     "Przycisk CZYŚĆ (reset) czyści formularz, przycisk DODAJ jest typu submit",
     wszystkie(
         ktorykolwiek(
-            html_element(b_p2, "input[type='reset'], button[type='reset']", min_ile=1),
-            html_zdarzenie(b_p2, "button, input", "onclick"),
+            _przycisk("CZYŚĆ", "input[type='reset'], button[type='reset']"),
+            _przycisk("CZYŚĆ", "input[type='button'][onclick], button[type='button'][onclick]"),
         ),
-        html_element(b_p2, "input[type='submit'], button[type='submit'], button:not([type])", min_ile=1),
+        _przycisk("DODAJ", "input[type='submit'], button[type='submit'], button:not([type])"),
     ),
 )
 
@@ -199,7 +229,7 @@ kryterium(
     "Odnośniki: 'Pobierz obraz' -> kadr.jpg oraz 'Sprawdź repertuar kin' -> repertuar-kin.pl",
     wszystkie(
         html_link(b_lewy, href="kadr.jpg", tekst="Pobierz obraz", wzgledna=True),
-        html_tekst(b_lewy, "a[href*='repertuar-kin.pl']", "Sprawdź repertuar kin"),
+        html_link_zewnetrzny(b_lewy, "repertuar-kin.pl", "Sprawdź repertuar kin"),
         plik_istnieje("kadr.jpg"),
     ),
 )
