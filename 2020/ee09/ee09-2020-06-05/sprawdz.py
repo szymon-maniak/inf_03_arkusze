@@ -1,10 +1,12 @@
+import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2020-06-05", baza="egzamin2", import_sql="egzamin2.sql", uzytkownicy=["fryzjer"])
+start("ee09-2020-06-05", baza="egzamin2", import_sql="egzamin2.sql", uzytkownicy=["fryzjer"], bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -21,23 +23,38 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: imie i nazwisko z tabeli kadra dla stanowisko = 'fryzjer' (1 rekord: Katarzyna Nowak)",
-    zapytanie(
-        1,
-        wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["imie", "nazwisko"],
-        wszystkie_wiersze=[("Katarzyna", "Nowak")],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["imie", "nazwisko"],
+            wszystkie_wiersze=[("Katarzyna", "Nowak")],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT imie, nazwisko FROM kadra WHERE stanowisko = 'fryzjer'",
+            przed="UPDATE kadra SET stanowisko = 'fryzjer' WHERE id = 2; UPDATE kadra SET stanowisko = 'stylista' WHERE id = 4",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: liczba rekordów w tabeli uslugi dla usług fryzjerskich (rodzaj = 2) równa 3",
-    zapytanie(
-        2,
-        wartosc=3,
-        sql_zawiera=[r"COUNT\s*\(", r"rodzaj"],
+    wszystkie(
+        zapytanie(
+            2,
+            wartosc=3,
+            sql_zawiera=[r"COUNT\s*\(", r"rodzaj"],
+        ),
+        # w danych z arkusza usługi z rodzaj = 2 to dokładnie te z kadra_id = 4
+        zapytanie_jak_wzor(
+            2,
+            "SELECT COUNT(*) FROM uslugi WHERE rodzaj = 2",
+            przed="UPDATE uslugi SET rodzaj = 2 WHERE id IN (1, 2)",
+        ),
     ),
 )
 
@@ -55,6 +72,7 @@ kryterium(
             ],
         ),
         sql_uzytkownik("fryzjer", host="localhost"),
+        sql_haslo("fryzjer", "Fryz12", host="localhost"),
     ),
 )
 
@@ -89,6 +107,9 @@ b_p2_f = blok(s_f, zawiera_selektor="ol")
 b_p3_f = blok(s_f, zawiera_selektor="img[src='obraz1.jpg']")
 b_st_f = blok(s_f, zawiera_tekst="Autor")
 b_kontener_f = rodzic(b_l1_f, "kontener całej strony")
+
+
+SEL_PRZYCISK = "button, input[type='button'], input[type='submit']"
 
 
 def _rozne_bloki(*bloki):
@@ -127,7 +148,7 @@ def _pola_radio_i_przycisk():
     nazwy = {(r.get("name") or "").strip() for r in radios}
     if "" in nazwy or len(nazwy) != 1:
         return False, "pola radio nie mają wspólnego niepustego atrybutu name (nie wykluczają się wzajemnie)"
-    for el in b_l2_f.tag.select("button, input[type='button'], input[type='submit']"):
+    for el in b_l2_f.tag.select(SEL_PRZYCISK):
         tekst = el.get("value", "") if el.name == "input" else el.get_text(" ", strip=True)
         if normalizuj_tekst(tekst) == normalizuj_tekst("Odkryj promocję"):
             return True, ""
@@ -253,7 +274,7 @@ kryterium(
 kryterium(
     "R.3.4",
     "Po wciśnięciu przycisku wywoływana jest funkcja zapisana skryptem",
-    html_zdarzenie(b_l2_f, "button, input[type='button'], input[type='submit']", "onclick"),
+    html_zdarzenie(b_l2_f, SEL_PRZYCISK, "onclick", istnieje_funkcja=True),
 )
 
 kryterium(
@@ -347,7 +368,7 @@ kryterium(
     "Styl dla nagłówka h2: rozmiar czcionki 250%",
     ktorykolwiek(
         css("styl2.css", "h2", "font-size", "250%"),
-        css_dla("styl2.css", s_i, "font-size", "250%", selektor_html="h2"),
+        css_dla("styl2.css", s_i, "font-size", "250%", selektor_html="h2", wszystkie=True),
     ),
 )
 
@@ -356,7 +377,7 @@ kryterium(
     "Styl dla obrazu: marginesy wewnętrzne (padding) 4px",
     ktorykolwiek(
         css("styl2.css", "img", "padding", "4px"),
-        css_dla("styl2.css", s_i, "padding", "4px", selektor_html="img"),
+        css_dla("styl2.css", s_i, "padding", "4px", selektor_html="img", wszystkie=True),
     ),
 )
 
@@ -366,17 +387,17 @@ kryterium(
     wszystkie(
         ktorykolwiek(
             css("styl2.css", "img:hover", "padding", "3px"),
-            css_dla("styl2.css", s_i, "padding", "3px", selektor_html="img", pseudoklasa="hover"),
+            css_dla("styl2.css", s_i, "padding", "3px", selektor_html="img", pseudoklasa="hover", wszystkie=True),
         ),
         ktorykolwiek(
             css("styl2.css", "img:hover", "border", "1px solid SteelBlue"),
-            css_dla("styl2.css", s_i, "border", "1px solid SteelBlue", selektor_html="img", pseudoklasa="hover"),
+            css_dla("styl2.css", s_i, "border", "1px solid SteelBlue", selektor_html="img", pseudoklasa="hover", wszystkie=True),
         ),
     ),
 )
 
 # ---------------------------------------------------------------------------
-# R.5 Skrypt
+# R.5 Skrypt (uruchamiany w przeglądarce)
 # ---------------------------------------------------------------------------
 
 kryterium(
@@ -385,40 +406,63 @@ kryterium(
     js_istnieje(s_f),
 )
 
+# Kolejne pola radio: Krótkie, Średnie, Półdługie, Długie
+CENY = [25, 30, 40, 50]
+
+
+def _wypisane(strona):
+    """Kwoty wypisane przez skrypt, czyli liczby, których nie było na stronie przed wciśnięciem przycisku."""
+    if strona.blad or strona.soup.body is None:
+        return set()
+    przed = blok(s_f, selektor="body").tag.get_text(" ")
+    po = " ".join([strona.soup.body.get_text(" "), *strona.alerty])
+    wzor = r"\d+(?:[.,]\d+)?"
+    return {float(x.replace(",", ".")) for x in Counter(re.findall(wzor, po)) - Counter(re.findall(wzor, przed))}
+
+
+# Strona fryzura.html po wybraniu kolejnych pól radio i wciśnięciu przycisku
+s_wybrane = [uruchom_js(s_f, [("zaznacz", ("input[type='radio']", nr)), ("klik", SEL_PRZYCISK)]) for nr in range(4)]
+
+
+def _sprawdza_wybor():
+    """Czy cena zależy od wybranego pola (przy odwróconych warunkach dla czterech pól są najwyżej dwie różne ceny)?"""
+    if s_wybrane[0].blad:
+        return False, s_wybrane[0].blad
+    rozne = {frozenset(_wypisane(s)) for s in s_wybrane} - {frozenset()}
+    return len(rozne) >= 3, "wypisana cena nie zależy od wybranego pola radio"
+
+
+def _cena_z_tabeli():
+    for s, cena in zip(s_wybrane, CENY):
+        if s.blad:
+            return False, s.blad
+        if _wypisane(s) != {cena}:
+            return False, f"fryzura.html: skrypt nie wypisał ceny {cena} (wypisane liczby: {sorted(_wypisane(s))})"
+    return True, ""
+
+
 kryterium(
     "R.5.2",
     "Skrypt sprawdza instrukcją warunkową lub wyboru, które pole radio jest zaznaczone",
     wszystkie(
-        js_zawiera(s_f, r"\.checked", regex=True),
+        js_zawiera(s_f, r"\.checked|:checked", regex=True),
         js_zawiera(s_f, r"\b(?:if|switch)\s*\(|\?", regex=True),
+        _sprawdza_wybor(),
     ),
 )
 
 kryterium(
     "R.5.3",
     "Skrypt ustala cenę strzyżenia zgodnie z tabelą (25, 30, 40, 50)",
-    ktorykolwiek(
-        wszystkie(
-            js_zawiera(s_f, r"\b25\b", regex=True),
-            js_zawiera(s_f, r"\b30\b", regex=True),
-            js_zawiera(s_f, r"\b40\b", regex=True),
-            js_zawiera(s_f, r"\b50\b", regex=True),
-        ),
-        wszystkie(
-            html_atrybut(b_l2_f, "input[type='radio']", "value", "25"),
-            html_atrybut(b_l2_f, "input[type='radio']", "value", "30"),
-            html_atrybut(b_l2_f, "input[type='radio']", "value", "40"),
-            html_atrybut(b_l2_f, "input[type='radio']", "value", "50"),
-        ),
-    ),
+    _cena_z_tabeli(),
 )
 
 kryterium(
     "R.5.4",
     "Skrypt wypisuje wynik pod przyciskiem wg wzoru 'Cena strzyżenia: <wartość>'",
     wszystkie(
-        js_zawiera(s_f, r"innerHTML|textContent|innerText", regex=True),
-        js_zawiera(s_f, r"Cena strzy[zż]enia:", regex=True, bez_wielkosci=True),
+        html_tekst_po(s_wybrane[2], SEL_PRZYCISK, re.compile(r"Cena strzy[zż]enia: ?\d+", re.I)),
+        (not s_wybrane[2].wyslano, "przycisk wysyła formularz, więc strona się przeładowuje i wynik znika"),
     ),
 )
 
