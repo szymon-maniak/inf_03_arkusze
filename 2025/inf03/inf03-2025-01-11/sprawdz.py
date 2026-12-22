@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2025-01-11", baza="konkurs")
+start("inf03-2025-01-11", baza="konkurs", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabeli do bazy konkurs udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -18,10 +18,19 @@ kryterium(
 kryterium(
     "R.1.4",
     "Zapytanie 2: wszystkie pola nagród o cenie 100-1000 i ilości 2 sztuk (2 rekordy: id 7 i 14)",
-    zapytanie(
-        2,
-        wierszy=2,
-        warunek_wierszy=lambda w: (sorted(int(r[0]) for r in w) == [7, 14], f"id: {[r[0] for r in w]}, oczekiwano 7 i 14"),
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=2,
+            kolumn=6,
+            warunek_wierszy=lambda w: (sorted(int(r[0]) for r in w) == [7, 14], f"id: {[r[0] for r in w]}, oczekiwano 7 i 14"),
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT * FROM nagrody WHERE cena BETWEEN 100 AND 1000 AND ilosc_sztuk = 2",
+            przed="UPDATE nagrody SET cena = 100 WHERE id_nagrody = 4; UPDATE nagrody SET cena = 1000 WHERE id_nagrody = 5; "
+            "UPDATE nagrody SET cena = 99.99 WHERE id_nagrody = 18; UPDATE nagrody SET cena = 1000.01 WHERE id_nagrody = 14",
+        ),
     ),
 )
 kryterium(
@@ -31,19 +40,25 @@ kryterium(
         zapytanie(3, sql_zawiera=r"DELETE\s+FROM\s+`?nagrody`?"),
         (sprawdzarka._stan.wyniki_zapytan.get(3, {}).get("zmieniono") == 5, "zapytanie 3 nie usunęło 5 rekordów"),
         sql_sprawdz("SELECT COUNT(*) FROM nagrody WHERE cena IS NULL OR cena = 0", wartosc=0),
+        zapytanie_jak_wzor(
+            3,
+            "DELETE FROM nagrody WHERE cena IS NULL OR cena = 0",
+            przed="UPDATE nagrody SET cena = 0 WHERE id_nagrody = 1; UPDATE nagrody SET cena = 0.5 WHERE id_nagrody = 2; "
+            "UPDATE nagrody SET cena = 5 WHERE id_nagrody = 21",
+        ),
     ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: nazwa, cena, data_dodania nagród z sierpnia 2021, rosnąco po dacie",
-    zapytanie(
-        4,
-        kolumn=3,
-        min_wierszy=1,
-        nazwy_kolumn=["nazwa", "cena", "data_dodania"],
-        warunek_wierszy=lambda w: (
-            all(str(r[2]).startswith("2021-08-") for r in w) and [str(r[2]) for r in w] == sorted(str(r[2]) for r in w),
-            "rekordy nie pochodzą z sierpnia 2021 lub nie są posortowane rosnąco po dacie",
+    wszystkie(
+        zapytanie(4, kolumn=3, min_wierszy=1),
+        zapytanie_jak_wzor(
+            4,
+            "SELECT nazwa, cena, data_dodania FROM nagrody WHERE data_dodania BETWEEN '2021-08-01' AND '2021-08-31' "
+            "ORDER BY data_dodania",
+            przed="UPDATE nagrody SET data_dodania = '2020-08-10' WHERE id_nagrody = 5; "
+            "UPDATE nagrody SET data_dodania = '2021-09-01' WHERE id_nagrody = 3",
         ),
     ),
 )
@@ -52,9 +67,10 @@ kryterium(
 S = "konkurs.php"
 s_get = pobierz_php(S)
 b_header = blok(s_get, selektor="header")
-b_lewy = blok(s_get, selektor="section")
-b_prawy = blok(s_get, selektor="aside")
+b_lewy = blok(s_get, zawiera_selektor="h3")
+b_prawy = blok(s_get, zawiera_selektor="h4")
 b_footer = blok(s_get, selektor="footer")
+b_kontener = rodzic(b_header)
 
 # R.2 Zawartość witryny internetowej
 recznie("R.2.1", "Grafika puchar.png zawiera cień przesunięty w prawo i w dół")
@@ -85,7 +101,7 @@ kryterium(
         html_tekst(b_header, "h1", "KONKURS - WOLONTARIAT SZKOLNY"),
         html_tekst(b_lewy, "h3", "Konkursowe nagrody"),
         html_tekst(b_prawy, "h4", "Polecane linki"),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Numer zdającego:"),
     ),
 )
 
@@ -96,37 +112,54 @@ kryterium(
     "Działające połączenie z styles.css, formatowanie jedynie z tego arkusza",
     html_arkusz_css(s_get, "styles.css", tylko_zewnetrzny=True, sprawdz_selektory=True),
 )
-_linki_kw = [a for a in s_get.soup.select("a") if re.fullmatch(r"kwerenda[1-4]", normalizuj_tekst(a.get_text()))]
-kryterium(
-    "R.3.3",
-    "Cztery odnośniki kwerenda1-kwerenda4; po wybraniu przynajmniej jednego otwiera/pobiera się plik graficzny",
-    (
-        len({normalizuj_tekst(a.get_text()) for a in _linki_kw}) == 4
-        and any(
-            (a.get("href") or "").lower().endswith((".png", ".jpg", ".jpeg", ".gif")) and plik_istnieje(a["href"].lstrip("./"))[0]
-            for a in _linki_kw
-        ),
-        "brak czterech odnośników kwerenda1-4 albo żaden nie prowadzi do istniejącego pliku graficznego"
-        + "".join(f" ({a['href']}: brak pliku)" for a in _linki_kw[:1] if a.get("href") and not plik_istnieje(a["href"].lstrip("./"))[0]),
-    ),
-)
+
+
+def _odnosniki_do_zrzutow():
+    """R.3.3: odnośniki kwerenda1-4 do plików graficznych. Otwarcie pliku zostaje do sprawdzenia ręcznego, gdy nie ma zrzutów."""
+    opis = "Cztery odnośniki kwerenda1-kwerenda4; po wybraniu przynajmniej jednego otwiera/pobiera się plik graficzny"
+    odnosniki = {
+        normalizuj_tekst(a.get_text()).replace(" ", ""): (a.get("href") or "").strip().removeprefix("./")
+        for a in s_get.soup.select("a")
+    }
+    pliki = [odnosniki.get(f"kwerenda{nr}") for nr in range(1, 5)]
+    graficzne = [p for p in pliki if p and re.search(r"\.(png|jpe?g|gif|bmp|webp)$", p, re.I)]
+    if None in pliki:
+        kryterium("R.3.3", opis, (False, "w bloku nawigacji brak czterech odnośników kwerenda1-kwerenda4"))
+    elif not graficzne:
+        kryterium("R.3.3", opis, (False, f"żaden odnośnik nie prowadzi do pliku graficznego: {', '.join(pliki)}"))
+    elif any(plik_istnieje(p)[0] for p in graficzne):
+        kryterium("R.3.3", opis, True)
+    else:
+        recznie("R.3.3", f"{opis} (odnośniki poprawne, brak plików ze zrzutami: {', '.join(graficzne)})")
+
+
+_odnosniki_do_zrzutow()
 kryterium(
     "R.3.4",
-    "Kliknięcie przycisku przeładowuje stronę (przycisk submit w formularzu kierującym do tej samej strony)",
-    wszystkie(html_przycisk_submit(b_lewy), html_formularz(b_lewy, ten_sam_plik=True, plik_strony=S)),
+    "Kliknięcie przycisku przeładowuje stronę (formularz lub odnośnik do tej samej strony albo np. location.reload())",
+    ktorykolwiek(
+        wszystkie(html_przycisk_submit(b_lewy), html_formularz(b_lewy, ten_sam_plik=True, plik_strony=S)),
+        html_atrybut(b_lewy, "button, input[type=button], input[type=submit]", "onclick", ["location", "history.go(0)"], zawiera=True),
+        html_element(b_lewy, "a[href='konkurs.php'] button, a[href='./konkurs.php'] button, a[href=''] button"),
+    ),
 )
 
 # R.4 Styl CSS witryny internetowej
 kryterium(
     "R.4.1",
     "Ciało strony: font-family Verdana, text-align center, padding górny i dolny 0, prawy i lewy 3%",
-    wszystkie(
-        css("styles.css", "body", "font-family", "Verdana"),
-        css("styles.css", "body", "text-align", "center"),
-        css("styles.css", "body", "padding-top", "0"),
-        css("styles.css", "body", "padding-bottom", "0"),
-        css("styles.css", "body", "padding-left", "3%"),
-        css("styles.css", "body", "padding-right", "3%"),
+    ktorykolwiek(
+        *(
+            wszystkie(
+                css_dla("styles.css", cel, "font-family", "Verdana", selektor_html=selektor),
+                css_dla("styles.css", cel, "text-align", "center", selektor_html=selektor),
+                css_dla("styles.css", cel, "padding-top", "0", selektor_html=selektor),
+                css_dla("styles.css", cel, "padding-bottom", "0", selektor_html=selektor),
+                css_dla("styles.css", cel, "padding-left", "3%", selektor_html=selektor),
+                css_dla("styles.css", cel, "padding-right", "3%", selektor_html=selektor),
+            )
+            for cel, selektor in ((s_get, "body"), (b_kontener, None))
+        )
     ),
 )
 _grad = ["linear-gradient(#FDFAAA, #5BBB77)", "linear-gradient(to bottom, #FDFAAA, #5BBB77)", "linear-gradient(180deg, #FDFAAA, #5BBB77)"]
@@ -155,7 +188,7 @@ kryterium(
     "ul: line-height 1.5, list-style-type square; th: tło #5BBB77, height 40px, font-size 16px",
     wszystkie(
         css("styles.css", "ul", "line-height", "1.5"),
-        css("styles.css", "ul", "list-style-type", "square"),
+        ktorykolwiek(css("styles.css", "ul", "list-style-type", "square"), css("styles.css", "ul", "list-style", "square")),
         css("styles.css", "th", "background-color", "#5BBB77"),
         css("styles.css", "th", "height", "40px"),
         css("styles.css", "th", "font-size", "16px"),
@@ -190,7 +223,13 @@ kryterium(
     wszystkie(css_dla("styles.css", b_header, "text-shadow", "5px 5px 10px black"), css_dla("styles.css", b_lewy, "box-shadow", "5px 6px 10px black")),
 )
 kryterium("R.4.9", "Stopka: font-weight bold, font-size 120%", wszystkie(css_dla("styles.css", b_footer, "font-weight", "bold"), css_dla("styles.css", b_footer, "font-size", "120%")))
-kryterium("R.4.10", "Parzyste wiersze tabeli (tr:nth-child(even)): tło #FDFAAA", css("styles.css", "tr:nth-child(even)", "background-color", "#FDFAAA"))
+kryterium(
+    "R.4.10",
+    "Jedynie parzyste wiersze tabeli (np. tr:nth-child(even)): tło #FDFAAA",
+    css_tylko_dla(
+        "styles.css", b_lewy, "background-color", "#FDFAAA", selektor_html="tr:nth-child(even)", poza="tr:nth-child(odd)"
+    ),
+)
 
 # R.5 Skrypty PHP
 def _tabela_ok(w):
