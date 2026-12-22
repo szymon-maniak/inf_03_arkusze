@@ -1,12 +1,13 @@
 """Sprawdzarka e14-2019-01-08."""
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2019-01-08", baza="sklep", import_sql="baza.sql")
+start("e14-2019-01-08", baza="sklep", import_sql="baza.sql", bez_komentarzy=True)
 
 S = "hurtownia.php"
 CSS = "styl2.css"
@@ -15,6 +16,12 @@ CSS = "styl2.css"
 # R.1 Operacje na bazie danych
 # ---------------------------------------------------------------------------
 
+# Dodatkowe podzespoły (id, typ, producent, nazwa, opis, dostępność, cena): w danych z arkusza jest tylko
+# jeden produkt firmy ADATA, a jedyny niedostępny procesor to też jedyny niedostępny produkt firm Intel i AMD
+NOWE = """INSERT INTO podzespoly VALUES
+    (20, 1, 5, 'CPU Test', 'Procesor testowy', 0, 300), (21, 5, 9, 'GPU Test', 'Karta testowa', 1, 210),
+    (22, 6, 1, 'HDD Test', 'Dysk testowy', 0, 900), (23, 1, 2, 'X8 Test', 'Procesor probny', 0, 350)"""
+
 recznie("R.1.1", "Import tabel do bazy sklep udokumentowany zrzutem import.png (cały ekran z paskiem zadań)")
 
 kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy_istnieja(4))
@@ -22,31 +29,47 @@ kryterium("R.1.2", "Plik kwerendy.txt z zapytaniami SQL (4 zapytania)", kwerendy
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa, dostepnosc, cena podzespołów producenta ADATA (1 rekord: AHD650...)",
-    zapytanie(
-        1,
-        wierszy=1,
-        kolumn=3,
-        nazwy_kolumn=["nazwa", "dostepnosc", "cena"],
-        warunek_wierszy=lambda w: str(w[0][0]).startswith("AHD650"),
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=1,
+            kolumn=3,
+            nazwy_kolumn=["nazwa", "dostepnosc", "cena"],
+            warunek_wierszy=lambda w: str(w[0][0]).startswith("AHD650"),
+        ),
+        zapytanie_jak_wzor(1, "SELECT nazwa, dostepnosc, cena FROM podzespoly WHERE producenci_id = 5", przed=NOWE),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id i opis niedostępnych podzespołów firmy Intel lub AMD (1 rekord o id 3)",
-    zapytanie(
-        2,
-        wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["id", "opis"],
-        warunek_wierszy=lambda w: int(w[0][0]) == 3,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["id", "opis"],
+            warunek_wierszy=lambda w: int(w[0][0]) == 3,
+        ),
+        zapytanie_jak_wzor(
+            2, "SELECT id, opis FROM podzespoly WHERE dostepnosc = 0 AND producenci_id IN (1, 2)", przed=NOWE
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: opis, cena (podzespoly) i nazwa producenta (relacja) – 12 rekordów",
-    zapytanie(3, wierszy=12, kolumn=3, nazwy_kolumn=["opis", "cena", "nazwa"]),
+    wszystkie(
+        zapytanie(3, wierszy=12, kolumn=3, nazwy_kolumn=["opis", "cena", "nazwa"]),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT podzespoly.opis, cena, producenci.nazwa FROM podzespoly "
+            "JOIN producenci ON podzespoly.producenci_id = producenci.id",
+            przed=NOWE,
+        ),
+    ),
 )
 
 kryterium(
@@ -85,7 +108,7 @@ def _rozne_bloki(*bloki):
 kryterium(
     "R.2.1",
     "Obraz sprzet.png: wysokość 300px, szerokość 283px (±5px), zachowana przezroczystość",
-    obraz("sprzet.png", szerokosc=283, wysokosc=300, tolerancja=5, przezroczyste=True, format="PNG"),
+    obraz("sprzet.png", szerokosc=283, wysokosc=300, tolerancja_szer=5, przezroczyste=True, format="PNG"),
 )
 
 kryterium(
@@ -105,16 +128,17 @@ else:
 
 kryterium(
     "R.2.5",
-    "Blok formularza: h1 'Dystrybucja sprzętu komputerowego'; blok główny: h2 'Podzespoły wybranego producenta'; stopka: h4 'Zapraszamy od poniedziałku do soboty w godzinach ...' i akapit z PESEL",
+    "Blok formularza: h1 'Dystrybucja sprzętu komputerowego'; blok główny: h2 'Podzespoły wybranego producenta'; stopka: h4 'Zapraszamy od poniedziałku do soboty w godzinach 730-1630' i akapit z PESEL",
     wszystkie(
         html_tekst(b_form, "h1", "Dystrybucja sprzętu komputerowego"),
         html_tekst(b_glowny, "h2", "Podzespoły wybranego producenta"),
         html_tekst(b_stopka, "h4", "Zapraszamy od poniedziałku do soboty w godzinach"),
-        html_tekst(b_stopka, "p", "Stronę wykonał:"),
+        html_tekst(b_stopka, "h4", re.compile(r"godzinach\W*7\W*30\W*16\W*30")),
+        html_podpis(b_stopka, "p", "Stronę wykonał:"),
     ),
 )
 
-kryterium("R.2.6", "Godziny zapisane z indeksem górnym <sup> (7<sup>30</sup>-16<sup>30</sup>)", html_element(b_stopka, "h4 sup", min_ile=1))
+kryterium("R.2.6", "Godziny zapisane z indeksem górnym <sup> (7<sup>30</sup>-16<sup>30</sup>)", html_tekst(b_stopka, "h4 sup", "30", dokladnie=True, wszystkie=True))
 
 kryterium(
     "R.2.7",
@@ -145,8 +169,7 @@ kryterium(
     "Blok listy: lista punktowana 'Producenci' z zagnieżdżoną listą numerowaną (Intel, AMD, Motorola, Corsair, ADATA, WD, Kingstone, Patriot, Asus)",
     wszystkie(
         _lista(),
-        html_element(b_lista, "ul ol li", dokladnie=9),
-        html_tekst(b_lista, "ol li", ["Intel", "AMD", "Motorola", "Corsair", "ADATA", "WD", "Kingstone", "Patriot", "Asus"]),
+        html_wartosci(b_lista, "ul ol li", ["Intel", "AMD", "Motorola", "Corsair", "ADATA", "WD", "Kingstone", "Patriot", "Asus"]),
     ),
 )
 
@@ -190,8 +213,8 @@ kryterium(
     "R.3.5",
     "Odnośniki 'ADATA' -> http://adata.pl oraz 'Patriot' -> http://patriot.pl",
     wszystkie(
-        html_tekst(b_stopka, "a[href*='adata.pl']", "ADATA"),
-        html_tekst(b_stopka, "a[href*='patriot.pl']", "Patriot"),
+        html_link_zewnetrzny(b_stopka, "adata.pl", "ADATA"),
+        html_link_zewnetrzny(b_stopka, "patriot.pl", "Patriot"),
     ),
 )
 
@@ -299,24 +322,43 @@ kryterium("R.5.3", "Zamknięcie połączenia z bazą po wykonaniu operacji", php
 
 kryterium("R.5.4", "Skrypt pobiera dane z formularza za pomocą tablicy $_POST", kod_php(S, r"\$_POST\s*\["))
 
-kryterium("R.5.5", "Po wczytaniu strony komunikat 'Wybierz producenta'", html_tekst(strona, None, "Wybierz producenta"))
+# taki sam napis jest w formularzu, więc komunikat skryptu musi być w bloku głównym
+kryterium("R.5.5", "Po wczytaniu strony komunikat 'Wybierz producenta' (w bloku głównym)", html_tekst(b_glowny, None, "Wybierz producenta"))
 
 kryterium("R.5.6", "Wyświetlanie rekordów zaimplementowano w oparciu o pętlę", kod_php(S, r"\b(while|for|foreach)\b\s*\("))
 
-_G1 = blok(s_post, zawiera_selektor="h2")
-_G7 = blok(s_post2, zawiera_selektor="h2")
+# Każdy producent na danych z dodatkowymi rekordami, więc wyniki muszą pochodzić z bazy
+wykonaj_sql(NOWE)
+PODZESPOLY = sql_wiersze("SELECT producenci_id, nazwa, cena, dostepnosc FROM podzespoly")
+S_PRODUCENCI = {nr: wyslij_formularz(S, [str(nr)]) for nr in (1, 2, 5, 6, 7, 8, 9)}
+wykonaj_sql("DELETE FROM podzespoly WHERE id >= 20")
+
+
+def _podzespoly_producenta(nr, z_dostepnoscia=False):
+    """Czy dla wpisanego numeru są wszystkie produkty producenta, każdy w osobnym akapicie, i żadnych innych?"""
+    b = blok(S_PRODUCENCI[nr], zawiera_selektor="h2")
+    oczekiwane, inne = [], []
+    for producent, nazwa, cena, dostepnosc in PODZESPOLY:
+        wzor = f"{nazwa} CENA: {cena:g}"
+        if producent != nr:
+            inne.append(wzor)
+        elif z_dostepnoscia:
+            oczekiwane.append(f"{wzor} " + ("DOSTĘPNY" if dostepnosc else "NIEDOSTĘPNY"))
+        else:
+            oczekiwane.append(wzor)
+    ok, powod = html_wartosci(b, "p", oczekiwane, dokladnie=z_dostepnoscia, tylko_te=False, kolejnosc=False)
+    if not ok:
+        return False, f"producent {nr}: {powod}"
+    obce = [w for w in inne if html_tekst(b, None, w)[0]]
+    return not obce, f"dla producenta {nr} wyświetlono produkt innej firmy: {obce[0] if obce else ''}"
+
 
 kryterium(
     "R.5.7",
-    "Rekordy zgodne z wartością pola (1 – Intel, 7 – Kingstone) w formacie '<nazwa> CENA: <cena>'",
+    "Rekordy zgodne z wartością pola (1 – Intel, 2 – AMD itd.) w formacie '<nazwa> CENA: <cena>'",
     wszystkie(
-        html_element(_G1, "p", dokladnie=3),
-        html_tekst(_G1, "p", "Core i5-7640X CENA: 1000", dokladnie=False),
-        nie_(html_tekst(_G1, "p", "Savage"), "dla producenta 1 wyświetlono produkty innego producenta"),
-        html_element(_G7, "p", dokladnie=2),
-        html_tekst(_G7, "p", "Savage CENA: 535"),
-        nie_(html_tekst(_G7, "p", "Core i5"), "dla producenta 7 wyświetlono procesory Intel"),
-        kod_php(S, r"SELECT\s+.+\s+FROM\s+`?podzespoly`?\s+WHERE\s+.*producenci_id"),
+        (bool(PODZESPOLY), "brak danych w tabeli podzespoly"),
+        *[_podzespoly_producenta(nr) for nr in S_PRODUCENCI],
     ),
 )
 
@@ -324,11 +366,8 @@ kryterium(
     "R.5.8",
     "DOSTĘPNY / NIEDOSTĘPNY dopisane zależnie od dostępności produktu",
     wszystkie(
-        html_tekst(_G1, "p", "Core i5-7640X CENA: 1000 DOSTĘPNY", dokladnie=True),
-        html_tekst(_G1, "p", "Core i3-6300 CENA: 575 DOSTĘPNY", dokladnie=True),
-        html_tekst(_G1, "p", "Core i7-6700K CENA: 1400 NIEDOSTĘPNY", dokladnie=True),
-        html_tekst(_G7, "p", "Savage CENA: 535 DOSTĘPNY", dokladnie=True),
-        html_tekst(_G7, "p", "Savage CENA: 150 NIEDOSTĘPNY", dokladnie=True),
+        (bool(PODZESPOLY), "brak danych w tabeli podzespoly"),
+        *[_podzespoly_producenta(nr, z_dostepnoscia=True) for nr in S_PRODUCENCI],
     ),
 )
 
