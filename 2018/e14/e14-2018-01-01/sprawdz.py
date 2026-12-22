@@ -4,13 +4,14 @@ Brak oficjalnych zasad oceniania – kryteria wynikają z treści arkusza (numer
 A.1 operacje na bazie danych, A.2 witryna internetowa, A.3 styl CSS, A.4 skrypt połączenia z bazą.
 """
 
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2018-01-01", baza="ogloszenia", import_sql="baza.sql", uzytkownicy=["moderator"])
+start("e14-2018-01-01", baza="ogloszenia", import_sql="baza.sql", uzytkownicy=["moderator"], bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # A.1 Operacje na bazie danych
@@ -27,31 +28,48 @@ kryterium(
 kryterium(
     "A.1.3",
     "Zapytanie 1: id, tytul, tresc z tabeli ogloszenie dla kategorii książki (4 rekordy)",
-    zapytanie(
-        1,
-        wierszy=4,
-        kolumn=3,
-        nazwy_kolumn=["id", "tytul", "tresc"],
-        wszystkie_wiersze=[
-            (1, "Daniel Craig. Biografia", "Biografia Daniela Craiga, niedrogo sprzedam"),
-            (2, "Selekcja", 'Sprzedam: "Selekcja" J. Kellermana, niezniszczona'),
-            (3, "Buick", "Sprzedam horror Stephena Kinga w dobrym stanie"),
-            (4, "Tytus, Romek i Atomek", "Ks. IV do sprzedania, stan dobry"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=4,
+            kolumn=3,
+            nazwy_kolumn=["id", "tytul", "tresc"],
+            wszystkie_wiersze=[
+                (1, "Daniel Craig. Biografia", "Biografia Daniela Craiga, niedrogo sprzedam"),
+                (2, "Selekcja", 'Sprzedam: "Selekcja" J. Kellermana, niezniszczona'),
+                (3, "Buick", "Sprzedam horror Stephena Kinga w dobrym stanie"),
+                (4, "Tytus, Romek i Atomek", "Ks. IV do sprzedania, stan dobry"),
+            ],
+            kolejnosc=False,
+        ),
+        # w danych z arkusza jedyne ogłoszenie spoza kategorii 1 ma id = 5
+        zapytanie_jak_wzor(
+            1,
+            "SELECT id, tytul, tresc FROM ogloszenie WHERE kategoria = 1",
+            przed="UPDATE ogloszenie SET kategoria = 2 WHERE id = 2; UPDATE ogloszenie SET kategoria = 3 WHERE id = 3; "
+            "UPDATE ogloszenie SET kategoria = 1 WHERE id = 5",
+        ),
     ),
 )
 
 kryterium(
     "A.1.4",
     "Zapytanie 2: relacja tabel, telefon użytkownika przypisanego do ogłoszenia nr 1 (601601601)",
-    zapytanie(
-        2,
-        wierszy=1,
-        kolumn=1,
-        nazwy_kolumn=["telefon"],
-        wartosc="601601601",
-        sql_zawiera=[r"uzytkownik", r"ogloszenie"],
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=1,
+            kolumn=1,
+            nazwy_kolumn=["telefon"],
+            wartosc="601601601",
+            sql_zawiera=[r"uzytkownik", r"ogloszenie"],
+        ),
+        # w danych z arkusza ogłoszenie nr 1 ma użytkownika o tym samym id = 1
+        zapytanie_jak_wzor(
+            2,
+            "SELECT telefon FROM uzytkownik JOIN ogloszenie ON ogloszenie.uzytkownik_id = uzytkownik.id WHERE ogloszenie.id = 1",
+            przed="UPDATE ogloszenie SET uzytkownik_id = 2 WHERE id = 1",
+        ),
     ),
 )
 
@@ -61,6 +79,7 @@ kryterium(
     wszystkie(
         zapytanie(3, sql_zawiera=[r"CREATE\s+USER", r"moderator", r"qwerty"]),
         sql_uzytkownik("moderator", host="localhost"),
+        sql_haslo("moderator", "qwerty"),
     ),
 )
 
@@ -149,10 +168,8 @@ kryterium(
     "Panel lewy: h2 'Kategorie ogłoszeń', lista ol (Książki, Muzyka, Filmy), obraz ksiazki.jpg z alt",
     wszystkie(
         html_tekst(b_lewy, "h2", "Kategorie ogłoszeń"),
-        html_element(b_lewy, "ol li", dokladnie=3),
-        html_tekst(b_lewy, "ol li", ["Książki", "Muzyka", "Filmy"]),
-        html_atrybut(b_lewy, "img", "src", "ksiazki.jpg"),
-        html_atrybut(b_lewy, "img", "alt", "Kupię / sprzedam książkę", tolerancyjnie=True),
+        html_wartosci(b_lewy, "ol li", ["Książki", "Muzyka", "Filmy"]),
+        html_znacznik(b_lewy, "img", {"src": "ksiazki.jpg", "alt": "Kupię / sprzedam książkę"}),
     ),
 )
 
@@ -172,29 +189,25 @@ def _sprawdz_tabele_lewa():
     scalone = tab.find(["td", "th"], attrs={"rowspan": "3"})
     if not scalone:
         return False, "brak komórki ze scalonymi 3 wierszami (rowspan='3')"
-    ocz_teksty = [
-        "Liczba ogłoszeń",
-        "Cena ogłoszenia",
-        "Bonus",
-        "1 - 10",
-        "1 PLN",
-        "11 - 50",
-        "0,80 PLN",
-        "51 i więcej",
-        "0,60 PLN",
-        "Subskrypcja newslettera to upust 0,20 PLN na ogłoszenie",
-    ]
-    cala = normalizuj_tekst(tab.get_text(" ", strip=True))
-    braki = [t for t in ocz_teksty if normalizuj_tekst(t) not in cala]
-    if braki:
-        return False, f"w tabeli brak tekstów: {', '.join(braki)}"
     return True, ""
 
 
 kryterium(
     "A.2.9",
     "Panel lewy: tabela 3x4 ze scalonymi 3 wierszami w ostatniej kolumnie (Tabela 1)",
-    _sprawdz_tabele_lewa(),
+    wszystkie(
+        _sprawdz_tabele_lewa(),
+        html_wiersze_tabeli(
+            b_lewy,
+            [
+                ("Liczba ogłoszeń", "Cena ogłoszenia", "Bonus"),
+                (re.compile(r"^1 ?[-–] ?10$"), "1 PLN", "Subskrypcja newslettera to upust 0,20 PLN na ogłoszenie"),
+                (re.compile(r"^11 ?[-–] ?50$"), "0,80 PLN"),
+                ("51 i więcej", "0,60 PLN"),
+            ],
+            tylko_te=True,
+        ),
+    ),
 )
 
 kryterium(
@@ -318,43 +331,50 @@ kryterium(
 )
 
 
-def _sprawdz_wynik_skryptu():
-    if b_prawy.tag is None:
+# Ta sama strona po zmianie danych: ogłoszenia i telefony mają pochodzić z bazy
+wykonaj_sql(
+    "UPDATE ogloszenie SET uzytkownik_id = 2 WHERE id = 1; UPDATE ogloszenie SET kategoria = 2 WHERE id = 2; "
+    "UPDATE ogloszenie SET kategoria = 1 WHERE id = 5; UPDATE uzytkownik SET telefon = '609609609' WHERE id = 2"
+)
+s2 = pobierz_php("ogloszenia.php")
+wykonaj_sql(
+    "UPDATE ogloszenie SET uzytkownik_id = 1 WHERE id = 1; UPDATE ogloszenie SET kategoria = 1 WHERE id = 2; "
+    "UPDATE ogloszenie SET kategoria = 2 WHERE id = 5; UPDATE uzytkownik SET telefon = '608608608' WHERE id = 2"
+)
+b_prawy2 = blok(s2, zawiera_tekst="Ogłoszenia kategorii książki")
+
+OGLOSZENIA = [
+    ("1 Daniel Craig. Biografia", "Biografia Daniela Craiga, niedrogo sprzedam", "601601601"),
+    ("2 Selekcja", 'Sprzedam: "Selekcja" J. Kellermana, niezniszczona', "601601601"),
+    ("3 Buick", "Sprzedam horror Stephena Kinga w dobrym stanie", "608608608"),
+    ("4 Tytus, Romek i Atomek", "Ks. IV do sprzedania, stan dobry", "608608608"),
+]
+OGLOSZENIA2 = [
+    ("1 Daniel Craig. Biografia", "Biografia Daniela Craiga, niedrogo sprzedam", "609609609"),
+    ("3 Buick", "Sprzedam horror Stephena Kinga w dobrym stanie", "609609609"),
+    ("4 Tytus, Romek i Atomek", "Ks. IV do sprzedania, stan dobry", "609609609"),
+    ("5 Imagine Dragons", "Sprzedam dwa CD Imagine Dragons", "609609609"),
+]
+
+
+def _ma_ogloszenia(b, ogloszenia):
+    """Czy w panelu są kolejno, dla każdego ogłoszenia: h3 (id i tytuł), p (treść), p (telefon) - i nic więcej?"""
+    znaczniki, teksty = [], []
+    for tytul, tresc, telefon in ogloszenia:
+        znaczniki += ["h3", "p", "p"]
+        teksty += [tytul, tresc, re.compile(rf"^telefon kontaktowy: ?{telefon}$", re.I)]
+    if b.tag is None:
         return False, "nie znaleziono panelu prawego"
-    h3_list = b_prawy.tag.select("h3")
-    if len(h3_list) != 4:
-        return False, f"oczekiwano 4 nagłówków h3, znaleziono {len(h3_list)}"
-    p_list = b_prawy.tag.select("p")
-    if len(p_list) < 8:
-        return False, f"oczekiwano min. 8 akapitów p (po 2 na ogłoszenie), znaleziono {len(p_list)}"
-
-    oczekiwane = [
-        ("1 Daniel Craig. Biografia", "Biografia Daniela Craiga, niedrogo sprzedam", "telefon kontaktowy: 601601601"),
-        ("2 Selekcja", 'Sprzedam: "Selekcja" J. Kellermana, niezniszczona', "telefon kontaktowy: 601601601"),
-        ("3 Buick", "Sprzedam horror Stephena Kinga w dobrym stanie", "telefon kontaktowy: 608608608"),
-        ("4 Tytus, Romek i Atomek", "Ks. IV do sprzedania, stan dobry", "telefon kontaktowy: 608608608"),
-    ]
-    h3_txt = [normalizuj_tekst(el.get_text(" ", strip=True)) for el in h3_list]
-    p_txt = [normalizuj_tekst(el.get_text(" ", strip=True)) for el in p_list]
-
-    for tytul, tresc, tel in oczekiwane:
-        if normalizuj_tekst(tytul) not in h3_txt:
-            return False, f"brak nagłówka h3 {tytul!r}"
-        if normalizuj_tekst(tresc) not in p_txt:
-            return False, f"brak akapitu z treścią {tresc!r}"
-        if normalizuj_tekst(tel) not in p_txt:
-            return False, f"brak akapitu {tel!r}"
-
-    caly = normalizuj_tekst(b_prawy.tag.get_text(" ", strip=True))
-    if "imagine dragons" in caly:
-        return False, "wyświetlono ogłoszenie z kategorii muzyka (Imagine Dragons)"
-    return True, ""
+    jest = [el.name for el in b.tag.select("h3, p")]
+    if jest != znaczniki:
+        return False, f"kolejność znaczników w panelu prawym: {', '.join(jest) or 'brak'}, oczekiwano {', '.join(znaczniki)}"
+    return html_wartosci(b, "h3, p", teksty)
 
 
 kryterium(
     "A.4.3",
     "Skrypt wyświetla 4 ogłoszenia kategorii książki: h3 (id i tytuł), p (treść), p (telefon kontaktowy)",
-    _sprawdz_wynik_skryptu(),
+    wszystkie(_ma_ogloszenia(b_prawy, OGLOSZENIA), _ma_ogloszenia(b_prawy2, OGLOSZENIA2)),
 )
 
 kryterium(
