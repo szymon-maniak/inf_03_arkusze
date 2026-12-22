@@ -1,33 +1,56 @@
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2025-06-08", baza="smoki")
+start("inf03-2025-06-08", baza="smoki", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy smoki udokumentowany w pliku import.jpg (cały ekran z paskiem zadań)")
 kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQL", kwerendy_istnieja(1))
-kryterium("R.1.3", "Zapytanie 1: nazwa, dlugosc, szerokosc smoków z Polski (23 rekordy)", zapytanie(1, wierszy=23, kolumn=3, nazwy_kolumn=["nazwa", "dlugosc", "szerokosc"]))
+kryterium(
+    "R.1.3",
+    "Zapytanie 1: nazwa, dlugosc, szerokosc smoków z Polski (23 rekordy)",
+    wszystkie(
+        zapytanie(1, wierszy=23, kolumn=3),
+        zapytanie_jak_wzor(
+            1, "SELECT nazwa, dlugosc, szerokosc FROM smok WHERE pochodzenie = 'Polska'", przed="UPDATE smok SET pochodzenie = 'Polska' WHERE id = 1"
+        ),
+    ),
+)
 kryterium(
     "R.1.4",
     "Zapytanie 2: niepowtarzające się kraje pochodzenia rosnąco (Bułgaria, Chiny, Francja, Japonia, Polska)",
-    zapytanie(2, wierszy=5, kolumn=1, wszystkie_wiersze=[("Bułgaria",), ("Chiny",), ("Francja",), ("Japonia",), ("Polska",)]),
+    wszystkie(
+        zapytanie(2, wierszy=5, kolumn=1, wszystkie_wiersze=[("Bułgaria",), ("Chiny",), ("Francja",), ("Japonia",), ("Polska",)]),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT DISTINCT pochodzenie FROM smok ORDER BY pochodzenie",
+            przed="UPDATE smok SET pochodzenie = 'Walia' WHERE id = 1; UPDATE smok SET pochodzenie = 'Anglia' WHERE id = 30",
+        ),
+    ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: rok i średnia długość (alias 'Średnia długość') dla lat po 2005 (2006 4.6; 2013 7.6; 2014 5.5; 2021 7.625; 2025 6.4091)",
-    zapytanie(
-        3,
-        wierszy=5,
-        kolumn=2,
-        nazwy_kolumn={1: "Średnia długość"},
-        warunek_wierszy=lambda w: (
-            all(abs(float(r[1]) - {2006: 4.6, 2013: 7.6, 2014: 5.5, 2021: 7.625, 2025: 6.4091}[int(r[0])]) < 0.1 for r in w if int(r[0]) in {2006, 2013, 2014, 2021, 2025})
-            and sorted(int(r[0]) for r in w) == [2006, 2013, 2014, 2021, 2025],
-            f"wiersze: {w}",
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=5,
+            kolumn=2,
+            nazwy_kolumn={1: "Średnia długość"},
+            warunek_wierszy=lambda w: (sorted(int(r[0]) for r in w) == [2006, 2013, 2014, 2021, 2025], f"lata: {[r[0] for r in w]}"),
+        ),
+        # zasady dopuszczają dowolne zaokrąglenie średniej
+        zapytanie_jak_wzor(
+            3,
+            [
+                f"SELECT rok, {srednia} FROM parada JOIN udzial ON parada.id = id_parada JOIN smok ON id_smok = smok.id WHERE rok > 2005 GROUP BY rok"
+                for srednia in ("AVG(dlugosc)", *(f"ROUND(AVG(dlugosc), {n})" for n in range(4)))
+            ],
+            przed="UPDATE smok SET dlugosc = dlugosc + id",
         ),
     ),
 )
@@ -46,10 +69,7 @@ kryterium(
 # Strona smoki.php
 S = "smoki.php"
 s_get = pobierz_php(S)
-s_post = wyslij_formularz(S, wartosci={"kraj": "Polska"})
-_sel = s_get.soup.select_one("form select")
-if _sel is not None and _sel.get("name"):
-    s_post = wyslij_formularz(S, wartosci={_sel["name"]: "Polska"})
+s_post, s_post2 = (wyslij_formularz(S, [kraj]) for kraj in ("Polska", "Francja"))
 b_header = blok(s_get, selektor="header")
 b_nav = blok(s_get, selektor="nav")
 b_main = blok(s_get, selektor="main")
@@ -76,7 +96,7 @@ kryterium(
     wszystkie(
         html_tekst(s_get, "h2", "Poznaj smoki!"),
         ktorykolwiek(html_tekst(s_get, "h3", "Baza Smoków"), html_tekst(s_get, "h3", "Opisy smoków"), html_tekst(s_get, "h3", "Galeria")),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Stronę opracował:"),
     ),
 )
 kryterium(
@@ -118,7 +138,7 @@ kryterium("R.3.4", "Przycisk realizuje funkcję wysłania danych (submit)", html
 kryterium(
     "R.3.5",
     "Kliknięcie na dowolnym bloku w bloku nawigacyjnym wywołuje funkcję skryptu",
-    html_zdarzenie(b_nav, selektor="div, section, article", zdarzenie="onclick", plik_js="skrypt.js"),
+    html_zdarzenie(b_nav, selektor="div, section, article", zdarzenie="onclick", plik_js="skrypt.js", istnieje_funkcja=True),
 )
 
 # R.4 Styl CSS witryny internetowej
@@ -172,8 +192,8 @@ kryterium(
 )
 kryterium(
     "R.4.8",
-    "Sekcje 2 i 3 w bloku głównym: display none",
-    wszystkie((len(_sekcje) == 3, "brak trzech sekcji w bloku głównym"), *(css_dla("styl.css", b, "display", "none") for b in _sekcje[1:])),
+    "Sekcje 2 i 3 w bloku głównym (ale nie sekcja 1): display none",
+    wszystkie((len(_sekcje) == 3, "brak trzech sekcji w bloku głównym"), *(nie_(css_dla("styl.css", b, "display", "none"), "sekcja 1 też ma display: none") for b in _sekcje[:1]), *(css_dla("styl.css", b, "display", "none") for b in _sekcje[1:])),
 )
 kryterium("R.4.9", "Tabela: obramowanie 1px dashed Indigo", css("styl.css", "table", "border", "1px dashed Indigo"))
 kryterium("R.4.10", "Po najechaniu na dt (Smok czerwony/zielony/niebieski): font-size 180%", css("styl.css", "dt:hover", "font-size", "180%"))
@@ -193,45 +213,75 @@ kryterium(
     "Skrypt 2 wykonywany tylko po wysłaniu formularza; dane z tablicy globalnej",
     wszystkie(kod_php(S, r"\$_(POST|GET|REQUEST)\s*\["), kod_php(S, r"(isset|empty)\s*\(\s*\$_(POST|GET|REQUEST)|\$_SERVER\s*\[\s*['\"]REQUEST_METHOD['\"]\s*\]"), (len(s_get.soup.select("table tr")) == 1, "bez wysłania formularza tabela zawiera wiersze danych")),
 )
-kryterium("R.5.4", "Skrypt 1 wyświetla w opcjach listy rozwijanej wszystkie zwrócone wiersze (5 krajów)", wszystkie(php_ok(s_get), html_element(s_get, "form select option", dokladnie=5)))
+kryterium("R.5.4", "Skrypt 1 wyświetla w opcjach listy rozwijanej wszystkie zwrócone wiersze (5 krajów)", wszystkie(php_ok(s_get), html_wartosci(s_get, "form select option", ["Bułgaria", "Chiny", "Francja", "Japonia", "Polska"])))
 kryterium(
     "R.5.5",
-    "Skrypt 2 wyświetla każdy zwrócony wiersz jako wiersz tabeli, komórki zgodnie z nagłówkami (Polska: 23 wiersze)",
-    wszystkie(
-        php_ok(s_post),
-        html_element(s_post, "table tr", dokladnie=24),
-        sql_sprawdz(
-            "SELECT nazwa, dlugosc, szerokosc FROM smok WHERE pochodzenie = 'Polska'",
-            warunek_wierszy=lambda w: (
-                sorted((tr.find_all("td")[0].get_text(strip=True), float(tr.find_all("td")[1].get_text(strip=True)), float(tr.find_all("td")[2].get_text(strip=True))) for tr in s_post.soup.select("table tr")[1:])
-                == sorted((str(r[0]).strip(), float(r[1]), float(r[2])) for r in w),
-                "dane w tabeli nie odpowiadają kolumnom nazwa, dlugosc, szerokosc",
-            ),
-        ),
-    ),
+    "Skrypt 2 wyświetla każdy zwrócony wiersz jako wiersz tabeli, komórki zgodnie z nagłówkami (sprawdzone dla Polski i Francji)",
+    wszystkie(*(
+        warunek
+        for kraj, strona in (("Polska", s_post), ("Francja", s_post2))
+        for smoki in [sql_wiersze(f"SELECT nazwa, dlugosc, szerokosc FROM smok WHERE pochodzenie = '{kraj}'")]
+        for warunek in (
+            php_ok(strona),
+            html_element(strona, "table tr", dokladnie=len(smoki) + 1),
+            html_wiersze_tabeli(strona, [tuple(str(pole) for pole in smok) for smok in smoki], kolejnosc=False),
+        )
+    )),
 )
 kryterium(
     "R.5.6",
     "Skrypt JS: funkcja i modyfikacja stylu bloku metodami obiektu document (getElementById(...).style...)",
     wszystkie(js_funkcja("skrypt.js"), js_zawiera("skrypt.js", r"document\.(getElementById|querySelector)\(", regex=True), js_zawiera("skrypt.js", r"\.style\.\w+\s*=", regex=True)),
 )
+
+
+# Kliknięcia bloków nawigacji (0 - Baza, 1 - Opisy, 2 - Galeria) w przeglądarce
+PO_KLIKNIECIU = {nr: uruchom_js(s_get, [("klik", ("nav > *", nr))]) for nr in (1, 2)}
+PO_POWROCIE = {nr: uruchom_js(s_get, [("klik", ("nav > *", nr)), ("klik", ("nav > *", 0))]) for nr in (1, 2)}
+
+
+def _kolory_blokow(strona, wybrany):
+    """Czy blok lewy `wybrany` ma tło MistyRose, a dwa pozostałe #FFAEA5?"""
+    if strona.blad:
+        return False, strona.blad
+    bloki = strona.soup.select("nav > *")
+    return wszystkie(
+        (len(bloki) == 3, "brak trzech bloków w nawigacji"),
+        *(
+            js_styl(ElementRef(strona, b, f"blok {i + 1}"), None, "background-color", "MistyRose" if i == wybrany else "#FFAEA5")
+            for i, b in enumerate(bloki)
+        ),
+    )
+
+
+def _widoczna_sekcja(strona, wybrana):
+    """Czy w bloku głównym widoczna jest tylko sekcja `wybrana`?"""
+    if strona.blad:
+        return False, strona.blad
+    widoczne = [i for i, b in enumerate(strona.soup.select("main > *")) if json.loads(b.get("data-js-styl", "{}")).get("widoczny") == "tak"]
+    return widoczne == [wybrana], f"widoczne sekcje: {', '.join(str(i + 1) for i in widoczne) or 'żadna'}, oczekiwano tylko {wybrana + 1}"
+
+
 kryterium(
     "R.5.7",
-    "Po kliknięciu bloku lewego jego tło MistyRose, pozostałych bloków lewych #FFAEA5",
-    wszystkie(js_zawiera("skrypt.js", r"backgroundColor\s*=\s*['\"]MistyRose['\"]", regex=True), js_zawiera("skrypt.js", r"backgroundColor\s*=\s*['\"]#FFAEA5['\"]", regex=True, bez_wielkosci=True)),
+    "Po kliknięciu bloku lewego (innego niż 'Baza') jego tło MistyRose, pozostałych bloków lewych #FFAEA5",
+    ktorykolwiek(*(_kolory_blokow(s, nr) for nr, s in PO_KLIKNIECIU.items())),
 )
 kryterium(
     "R.5.8",
-    "Po kliknięciu bloku lewego wyświetlona jest w bloku prawym tylko sekcja z nim skojarzona (display none/block)",
-    wszystkie(js_zawiera("skrypt.js", r"display\s*=\s*['\"]none['\"]", regex=True), js_zawiera("skrypt.js", r"display\s*=\s*['\"]block['\"]", regex=True)),
+    "Po kliknięciu bloku lewego (innego niż 'Baza') wyświetlona jest w bloku prawym tylko sekcja z nim skojarzona",
+    ktorykolwiek(*(_widoczna_sekcja(s, nr) for nr, s in PO_KLIKNIECIU.items())),
 )
 kryterium(
     "R.5.9",
-    "Po kliknięciu bloku 'Baza' strona wraca do stanu początkowego (kolor i sekcja)",
-    wszystkie(
-        html_zdarzenie(b_nav, selektor="div, section, article", zdarzenie="onclick", plik_js="skrypt.js"),
-        js_zawiera("skrypt.js", r"['\"]baza['\"]|['\"]Baza['\"]|Baza", regex=True),
-    ),
+    "Po kliknięciu innego bloku, a potem bloku 'Baza' strona wraca do stanu początkowego (kolor i sekcja)",
+    ktorykolwiek(*(
+        wszystkie(
+            _kolory_blokow(PO_KLIKNIECIU[nr], nr), _widoczna_sekcja(PO_KLIKNIECIU[nr], nr),
+            _kolory_blokow(PO_POWROCIE[nr], 0), _widoczna_sekcja(PO_POWROCIE[nr], 0),
+        )
+        for nr in PO_KLIKNIECIU
+    )),
 )
 kryterium("R.5.10", "Zastosowana zmienna lub funkcja o znaczącej nazwie", js_funkcja("skrypt.js"))
 
