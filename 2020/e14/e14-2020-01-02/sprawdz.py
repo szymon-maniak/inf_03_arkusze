@@ -1,14 +1,16 @@
 """Sprawdzarka e14-2020-01-02."""
 
+import re
 import sys
 from pathlib import Path
 
+from bs4 import BeautifulSoup
 from PIL import Image as _Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("e14-2020-01-02")
+start("e14-2020-01-02", bez_komentarzy=True)
 
 CSS = "styl9.css"
 STRONY = ("index.html", "zamowienie.html")
@@ -167,15 +169,17 @@ kryterium(
 
 def _stopka_italic(s):
     b = B[s]["stopka"]
-    if b.tag is None:
-        return False, f"{s}: nie znaleziono stopki"
-    tekst = b.tag.get_text(" ", strip=True)
-    po = tekst.split(":", 1)[1].strip() if ":" in tekst else ""
-    if not po:
-        return False, f"{s}: w stopce brak numeru PESEL"
-    if not (b.tag.find(["i", "em"]) or css_dla(CSS, b, "font-style", "italic")[0]):
-        return False, f"{s}: PESEL nie jest pochylony"
-    return True, ""
+    ok, powod = html_podpis(b, None, "Autor strony:")
+    if not ok:
+        return False, powod
+    if css_dla(CSS, b, "font-style", "italic")[0]:
+        return True, ""
+    # znacznik, w którym jest PESEL: i, em albo inny z odpowiednim stylem
+    style = [t for t in {e.name for e in b.tag.select("*")} if css_dla(CSS, b, "font-style", "italic", selektor_html=t)[0]]
+    znaczniki = ", ".join(["i, em", *style])
+    if any(html_podpis(ElementRef(b.strona, el), None, "Autor strony:")[0] for el in b.tag.select(znaczniki)):
+        return True, ""  # cały tekst stopki razem z numerem
+    return html_podpis(b, None, "Autor strony:", znaczniki)
 
 
 kryterium("R.2.10", "Stopka: 'Autor strony:' + pochylony numer PESEL", _kt(_stopka_italic))
@@ -210,24 +214,63 @@ kryterium(
 kryterium("R.3.4", "Przynajmniej jedno pole edycyjne typu number", html_element(BZ["prawy"], "input[type='number']", min_ile=1))
 
 
+# Strona po wciśnięciu przycisku „Zamów” dla różnych numerów kształtu i kolorów RGB
+PRZYCISKI = "button, input[type='button'], input[type='submit']"
+POLA = "input:not([type='button']):not([type='submit']):not([type='reset'])"
+ZAMOWIENIA = {
+    "miś": (1, (10, 20, 30)),
+    "żabka": (2, (200, 100, 50)),
+    "serce": (3, (0, 255, 127)),
+    "inny kształt": (7, (90, 0, 160)),
+}
+
+
+def _przycisk(strona, tekst):
+    """Przycisk o podanej treści i jego numer wśród wszystkich przycisków na stronie."""
+    for nr, el in enumerate(strona.soup.select(PRZYCISKI)):
+        if normalizuj_tekst(el.get("value", "") if el.name == "input" else el.get_text(" ", strip=True)) == normalizuj_tekst(tekst):
+            return el, nr
+    return None, None
+
+
+def _zamow(ksztalt, rgb):
+    """Wpisuje numer kształtu oraz R, G, B i wciska przycisk „Zamów”."""
+    if BZ["prawy"].tag is None:
+        return Strona(Z, "", kod_http=0, blad=f"{Z}: nie znaleziono bloku z polami edycyjnymi")
+    _, nr = _przycisk(BZ["prawy"].strona, "Zamów")
+    if nr is None:
+        return Strona(Z, "", kod_http=0, blad=f"{Z}: brak przycisku 'Zamów'")
+    return uruchom_js(Z, [*[("wpisz", (POLA, i), w) for i, w in enumerate((ksztalt, *rgb))], ("klik", (PRZYCISKI, nr))])
+
+
+WYNIKI = {nazwa: _zamow(ksztalt, rgb) for nazwa, (ksztalt, rgb) in ZAMOWIENIA.items()}
+
+
 def _przycisk_zamow():
+    """Czy skrypt wywołuje właśnie przycisk „Zamów”, umieszczony pod polami edycyjnymi?"""
     if BZ["prawy"].tag is None:
         return False, "nie znaleziono bloku prawego"
-    for el in BZ["prawy"].tag.select("button, input[type='button'], input[type='submit']"):
-        et = el.get("value", "") if el.name == "input" else el.get_text(" ", strip=True)
-        if normalizuj_tekst(et) == normalizuj_tekst("Zamów") and (el.get("onclick") or True):
-            return True, ""
-    return False, "brak przycisku 'Zamów'"
+    strona = BZ["prawy"].strona
+    przycisk, _ = _przycisk(strona, "Zamów")
+    if przycisk is None or not any(p is BZ["prawy"].tag for p in przycisk.parents):
+        return False, "brak przycisku 'Zamów'"
+    wczesniej = {id(el) for el in przycisk.find_all_previous("input")}
+    if not all(id(p) in wczesniej for p in BZ["prawy"].tag.select(POLA)):
+        return False, "przycisk '@Z@' nie jest pod polami edycyjnymi"
+    if przycisk.get("onclick"):
+        sam_przycisk = ElementRef(strona, BeautifulSoup(str(przycisk), "html.parser"), "przycisk 'Zamów'")
+        return html_zdarzenie(sam_przycisk, PRZYCISKI, "onclick", istnieje_funkcja=True)
+    # Zdarzenie podpięte w skrypcie (addEventListener) - wciśnięcie tego przycisku ma zmienić stronę
+    po = next(iter(WYNIKI.values()))
+    if po.blad:
+        return False, po.blad
+    return po.soup.body.get_text() != strona.soup.body.get_text(), "wciśnięcie przycisku 'Zamów' nie wywołuje skryptu"
 
 
 kryterium(
     "R.3.5",
     "Pod polami przycisk 'Zamów' wywołujący skrypt",
-    wszystkie(
-        _przycisk_zamow(),
-        html_zdarzenie(BZ["prawy"], "button, input[type='button'], input[type='submit']", "onclick"),
-        html_kolejnosc(BZ["prawy"], ["input[type='number']", "button, input[type='button'], input[type='submit']"]),
-    ),
+    _przycisk_zamow(),
 )
 
 kryterium(
@@ -309,8 +352,13 @@ def _styl_zamowienie():
     ile = 1 + sum(cechy.values())
     if ile < 4:
         return False, f"odnośnik Zamówienie: spełniono {ile} z 5 cech (wymagane 4 w tym background-image): brak {', '.join(k for k, v in cechy.items() if not v)}"
-    if css_dla(CSS, BI["g1"], "background-image", _URL1, selektor_html="a")[0]:
-        return False, "styl odnośnika Zamówienie zmienia także odnośnik z logo"
+    wspolne = [
+        f"{w}: {v}"
+        for w, v in (("background-image", _URL1), ("background", _URL1), ("padding-right", "70px"), ("padding-bottom", "120px"), ("font-size", "150%"), ("text-decoration", "none"))
+        if css_dla(CSS, BI["g1"], w, v, selektor_html="a")[0]
+    ]
+    if wspolne:
+        return False, f"styl odnośnika Zamówienie zmienia także odnośnik z logo: {wspolne[0]}"
     return True, ""
 
 
@@ -357,37 +405,65 @@ kryterium(
 
 kryterium("R.5.1", "Skrypt napisano w języku JavaScript", wszystkie(html_skrypt(Z), js_istnieje(Z), js_funkcja(Z)))
 
+
+def _wzorzec(nazwa):
+    """Wyświetlany tekst z tolerancją dla polskich znaków, wielkości liter i cudzysłowów."""
+    tekst = "".join({"ó": "[óo]", "ł": "[łl]", "ś": "[śs]", "ż": "[żz]", " ": r"\W+"}.get(z, z) for z in f"Zamówiłeś żelka {nazwa}")
+    return re.compile(rf"(?<!\w){tekst}(?!\w)", re.I)
+
+
+def _tekst_na_stronie(nazwa):
+    """Czy po wpisaniu numeru kształtu na stronie jest właściwy tekst?"""
+    strona = WYNIKI[nazwa]
+    if strona.blad:
+        return False, strona.blad
+    return html_tekst_po(strona, "head", _wzorzec(nazwa))[0], f"po wpisaniu kształtu {ZAMOWIENIA[nazwa][0]} brak tekstu 'Zamówiłeś żelka: {nazwa}'"
+
+
+def _tekst_w_akapicie(nazwa):
+    """Czy tekst jest widoczny w akapicie poniżej przycisku „Zamów”?"""
+    strona = WYNIKI[nazwa]
+    if strona.blad:
+        return False, strona.blad
+    if strona.wyslano:
+        return False, "przycisk wysyła formularz, więc strona się przeładowuje i tekst znika"
+    przycisk, _ = _przycisk(strona, "Zamów")
+    for p in przycisk.find_all_next("p") if przycisk is not None else []:
+        akapit = ElementRef(strona, p, "akapit pod przyciskiem")
+        if html_tekst(akapit, None, _wzorzec(nazwa))[0]:
+            return js_styl(akapit, None, "widoczny", "tak")
+    return False, f"w akapicie poniżej przycisku 'Zamów' brak tekstu 'Zamówiłeś żelka: {nazwa}'"
+
+
+def _kolor_przycisku(nazwa):
+    """Czy przycisk „Wybrany kolor” ma tło zgodne z wpisanymi wartościami RGB?"""
+    strona = WYNIKI[nazwa]
+    if strona.blad:
+        return False, strona.blad
+    if strona.wyslano:
+        return False, "przycisk wysyła formularz, więc strona się przeładowuje i kolor znika"
+    przycisk, _ = _przycisk(strona, "Wybrany kolor")
+    if przycisk is None:
+        return False, "brak przycisku 'Wybrany kolor'"
+    return js_styl(ElementRef(strona, przycisk, "przycisk 'Wybrany kolor'"), None, "background-color", "rgb({}, {}, {})".format(*ZAMOWIENIA[nazwa][1]))
+
+
 kryterium(
     "R.5.2",
     "Skrypt pobiera numer kształtu i wyświetla 'Zamówiłeś żelka: ' + miś / żabka / serce / inny kształt",
-    wszystkie(
-        js_zawiera(Z, r"\.value\b", regex=True),
-        js_zawiera(Z, r"Zam[óo]wi[łl]e[śs] [żz]elka", regex=True, bez_wielkosci=True),
-        js_zawiera(Z, r"mi[śs]", regex=True, bez_wielkosci=True),
-        js_zawiera(Z, r"[żz]abka", regex=True, bez_wielkosci=True),
-        js_zawiera(Z, r"serce", bez_wielkosci=True),
-        js_zawiera(Z, r"inny kszta[łl]t", regex=True, bez_wielkosci=True),
-        ktorykolwiek(js_zawiera(Z, r"\bif\s*\(", regex=True), js_zawiera(Z, r"\bswitch\s*\(", regex=True)),
-    ),
+    wszystkie(*[_tekst_na_stronie(nazwa) for nazwa in ZAMOWIENIA]),
 )
 
 kryterium(
     "R.5.3",
     "Tekst wyświetlony w akapicie poniżej przycisku 'Zamów'",
-    wszystkie(
-        js_zawiera(Z, r"(innerHTML|textContent|innerText)", regex=True),
-        html_kolejnosc(Z, ["input[type='button'], button, input[type='submit']", "p"]),
-    ),
+    wszystkie(*[_tekst_w_akapicie(nazwa) for nazwa in ZAMOWIENIA]),
 )
 
 kryterium(
     "R.5.4",
     "Skrypt pobiera wartości RGB i zmienia tło przycisku 'Wybrany kolor' na odpowiadający kolor",
-    wszystkie(
-        js_zawiera(Z, r"(backgroundColor|background-color|background\b)", regex=True),
-        js_zawiera(Z, r"rgb\s*\(", regex=True, bez_wielkosci=True),
-        html_tekst(Z, "button, input[type='button']", "Wybrany kolor"),
-    ),
+    wszystkie(*[_kolor_przycisku(nazwa) for nazwa in ZAMOWIENIA]),
 )
 
 # ---------------------------------------------------------------------------
