@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
-from PIL import ImageOps
+from PIL import ImageOps, ImageSequence
 
 
 def _cyfra_2():
@@ -42,7 +42,35 @@ def _cyfra_2():
     return True, ""
 
 
-start("inf03-2025-01-06", baza="szachy")
+def _klatki_kolejno():
+    """Czy kolejne klatki animacji cyfry.gif to cyfry szesnastkowe od 0 do F?"""
+
+    def miniatura(obrazek):
+        tlo = Image.new("RGBA", obrazek.size, "white")
+        tlo.alpha_composite(obrazek.convert("RGBA"))
+        return tlo.convert("RGB").resize((100, 100))
+
+    def roznica(a, b):
+        return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean)
+
+    folder = sprawdzarka._stan
+    try:
+        with Image.open(folder.folder_rozwiazania / "cyfry.gif") as gif:
+            klatki = [miniatura(k.copy()) for k in ImageSequence.Iterator(gif)]
+        cyfry = {
+            c: miniatura(Image.open((folder.folder_rozwiazania if c == "2" else folder.folder_materialow) / f"{c}.png"))
+            for c in "0123456789ABCDEF"
+        }
+    except OSError as blad:
+        return False, f"cyfry.gif: {blad}"
+    for klatka, cyfra in zip(klatki, cyfry):
+        najblizsza = min(cyfry, key=lambda c: roznica(klatka, cyfry[c]))
+        if najblizsza != cyfra:
+            return False, f"w animacji zamiast cyfry {cyfra} jest {najblizsza}"
+    return True, ""
+
+
+start("inf03-2025-01-06", baza="szachy", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabeli do bazy szachy udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -50,41 +78,60 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: pseudonimy zawodników z tytułem zdobytym w lipcu 2020 (3 rekordy: Hiikar, BananD, WanHao)",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=1,
-        warunek_wierszy=lambda w: ({r[0] for r in w} == {"Hiikar", "BananD", "WanHao"}, f"pseudonimy: {[r[0] for r in w]}"),
+    wszystkie(
+        zapytanie(1, kolumn=1, wszystkie_wiersze=[("Hiikar",), ("BananD",), ("WanHao",)], kolejnosc=False),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT pseudonim FROM zawodnicy WHERE data_zdobycia BETWEEN '2020-07-01' AND '2020-07-31'",
+            przed="UPDATE zawodnicy SET data_zdobycia = '2020-07-01' WHERE id_zawodnika = 2; "
+            "UPDATE zawodnicy SET data_zdobycia = '2020-07-31' WHERE id_zawodnika = 3; "
+            "UPDATE zawodnicy SET data_zdobycia = '2021-07-10' WHERE id_zawodnika = 4",
+        ),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: pseudonim i tytuł zawodników z klasy 3A z niepustym tytułem (Botas Bross KM; BananD PM; DavNav OM; JanNie OM)",
-    zapytanie(
-        2,
-        wierszy=4,
-        kolumn=2,
-        wszystkie_wiersze=[("Botas Bross", "KM"), ("BananD", "PM"), ("DavNav", "OM"), ("JanNie", "OM")],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=4,
+            kolumn=2,
+            wszystkie_wiersze=[("Botas Bross", "KM"), ("BananD", "PM"), ("DavNav", "OM"), ("JanNie", "OM")],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(2, "SELECT pseudonim, tytul FROM zawodnicy WHERE klasa = '3A' AND tytul != ''"),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: pseudonim, klasa, ranking dla 10 zawodników (ORDER BY ranking, LIMIT 10)",
-    zapytanie(3, wierszy=10, kolumn=3, sql_zawiera=[r"ORDER\s+BY\s+`?ranking`?", r"LIMIT\s+10"]),
+    wszystkie(
+        zapytanie(3, wierszy=10, kolumn=3),
+        # najniższa pozycja: ranking rosnąco lub malejąco; pozycje bez powtórzeń, żeby wynik był jednoznaczny
+        zapytanie_jak_wzor(
+            3,
+            [f"SELECT pseudonim, klasa, ranking FROM zawodnicy ORDER BY ranking {k} LIMIT 10" for k in ("ASC", "DESC")],
+            przed="UPDATE zawodnicy SET ranking = ranking * 100 + id_zawodnika",
+        ),
+    ),
 )
 kryterium(
     "R.1.6",
     "Zapytanie 4: pseudonim, data zdobycia i liczba dni (alias dni) dla zawodników z tytułem (30 rekordów, pierwszy Hiikar 2020-07-12)",
-    zapytanie(
-        4,
-        wierszy=30,
-        kolumn=3,
-        nazwy_kolumn={2: "dni"},
-        sql_zawiera=r"DATEDIFF\s*\(",
-        warunek_wierszy=lambda w: (
-            w[0][0] in ("Hiikar", "Hikar") and str(w[0][1]) == "2020-07-12" and int(w[0][2]) > 0,
-            f"pierwszy rekord: {w[0]}",
+    wszystkie(
+        zapytanie(
+            4,
+            wierszy=30,
+            kolumn=3,
+            nazwy_kolumn={2: "dni"},
+            warunek_wierszy=lambda w: (
+                w[0][0] in ("Hiikar", "Hikar") and str(w[0][1]) == "2020-07-12" and float(w[0][2] or 0) > 0,
+                f"pierwszy rekord: {w[0]}",
+            ),
+        ),
+        zapytanie_jak_wzor(
+            4, "SELECT pseudonim, data_zdobycia, DATEDIFF(CURDATE(), data_zdobycia) FROM zawodnicy WHERE tytul != ''"
         ),
     ),
 )
@@ -96,12 +143,41 @@ b_footer = blok(S, selektor="footer")
 b_lewy = blok(S, zawiera_selektor="table")
 b_srodek = blok(S, zawiera_selektor="input")
 b_prawy = blok(S, zawiera_selektor="dl")
+PRZYCISK = "button, input[type=button], input[type=submit]"
+
+
+def _przelicz(liczba):
+    """Wpisuje liczbę, klika przycisk i zwraca blok środkowy po działaniu skryptu."""
+    s = uruchom_js(S, [("wpisz", "input:not([type=button]):not([type=submit])", liczba), ("klik", PRZYCISK)])
+    return blok(s, zawiera_selektor="input") if s.blad is None else ElementRef(s, None, "blok środkowy")
+
+
+# 537 - przykład z ilustracji 5; pozostałe liczby mają pełne bloki albo tylko jeden blok
+PRZYKLADY = [(_przelicz(liczba), binarna) for liczba, binarna in ((537, "10 0001 1001"), (2024, "111 1110 1000"), (240, "1111 0000"), (5, "101"))]
+
+
+def _wyniki(wzorzec):
+    """Czy dla każdej liczby pod przyciskiem, w paragrafie, jest tekst pasujący do wzorca(liczba binarna)?"""
+    return wszystkie(
+        *(
+            wszystkie(js_bez_bledow(b.strona), html_tekst(b, "p", w), html_tekst_po(b, PRZYCISK, w))
+            for b, w in ((b, re.compile(wzorzec(binarna))) for b, binarna in PRZYKLADY)
+        )
+    )
+
+
+def _bez_odstepow(binarna):
+    return r"(?<![01])" + r"\s*".join(binarna.replace(" ", "")) + r"(?!\s*[01])"
+
 
 # R.2 Wygląd witryny internetowej
 kryterium(
     "R.2.1",
     "cyfry.gif: 200x200 px, przezroczystość, animacja cyfr 0-F (16 klatek), czas klatki 750 ms",
-    obraz("cyfry.gif", 200, 200, przezroczyste=True, klatki=16, czas_klatki=750, czas_tolerancja=10, format="GIF"),
+    wszystkie(
+        obraz("cyfry.gif", 200, 200, przezroczyste=True, klatki=16, czas_klatki=750, czas_tolerancja=10, format="GIF"),
+        _klatki_kolejno(),
+    ),
 )
 kryterium("R.2.2", "2.png: cyfra niebieska, odwrócona w poprawną stronę, tło przezroczyste", _cyfra_2())
 kryterium(
@@ -120,14 +196,17 @@ kryterium(
 kryterium(
     "R.2.5",
     "h1 'Pozycyjne systemy liczbowe' w nagłówku, h2 'Słowniczek' w bloku prawym, paragraf w stopce",
-    wszystkie(html_tekst(b_header, "h1", "Pozycyjne systemy liczbowe"), html_tekst(b_prawy, "h2", "Słowniczek"), html_element(b_footer, "p")),
+    wszystkie(html_tekst(b_header, "h1", "Pozycyjne systemy liczbowe"), html_tekst(b_prawy, "h2", "Słowniczek"), html_podpis(b_footer, "p", "Stronę opracował:")),
 )
 kryterium(
     "R.2.6",
     "W bloku lewym tabela o 3 kolumnach i 7 wierszach z cyframi A-F, ich odpowiednikami binarnymi i dziesiętnymi",
     wszystkie(
         html_tabela(b_lewy, wierszy=7, kolumn=3, wymagaj_td=True),
-        html_tekst(b_lewy, "td", ["A", "B", "C", "D", "E", "F", "1010", "1111", "10", "15"]),
+        html_wiersze_tabeli(
+            b_lewy,
+            [("A", "1010", "10"), ("B", "1011", "11"), ("C", "1100", "12"), ("D", "1101", "13"), ("E", "1110", "14"), ("F", "1111", "15")],
+        ),
     ),
 )
 kryterium(
@@ -140,16 +219,21 @@ kryterium(
     "W bloku prawym jedna lista definicji <dl> z terminami (dt) 'Binarny', 'Decymalny', 'Heksadecymalny' i ich znaczeniami (dd)",
     wszystkie(
         html_element(b_prawy, "dl", dokladnie=1),
-        html_element(b_prawy, "dt", dokladnie=3),
-        html_tekst(b_prawy, "dt", ["Binarny", "Decymalny", "Heksadecymalny"]),
-        html_element(b_prawy, "dd", min_ile=3),
+        html_wartosci(b_prawy, "dl dt", ["Binarny", "Decymalny", "Heksadecymalny"], kolejnosc=False),
+        html_wartosci(b_prawy, "dl dd", [re.compile(r"\w{3}")] * 3, tylko_te=False),
     ),
 )
 kryterium("R.2.9", "W bloku nagłówkowym animacja z alt='Cyfry szesnastkowe'", html_atrybut(b_header, "img[src='cyfry.gif']", "alt", "Cyfry szesnastkowe"))
 kryterium(
     "R.2.10",
     "W bloku środkowym pole edycyjne i przycisk 'Przelicz na binarny'",
-    wszystkie(html_element(b_srodek, "input"), html_tekst(b_srodek, "button", "Przelicz na binarny")),
+    wszystkie(
+        html_element(b_srodek, "input"),
+        ktorykolwiek(
+            html_tekst(b_srodek, "button", "Przelicz na binarny"),
+            html_atrybut(b_srodek, "input[type=button], input[type=submit]", "value", "Przelicz na binarny", tolerancyjnie=True),
+        ),
+    ),
 )
 
 # R.3 Działanie witryny internetowej
@@ -166,8 +250,8 @@ kryterium(
 )
 kryterium("R.3.4", "Pole edycyjne typu numerycznego", html_element(b_srodek, "input[type=number]"))
 kryterium("R.3.5", "Pole edycyjne: placeholder 'Wpisz liczbę dziesiętną'", html_atrybut(b_srodek, "input", "placeholder", "Wpisz liczbę dziesiętną", tolerancyjnie=True))
-kryterium("R.3.6", "Dla przycisku zdarzenie wciśnięcia uruchamia funkcję skryptu", html_zdarzenie(S, selektor="button, input[type=button]", zdarzenie="onclick", plik_js="skrypt.js"))
-kryterium("R.3.7", "Numer zdającego w znaczniku <em>", html_element(b_footer, "em"))
+kryterium("R.3.6", "Dla przycisku zdarzenie wciśnięcia uruchamia funkcję skryptu", html_zdarzenie(S, selektor=PRZYCISK, zdarzenie="onclick", istnieje_funkcja=True))
+kryterium("R.3.7", "Numer zdającego w znaczniku <em>", html_podpis(b_footer, "p", "Stronę opracował:", "em"))
 
 # R.4 Styl CSS witryny internetowej
 kryterium(
@@ -213,7 +297,7 @@ kryterium(
         css_dla("styl.css", b_footer, "padding", "20px"),
         css("styl.css", "td", "padding", "5px"),
         css("styl.css", "th", "padding", "5px"),
-        css("styl.css", "dt", "padding-top", "20px"),
+        css_jedynie("styl.css", b_prawy, "padding", {"top": "20px"}, selektor_html="dt", wszystkie=True),
     ),
 )
 kryterium(
@@ -234,36 +318,34 @@ kryterium(
 )
 kryterium("R.4.10", "Blok prawy: overflow auto", ktorykolwiek(css_dla("styl.css", b_prawy, "overflow", "auto"), css_dla("styl.css", b_prawy, "overflow-y", "auto")))
 
-# R.5 Skrypt JavaScript
-kryterium("R.5.1", "Skrypt JavaScript istnieje, jest podpięty i zawiera instrukcje", wszystkie(js_istnieje("skrypt.js"), html_skrypt(S, "skrypt.js")))
-_pole = b_srodek.tag.select_one("input") if b_srodek.tag is not None else None
-_id_pola = re.escape(_pole.get("id") or "") if _pole is not None else ""
+# R.5 Skrypt JavaScript (arkusz nie podaje nazwy pliku: może to być dowolny plik .js albo skrypt w pliku systemy.html)
+kryterium(
+    "R.5.1",
+    "Skrypt JavaScript istnieje, jest podpięty i zawiera instrukcje",
+    wszystkie(html_skrypt(S), js_istnieje(S)),
+)
 kryterium(
     "R.5.2",
-    "Skrypt pobiera dane z pola edycyjnego (getElementById z id pola)",
-    js_zawiera("skrypt.js", rf"getElementById\(\s*['\"]{_id_pola}['\"]\s*\)|querySelector\(\s*['\"]#{_id_pola}['\"]\s*\)", regex=True),
+    "Skrypt pobiera dane z pola edycyjnego (np. getElementById z id pola)",
+    wszystkie(js_zawiera(S, r"\.value(AsNumber)?\b", regex=True), js_bez_bledow(PRZYKLADY[0][0].strona)),
 )
-kryterium(
-    "R.5.3",
-    "Skrypt przelicza liczbę dziesiętną na binarną (toString(2) lub dzielenie/reszta z dzielenia przez 2)",
-    js_zawiera("skrypt.js", r"toString\(\s*2\s*\)|%\s*2\b|/\s*2\b", regex=True),
-)
+kryterium("R.5.3", "Skrypt przelicza liczbę dziesiętną na binarną (537, 2024, 240 i 5)", _wyniki(_bez_odstepow))
 kryterium(
     "R.5.4",
     "Wynik wyświetlany pod przyciskiem w paragrafie",
-    wszystkie(js_zawiera("skrypt.js", r"(innerHTML|innerText|textContent)\s*=", regex=True), html_element(b_srodek, "button + p, button ~ p")),
+    wszystkie(*(wszystkie(html_tekst(b, "p", w), html_tekst_po(b, PRZYCISK, w)) for b, w in ((b, re.compile("[01]")) for b, _ in PRZYKLADY))),
 )
 kryterium(
     "R.5.5",
-    "Liczba binarna wyświetlana w 4-cyfrowych blokach oddzielonych spacją, od prawej strony",
-    js_zawiera("skrypt.js", r"%\s*4|\{4\}|slice\(\s*-\s*4|substr\(\s*-\s*4|substring\([^)]*-\s*4|,\s*4\s*\)", regex=True),
+    "Liczba binarna wyświetlana w 4-cyfrowych blokach oddzielonych spacją, od prawej strony (537 to 10 0001 1001)",
+    _wyniki(lambda binarna: rf"(?<![01])(?<![01] ){binarna}(?! ?[01])"),
 )
 kryterium(
     "R.5.6",
     "Na końcu liczby binarnej w indeksie dolnym (sub): '(2)'",
-    js_zawiera("skrypt.js", r"<sub>\s*\(\s*2\s*\)\s*</sub>", regex=True),
+    wszystkie(html_tekst(PRZYKLADY[0][0], "p sub", "(2)", dokladnie=True), html_tekst(PRZYKLADY[0][0], "p", re.compile(r"[01]\s*\(2\)$"))),
 )
-kryterium("R.5.7", "Zastosowana zmienna lub funkcja o znaczącej nazwie", js_funkcja("skrypt.js"))
+kryterium("R.5.7", "Zastosowana zmienna lub funkcja o znaczącej nazwie", js_funkcja(S))
 
 kryterium("Pliki", "Plik przeglądarka.txt istnieje i nie jest pusty", przegladarka_ok())
 
