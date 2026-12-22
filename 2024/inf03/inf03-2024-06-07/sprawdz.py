@@ -2,13 +2,14 @@ import re
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("inf03-2024-06-07", baza="wazenietirow")
+start("inf03-2024-06-07", baza="wazenietirow", bez_komentarzy=True)
+
+# Czy dzien i czas to chwila obecna (z dokładnością do 2 minut)?
+TERAZ = "COALESCE(ABS(TIMESTAMPDIFF(SECOND, TIMESTAMP(dzien, czas), NOW())) < 120, 0)"
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy wazenietirow udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -26,21 +27,31 @@ kryterium(
             "SELECT COUNT(*) FROM wagi WHERE lokalizacje_id IN (1, 6) AND dzien != '2022-01-20'",
             wartosc=0,
         ),
+        # aktualne mają być data i czas, a pozostałe wiersze i pola (także dla lokalizacje_id 5) bez zmian
+        zapytanie_jak_wzor(
+            1,
+            "UPDATE wagi SET dzien = CURRENT_DATE, czas = CURRENT_TIME WHERE lokalizacje_id BETWEEN 2 AND 4",
+            przed="UPDATE wagi SET lokalizacje_id = 3 WHERE id = 2",
+            kontrola=f"SELECT id, lokalizacje_id, waga, rejestracja, {TERAZ}, IF({TERAZ}, '', CONCAT(dzien, ' ', czas)) FROM wagi",
+        ),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: wybór kolumny ulica z tabeli lokalizacje (6 ulic)",
-    zapytanie(
-        2,
-        wierszy=6,
-        kolumn=1,
-        nazwy_kolumn=["ulica"],
-        wszystkie_wiersze=[
-            ("Ślężna",), ("Tyska",), ("Średzka",),
-            ("Wilanowska",), ("Żmigrodzka",), ("Karkonowska",),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=6,
+            kolumn=1,
+            nazwy_kolumn=["ulica"],
+            wszystkie_wiersze=[
+                ("Ślężna",), ("Tyska",), ("Średzka",),
+                ("Wilanowska",), ("Żmigrodzka",), ("Karkonowska",),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(2, "SELECT ulica FROM lokalizacje", przed="INSERT INTO lokalizacje (ulica) VALUES ('Opolska')"),
     ),
 )
 
@@ -58,6 +69,25 @@ def _sprawdz_wstawiony_rekord(wiersze):
     return True, ""
 
 
+def _losowe_wagi(ile=300):
+    """Powtarza zapytanie 3: wagi mają być losowe z całego przedziału 1..10, a data i czas aktualne."""
+    wynik_zap = sprawdzarka._stan.wyniki_zapytan.get(3)
+    if not wynik_zap or not wynik_zap["ok"]:
+        return False, "zapytanie 3 nie działa"
+    try:
+        wykonaj_sql(f"DELETE FROM wagi WHERE id > 22; START TRANSACTION; {(wynik_zap['sql'].rstrip().rstrip(';') + ';') * ile} COMMIT")
+    except Exception as e:
+        return False, f"zapytania 3 nie można wykonać kilka razy: {e}"
+    wiersze = sql_wiersze(f"SELECT lokalizacje_id, waga, rejestracja, {TERAZ} FROM wagi WHERE id > 22")
+    wykonaj_sql("DELETE FROM wagi WHERE id > 22; ALTER TABLE wagi AUTO_INCREMENT = 23")
+    if len(wiersze) != ile or any((lok, rej, teraz) != (5, "DW12345", 1) for lok, _, rej, teraz in wiersze):
+        return False, "zapytanie 3 nie wstawia zawsze lokalizacje_id 5, rejestracji DW12345 oraz aktualnej daty i czasu"
+    wagi = [float(waga or 0) for _, waga, _, _ in wiersze]
+    # przy 300 losowaniach z przedziału 1..10 muszą się trafić wartości z obu jego końców
+    ok = min(wagi) >= 1 and max(wagi) <= 10 and min(wagi) < 2 and max(wagi) > 9
+    return ok, f"waga jest losowana z przedziału {min(wagi):g}..{max(wagi):g}, oczekiwano 1..10"
+
+
 kryterium(
     "R.1.5",
     "Zapytanie 3: wstawienie do wagi (lokalizacje_id=5, losowa waga 1..10, DW12345, bieżąca data i czas)",
@@ -67,6 +97,7 @@ kryterium(
             "SELECT lokalizacje_id, waga, rejestracja FROM wagi WHERE id > 22 AND dzien = CURDATE()",
             warunek_wierszy=_sprawdz_wstawiony_rekord,
         ),
+        _losowe_wagi(),
     ),
 )
 
@@ -80,17 +111,55 @@ def _sprawdz_zap4(wiersze):
     return True, ""
 
 
+# Kolejność pól w zapytaniu 4 jest dowolna, więc wzór ma taką samą kolejność jak sprawdzane zapytanie
+POLA4 = ["rejestracja", "ulica", "waga", "dzien", "czas"]
+kolumny4 = [k.lower() for k in sprawdzarka._stan.wyniki_zapytan.get(4, {}).get("kolumny", [])]
+kolejnosc4 = kolumny4 if sorted(kolumny4) == sorted(POLA4) else POLA4
+
 kryterium(
     "R.1.6",
     "Zapytanie 4: rejestracja, waga, dzien, czas, ulica dla pojazdów o wadze > 5 (min. 9 wierszy)",
-    zapytanie(4, min_wierszy=9, kolumn=5, warunek_wierszy=_sprawdz_zap4),
+    wszystkie(
+        zapytanie(4, min_wierszy=9, kolumn=5, warunek_wierszy=_sprawdz_zap4),
+        zapytanie_jak_wzor(
+            4,
+            f"SELECT {', '.join(kolejnosc4)} FROM wagi JOIN lokalizacje ON lokalizacje_id = lokalizacje.id WHERE waga > 5",
+            przed="UPDATE wagi SET waga = 5.5 WHERE id = 1; UPDATE wagi SET waga = 5 WHERE id = 2",
+        ),
+    ),
 )
 
 # Zgodnie z uwagą z zasad: przed sprawdzeniem strony usuwamy wstawione wiersze (id > 22)
 wykonaj_sql("DELETE FROM `wagi` WHERE id > 22")
 
 # Pobranie strony PHP (uruchamia też Skrypt 3, który wstawia nowy rekord)
+WAZENIA_SQL = (
+    "SELECT rejestracja, ulica, waga, CAST(dzien AS CHAR), CAST(czas AS CHAR) "
+    "FROM wagi JOIN lokalizacje ON lokalizacje_id = lokalizacje.id WHERE waga > 5"
+)
+
+
+def _wazenia():
+    """Wiersze, które powinien wyświetlić skrypt 2 (waga tak, jak wyświetla ją PHP, np. 6, a nie 6.0)."""
+    return [(rej, ulica, f"{waga:g}", dzien, czas) for rej, ulica, waga, dzien, czas in sql_wiersze(WAZENIA_SQL)]
+
+
+WAZENIA = _wazenia()
+wykonaj_sql("SET time_zone = 'SYSTEM'")  # baza.sql ustawia czas UTC, a skrypt PHP zapisuje czas lokalny
 strona = pobierz_php("wazenie.php")
+WSTAWIONE = f"SELECT lokalizacje_id, waga, rejestracja FROM wagi WHERE id > 22 AND rejestracja = 'DW12345' AND {TERAZ}"
+wstawiony = sql_wiersze(WSTAWIONE)
+
+# Druga strona po zmianie danych: wyniki mają pochodzić z bazy, a nie z kodu strony
+wykonaj_sql(
+    "DELETE FROM wagi WHERE id > 22; UPDATE lokalizacje SET ulica = 'Opolska' WHERE id = 1; UPDATE wagi SET waga = 5.5 WHERE id = 3"
+)
+WAZENIA2 = _wazenia()
+strona2 = pobierz_php("wazenie.php")
+wykonaj_sql(
+    "DELETE FROM wagi WHERE id > 22; UPDATE lokalizacje SET ulica = 'Ślężna' WHERE id = 1; UPDATE wagi SET waga = 2 WHERE id = 3"
+)
+ULICE = ["Ślężna", "Tyska", "Średzka", "Wilanowska", "Żmigrodzka", "Karkonowska"]
 
 # Bloki strony
 b_baner1 = blok(strona, zawiera_selektor="h1")
@@ -101,23 +170,24 @@ b_prawy = blok(strona, zawiera_selektor="img[src='obraz2.jpg']")
 b_stopka = blok(strona, selektor="footer")
 
 
-def _obraz2_odbity_i_wymiary():
-    ok_w, pow_w = obraz("obraz2.jpg", szerokosc=350, format="JPG")
-    if not ok_w:
-        return False, pow_w
-    ok_h, pow_h = obraz("obraz2.jpg", wysokosc=285, tolerancja=5)
-    if not ok_h:
-        return False, pow_h
-    orig_p = sprawdzarka._stan.folder_materialow / "obraz2.jpg"
-    if orig_p.is_file():
-        im_res = Image.open(sprawdzarka._sciezka_rozwiazania("obraz2.jpg")).convert("RGB")
-        im_orig = Image.open(orig_p).convert("RGB").resize(im_res.size)
-        im_flip = im_orig.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-        diff_orig = sum(ImageChops.difference(im_res, im_orig).tobytes())
-        diff_flip = sum(ImageChops.difference(im_res, im_flip).tobytes())
-        if diff_flip >= diff_orig:
-            return False, "obraz2.jpg nie wygląda na odbity wzdłuż osi pionowej względem oryginału"
-    return True, ""
+b_lewy2 = blok(strona2, zawiera_tekst="Lokalizacje wag")
+b_srodkowy2 = blok(strona2, zawiera_tekst="Alerty")
+SEMANTYCZNE = ["main", "section", "article", "aside", "nav"]
+
+
+def _blok_semantyczny(b):
+    """Czy blok jest semantycznym znacznikiem HTML5 albo blokiem div zagnieżdżonym w takim znaczniku?"""
+    ok = b.tag is not None and (b.tag.name in SEMANTYCZNE or b.tag.find_parent(SEMANTYCZNE) is not None)
+    return ok, f"blok nie jest semantycznym znacznikiem sekcji: {b.opis}"
+
+
+def _wiersze_skryptu2(b, wazenia):
+    """Czy tabela zawiera dokładnie wiersze zwrócone zapytaniem 4 (i ewentualnie rekord wstawiony przez skrypt 3)?"""
+    return wszystkie(
+        html_tabela(b, min_wierszy=len(wazenia) + 1, kolumn=5, wymagaj_th=True, wymagaj_td=True),
+        html_element(b, "table tr", max_ile=len(wazenia) + 2),
+        html_wiersze_tabeli(b, wazenia, kolejnosc=False),
+    )
 
 
 # R.2 Zawartość witryny internetowej
@@ -125,7 +195,11 @@ recznie("R.2.1", "obraz1.png zmodyfikowano: widnieje tonaż 5T, napis 8T nie jes
 kryterium(
     "R.2.2",
     "obraz2.jpg odbito wzdłuż osi pionowej i przeskalowano do 350x285 px (± 5 px)",
-    _obraz2_odbity_i_wymiary(),
+    wszystkie(
+        obraz("obraz2.jpg", szerokosc=350, format="JPG"),
+        obraz("obraz2.jpg", wysokosc=285, tolerancja=5),
+        obraz_z_oryginalu("obraz2.jpg", przeksztalcenie="odbicie_poziome"),
+    ),
 )
 kryterium(
     "R.2.3",
@@ -138,12 +212,7 @@ kryterium(
     "Podział strony na bloki (2 banery, lewy, środkowy, prawy, stopka) ze znacznikami semantycznymi HTML5",
     wszystkie(
         html_semantyczne(strona, ["header", "footer"]),
-        ktorykolwiek(
-            html_semantyczne(strona, ["main"]),
-            html_semantyczne(strona, ["section"]),
-            html_semantyczne(strona, ["aside"]),
-            html_semantyczne(strona, ["article"]),
-        ),
+        *(_blok_semantyczny(b) for b in (b_lewy, b_srodkowy, b_prawy)),
         html_element(b_baner1, "h1"),
         html_element(b_baner2, "img"),
         html_element(b_lewy, "ol"),
@@ -158,7 +227,7 @@ kryterium(
         html_tekst(b_baner1, "h1", "Ważenie pojazdów we Wrocławiu"),
         html_tekst(b_lewy, "h2", ["Lokalizacje wag", "Kontakt"]),
         html_tekst(b_srodkowy, "h2", "Alerty"),
-        html_tekst(b_stopka, "p", "Stronę wykonał:"),
+        html_podpis(b_stopka, "p", "Stronę wykonał:"),
     ),
 )
 kryterium(
@@ -299,21 +368,27 @@ kryterium(
 kryterium(
     "R.4.10",
     "Ostatni wiersz tabeli ma czerwone tło (np. tr:nth-last-child(1) / tr:last-child)",
-    css(
-        "styl.css",
-        [
-            "tr:nth-last-child(1)",
-            "tr:last-child",
-            "tr:last-of-type",
-            "tr:nth-last-of-type(1)",
-            "table tr:nth-last-child(1)",
-            "table tr:last-child",
-            "tbody tr:nth-last-child(1)",
-            "tbody tr:last-child",
-            "tbody tr:last-of-type",
-        ],
-        "background-color",
-        "red",
+    wszystkie(
+        css(
+            "styl.css",
+            [
+                "tr:nth-last-child(1)",
+                "tr:last-child",
+                "tr:last-of-type",
+                "tr:nth-last-of-type(1)",
+                "table tr:nth-last-child(1)",
+                "table tr:last-child",
+                "tbody tr:nth-last-child(1)",
+                "tbody tr:last-child",
+                "tbody tr:last-of-type",
+            ],
+            "background-color",
+            "red",
+        ),
+        nie_(
+            css_dla("styl.css", b_srodkowy, "background-color", "red", selektor_html="tr:has(th)"),
+            "czerwone tło ma także wiersz nagłówkowy tabeli",
+        ),
     ),
 )
 
@@ -337,38 +412,29 @@ kryterium(
     "R.5.4",
     "Skrypt 1 wyświetla nazwy ulic wg wzoru 'ulica <nazwa_ulicy>' (6 elementów)",
     wszystkie(
-        html_element(b_lewy, "ol li", dokladnie=6),
-        html_tekst(
-            b_lewy,
-            "ol li",
-            ["ulica Ślężna", "ulica Tyska", "ulica Średzka", "ulica Wilanowska", "ulica Żmigrodzka", "ulica Karkonowska"],
-        ),
+        html_wartosci(b_lewy, "ol li", [f"ulica {ulica}" for ulica in ULICE], kolejnosc=False),
+        # po zmianie nazwy ulicy w bazie
+        html_wartosci(b_lewy2, "ol li", [f"ulica {ulica}" for ulica in ["Opolska", *ULICE[1:]]], kolejnosc=False),
     ),
 )
 kryterium(
     "R.5.5",
     "Skrypt 2 wyświetla w tabeli wiersze zwrócone zapytaniem 4 (waga > 5, min. 9 wierszy danych)",
-    wszystkie(
-        html_tabela(b_srodkowy, min_wierszy=10, kolumn=5, wymagaj_th=True, wymagaj_td=True),
-        html_tekst(b_srodkowy, "table td", ["DW54U32", "Ślężna", "DW54U36", "Tyska", "DW54N32", "Karkonowska"]),
-    ),
+    # drugi raz po zmianie danych w bazie
+    wszystkie(_wiersze_skryptu2(b_srodkowy, WAZENIA), _wiersze_skryptu2(b_srodkowy2, WAZENIA2)),
 )
 kryterium(
     "R.5.6",
     "Skrypt 3 odświeża aktualną stronę co 10 sekund (header refresh: 10)",
     ktorykolwiek(
-        kod_php("wazenie.php", r"header\s*\(\s*['\"]refresh\s*:\s*10"),
-        html_atrybut(strona, "meta[http-equiv='refresh']", "content", "10", zawiera=True),
+        kod_php("wazenie.php", r"header\s*\(\s*['\"]refresh\s*:\s*10(?![\d.])"),
+        html_znacznik(strona, "meta[http-equiv]", {"http-equiv": "refresh", "content": re.compile(r"^10(?![\d.])")}),
     ),
 )
 kryterium(
     "R.5.7",
-    "Skrypt 3 wstawia nowy rekord do tabeli wagi (DW12345, lokalizacje_id=5)",
-    sql_sprawdz(
-        "SELECT lokalizacje_id, waga, rejestracja FROM wagi WHERE id > 22 AND rejestracja = 'DW12345'",
-        min_wierszy=1,
-        warunek_wierszy=_sprawdz_wstawiony_rekord,
-    ),
+    "Skrypt 3 wstawia nowy rekord do tabeli wagi (DW12345, lokalizacje_id=5, aktualna data i czas)",
+    _sprawdz_wstawiony_rekord(wstawiony),
 )
 recznie("R.5.8", "Znaczące nazewnictwo zmiennych i funkcji w języku polskim lub angielskim")
 
