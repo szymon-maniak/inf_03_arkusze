@@ -1,3 +1,4 @@
+import re
 import sys
 from pathlib import Path
 
@@ -7,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2023-01-02", baza="gory", import_sql="szczyty.sql", uzytkownicy=["leon"])
+start("ee09-2023-01-02", baza="gory", import_sql="szczyty.sql", uzytkownicy=["leon"], bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -24,24 +25,39 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa i pasmo szczytów wyższych niż 1500 m (3 rekordy)",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=2,
-        nazwy_kolumn=["nazwa", "pasmo"],
-        wszystkie_wiersze=[
-            ("Babia Góra (Diablak)", "Beskid Żywiecki"),
-            ("Śnieżka", "Karkonosze"),
-            ("Rysy", "Tatry"),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=3,
+            kolumn=2,
+            nazwy_kolumn=["nazwa", "pasmo"],
+            wszystkie_wiersze=[
+                ("Babia Góra (Diablak)", "Beskid Żywiecki"),
+                ("Śnieżka", "Karkonosze"),
+                ("Rysy", "Tatry"),
+            ],
+            kolejnosc=False,
+        ),
+        # granica 1500 m: szczyt o tej wysokości nie jest wyższy niż 1500 m
+        zapytanie_jak_wzor(
+            1,
+            "SELECT nazwa, pasmo FROM szczyty WHERE wysokosc > 1500",
+            przed="UPDATE szczyty SET wysokosc = 1500 WHERE id = 25; UPDATE szczyty SET wysokosc = 1501 WHERE id = 8; UPDATE szczyty SET wysokosc = 1000 WHERE id = 22",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwa najwyższego szczytu w tabeli szczyty (Rysy)",
-    zapytanie(2, wierszy=1, kolumn=1, wartosc="Rysy"),
+    wszystkie(
+        zapytanie(2, wierszy=1, kolumn=1, wartosc="Rysy"),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT nazwa FROM szczyty ORDER BY wysokosc DESC LIMIT 1",
+            przed="UPDATE szczyty SET wysokosc = 3000 WHERE id = 8",
+        ),
+    ),
 )
 
 kryterium(
@@ -49,7 +65,7 @@ kryterium(
     "Zapytanie 3: utworzenie użytkownika leon@localhost z hasłem Leon%Zawodowiec",
     wszystkie(
         zapytanie(3, sql_zawiera=r"Leon%Zawodowiec"),
-        sql_uzytkownik("leon", host="localhost"),
+        sql_haslo("leon", "Leon%Zawodowiec", host="localhost"),
     ),
 )
 
@@ -78,6 +94,43 @@ b_lewy = blok(s, zawiera_tekst="Zdjęcia opublikowali")
 b_prawy = blok(s, zawiera_selektor="img[alt='galeria']")
 b_stopka = blok(s, selektor="footer")
 
+# Miniatury: obrazy w bloku prawym inne niż duże zdjęcie (zasady wymagają alt="miniatura" tylko dla jednej z nich)
+MINIATURY = "img:not([alt='galeria'])"
+
+
+def _galeria(*kliki):
+    """Klika kolejno przyciski ("prev", "next") i miniatury (numer); po każdym kliknięciu zapisuje w konsoli duże zdjęcie."""
+    kroki = []
+    for co in kliki:
+        kroki.append(("klik", SEL_PRZYCISK, co) if isinstance(co, str) else ("klik", f"img[src$='{co}.jpg']:not([alt='galeria'])"))
+        kroki.append(("js", "console.log('duze zdjecie ' + document.querySelector(\"img[alt='galeria']\").src.split('/').pop())"))
+    return uruchom_js(s, kroki)
+
+
+def _duze_zdjecie(strona, *numery):
+    """Czy po kolejnych kliknięciach duże zdjęcie miało podane numery?"""
+    if strona.blad:
+        return False, strona.blad
+    zdjecia = [wpis.split()[-1] for wpis in strona.konsola if wpis.startswith("duze zdjecie ")]
+    return zdjecia == [f"{nr}.jpg" for nr in numery], f"duże zdjęcie po kolejnych kliknięciach: {', '.join(zdjecia)}; oczekiwano: {', '.join(map(str, numery))}"
+
+
+s_prev = _galeria("prev", "prev")
+s_next = _galeria("next", "next", "next", "next", "next")
+s_miniatury = _galeria(3, "next", 2, "prev", "prev", 5, "next")
+
+
+def _selektor_obrazu():
+    """Czy szerokość 100% obrazu w bloku lewym ustawiono selektorem znacznika img (np. #lewy img), a nie klasą?"""
+    reguly, _, blad = sprawdzarka._parsuj_css("styl2.css")
+    if blad:
+        return False, blad
+    return any(
+        re.search(r"(^|[ >+~])img(\[[^\]]*\]|:[\w-]+(\([^)]*\))?)*$", selektor) and sprawdzarka._sprawdz_dekl(dekl, "width", "100%")
+        for selektor, dekl in reguly.items()
+    ), "szerokości 100% nie ustawiono selektorem znacznika img w bloku lewym"
+
+
 def _sprawdz_zdjecie_pionowe():
     ok, powod = obraz("zdjecie.jpg", format="JPEG")
     if not ok:
@@ -86,6 +139,12 @@ def _sprawdz_zdjecie_pionowe():
     w, h = im.size
     if h <= w:
         return False, f"zdjecie.jpg ma wymiary {w}×{h} px (nie ma orientacji pionowej)"
+    # cały, niewykadrowany oryginał ściśnięty lub obrócony do orientacji pionowej
+    mini = sprawdzarka._szary_na_bialym(im).resize((64, 90))
+    oryginal = sprawdzarka._szary_na_bialym(Image.open(sprawdzarka._stan.folder_materialow / "zdjecie.jpg"))
+    for wzor in (oryginal, oryginal.transpose(Image.Transpose.ROTATE_90), oryginal.transpose(Image.Transpose.ROTATE_270)):
+        if sprawdzarka._roznica_obrazow(mini, wzor.resize((64, 90))) < 10:
+            return False, "zdjecie.jpg to cały oryginał ściśnięty lub obrócony, a nie wykadrowany"
     return True, ""
 
 kryterium(
@@ -108,6 +167,7 @@ kryterium(
         html_element(b_lewy, "h3"),
         html_element(b_prawy, "img"),
         html_element(b_stopka, "p"),
+        (len({id(b.tag) for b in (b_baner, b_lewy, b_prawy, b_stopka)}) == 4, "treść nie jest podzielona na cztery osobne bloki"),
     ),
 )
 
@@ -175,22 +235,19 @@ recznie("R.3.1", "Układ bloków w przeglądarce zgodny z obrazem 2 w arkuszu")
 kryterium(
     "R.3.2",
     "Odnośnik do https://pixabay.com otwierany w nowej karcie przeglądarki",
-    wszystkie(
-        html_element(s, "a[href*='pixabay.com']"),
-        html_atrybut(s, "a[href*='pixabay.com']", "target", "_blank"),
-    ),
+    html_link_zewnetrzny(s, "https://pixabay.com", nowa_karta=True),
 )
 
 kryterium(
     "R.3.3",
     "Dla przycisku zdefiniowano obsługę zdarzenia kliknięcia",
-    html_zdarzenie(s, SEL_PRZYCISK, "onclick"),
+    html_zdarzenie(s, SEL_PRZYCISK, "onclick", istnieje_funkcja=True),
 )
 
 kryterium(
     "R.3.4",
     "Dla miniatury zdefiniowano obsługę zdarzenia kliknięcia",
-    html_zdarzenie(s, "img[alt='miniatura']", "onclick"),
+    html_zdarzenie(s, "img[alt='miniatura']", "onclick", istnieje_funkcja=True),
 )
 
 kryterium(
@@ -245,7 +302,7 @@ kryterium(
     wszystkie(
         css_dla("styl2.css", b_lewy, "margin", "30px"),
         css_dla("styl2.css", b_prawy, "margin", "30px", selektor_html="img[alt='galeria']"),
-        css_dla("styl2.css", b_prawy, "padding", "2px", selektor_html="img[alt='miniatura']"),
+        css_dla("styl2.css", b_prawy, "padding", "2px", selektor_html=MINIATURY, wszystkie=True),
     ),
 )
 
@@ -269,9 +326,10 @@ kryterium(
     "R.4.7",
     "Szerokość: 100% (img tylko w lewym), 500px (duży obraz w prawym), 140px (miniatury)",
     wszystkie(
-        css_dla("styl2.css", b_lewy, "width", "100%", selektor_html="img"),
+        css_tylko_dla("styl2.css", b_lewy, "width", "100%", selektor_html="img"),
+        _selektor_obrazu(),
         css_dla("styl2.css", b_prawy, "width", "500px", selektor_html="img[alt='galeria']"),
-        css_dla("styl2.css", b_prawy, "width", "140px", selektor_html="img[alt='miniatura']"),
+        css_dla("styl2.css", b_prawy, "width", "140px", selektor_html=MINIATURY, wszystkie=True),
     ),
 )
 
@@ -279,8 +337,7 @@ kryterium(
     "R.4.8",
     "Zaokrąglenie rogów 5% jedynie dla miniatur oraz overflow: auto dla bloku lewego",
     wszystkie(
-        css_dla("styl2.css", b_prawy, "border-radius", "5%", selektor_html="img[alt='miniatura']"),
-        nie_(css_dla("styl2.css", b_lewy, "border-radius", "5%", selektor_html="img"), "border-radius 5% ma dotyczyć tylko miniatur"),
+        css_tylko_dla("styl2.css", b_prawy, "border-radius", "5%", selektor_html=MINIATURY),
         css_dla("styl2.css", b_lewy, "overflow", "auto"),
     ),
 )
@@ -288,7 +345,7 @@ kryterium(
 kryterium(
     "R.4.9",
     "Pseudoklasa :hover dla miniatur: ramka 1px dotted black",
-    css_dla("styl2.css", b_prawy, "border", "1px dotted black", selektor_html="img[alt='miniatura']", pseudoklasa=":hover"),
+    css_dla("styl2.css", b_prawy, "border", "1px dotted black", selektor_html=MINIATURY, pseudoklasa=":hover", wszystkie=True),
 )
 
 kryterium(
@@ -325,14 +382,21 @@ kryterium(
     "Zmienna numeru zdjęcia modyfikowana przy next (5->1 / ++), prev (1->5 / --) i kliknięciu miniatury",
     wszystkie(
         js_zawiera(s, r"\b(?:let|var)\s+\w+", regex=True),
-        js_zawiera(s, r"(\+\+|\+=\s*1|\+\s*1)", regex=True),
-        js_zawiera(s, r"(--|-=\s*1|-\s*1)", regex=True),
+        js_bez_bledow(s_miniatury),
+        _duze_zdjecie(s_prev, 5, 4),
+        _duze_zdjecie(s_next, 2, 3, 4, 5, 1),
+        _duze_zdjecie(s_miniatury, 3, 4, 2, 1, 5, 5, 1),
     ),
 )
 
-recznie("R.5.4", "Kliknięcie przycisku prev zmienia duże zdjęcie na poprzednie (z 1 na 5)")
-recznie("R.5.5", "Kliknięcie przycisku next zmienia duże zdjęcie na następne (z 5 na 1)")
-recznie("R.5.6", "Kliknięcie miniatury zmienia duże zdjęcie i utrzymuje kontekst nawigacji z przyciskami")
+kryterium("R.5.4", "Kliknięcie przycisku prev zmienia duże zdjęcie na poprzednie (z 1 na 5)", _duze_zdjecie(s_prev, 5, 4))
+kryterium("R.5.5", "Kliknięcie przycisku next zmienia duże zdjęcie na następne (z 5 na 1)", _duze_zdjecie(s_next, 2, 3, 4, 5, 1))
+kryterium(
+    "R.5.6",
+    "Kliknięcie miniatury zmienia duże zdjęcie i utrzymuje kontekst nawigacji z przyciskami",
+    # miniatura 3, next, miniatura 2, prev, prev, miniatura 5, next
+    _duze_zdjecie(s_miniatury, 3, 4, 2, 1, 5, 5, 1),
+)
 
 # ---------------------------------------------------------------------------
 # Pliki
