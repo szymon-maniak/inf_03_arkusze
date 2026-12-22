@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2020-01-03", baza="prognoza", import_sql="baza2.sql")
+start("ee09-2020-01-03", baza="prognoza", import_sql="baza2.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -22,60 +22,82 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: wszystkie pola z pogoda dla miasta_id = 2, malejąco wg data_prognozy (8 rekordów, id 17..10)",
-    zapytanie(
-        1,
-        wierszy=8,
-        kolumn=7,
-        wszystkie_wiersze=[
-            (17, 2, "2019-05-18", 12, 15, 30, 996),
-            (16, 2, "2019-05-17", 11, 15, 30, 995),
-            (15, 2, "2019-05-16", 11, 17, 30, 995),
-            (14, 2, "2019-05-15", 8, 19, 4, 1000),
-            (13, 2, "2019-05-14", 8, 23, 4, 1000),
-            (12, 2, "2019-05-13", 5, 20, 0, 1020),
-            (11, 2, "2019-05-12", 5, 20, 0, 1020),
-            (10, 2, "2019-05-11", 11, 23, 0, 1020),
-        ],
-        kolejnosc=True,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=8,
+            kolumn=7,
+            wszystkie_wiersze=[
+                (17, 2, "2019-05-18", 12, 15, 30, 996),
+                (16, 2, "2019-05-17", 11, 15, 30, 995),
+                (15, 2, "2019-05-16", 11, 17, 30, 995),
+                (14, 2, "2019-05-15", 8, 19, 4, 1000),
+                (13, 2, "2019-05-14", 8, 23, 4, 1000),
+                (12, 2, "2019-05-13", 5, 20, 0, 1020),
+                (11, 2, "2019-05-12", 5, 20, 0, 1020),
+                (10, 2, "2019-05-11", 11, 23, 0, 1020),
+            ],
+            kolejnosc=True,
+        ),
+        # w danych z arkusza sortowanie po id daje tę samą kolejność co po dacie
+        zapytanie_jak_wzor(
+            1,
+            "SELECT * FROM pogoda WHERE miasta_id = 2 ORDER BY data_prognozy DESC",
+            przed="UPDATE pogoda SET data_prognozy = '2019-06-01' WHERE id = 12; UPDATE pogoda SET miasta_id = 2 WHERE id = 1",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: id i temperatura_dzien z tabeli pogoda dla cisnienie < 1000 (5 rekordów: id 8, 9, 15, 16, 17)",
-    zapytanie(
-        2,
-        wierszy=5,
-        kolumn=2,
-        nazwy_kolumn=["id", "temperatura_dzien"],
-        wszystkie_wiersze=[
-            (8, 15),
-            (9, 20),
-            (15, 17),
-            (16, 15),
-            (17, 15),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=5,
+            kolumn=2,
+            nazwy_kolumn=["id", "temperatura_dzien"],
+            wszystkie_wiersze=[
+                (8, 15),
+                (9, 20),
+                (15, 17),
+                (16, 15),
+                (17, 15),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT id, temperatura_dzien FROM pogoda WHERE cisnienie < 1000",
+            przed="UPDATE pogoda SET cisnienie = 999 WHERE id = 2; UPDATE pogoda SET cisnienie = 1000 WHERE id = 8",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: data_prognozy, opady (pogoda) i nazwa (miasta) dla temperatura_dzien > 20 z użyciem relacji (5 rekordów)",
-    zapytanie(
-        3,
-        wierszy=5,
-        kolumn=3,
-        nazwy_kolumn=["data_prognozy", "opady", "nazwa"],
-        wszystkie_wiersze=[
-            ("2019-05-31", 33, "Wroclaw"),
-            ("2019-05-10", 0, "Wroclaw"),
-            ("2019-05-11", 0, "Wroclaw"),
-            ("2019-05-11", 0, "Poznan"),
-            ("2019-05-14", 4, "Poznan"),
-        ],
-        kolejnosc=False,
-        sql_zawiera=[r"pogoda", r"miasta", r"miasta_id"],
+    wszystkie(
+        zapytanie(
+            3,
+            wierszy=5,
+            kolumn=3,
+            nazwy_kolumn=["data_prognozy", "opady", "nazwa"],
+            wszystkie_wiersze=[
+                ("2019-05-31", 33, "Wroclaw"),
+                ("2019-05-10", 0, "Wroclaw"),
+                ("2019-05-11", 0, "Wroclaw"),
+                ("2019-05-11", 0, "Poznan"),
+                ("2019-05-14", 4, "Poznan"),
+            ],
+            kolejnosc=False,
+            sql_zawiera=[r"pogoda", r"miasta", r"miasta_id"],
+        ),
+        zapytanie_jak_wzor(
+            3,
+            "SELECT data_prognozy, opady, nazwa FROM pogoda JOIN miasta ON miasta.id = pogoda.miasta_id WHERE temperatura_dzien > 20",
+            przed="UPDATE pogoda SET temperatura_dzien = 21 WHERE id = 4; UPDATE pogoda SET miasta_id = 5 WHERE id = 10",
+        ),
     ),
 )
 
