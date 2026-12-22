@@ -10,8 +10,20 @@ Część rozwiązań napisałem sam, a część powstała z pomocą AI (Claude i
 
 ## 📥 Pobieranie
 
-- **Same arkusze, materiały i rozwiązania:** [pobierz ZIP](https://github.com/szymon-maniak/inf_03_arkusze/archive/refs/heads/main.zip) (ok. 690 MB). Nie ma w nim sprawdzarki ani oryginalnych archiwów z hasłem – ich zawartość jest rozpakowana w folderach `materialy/`.
-- **Wszystko razem ze sprawdzarką:** `git clone --depth 1 https://github.com/szymon-maniak/inf_03_arkusze.git`
+Kliknij zielony przycisk **Code** na górze strony i wybierz:
+
+| Co wybrać | Co dostaniesz |
+|---|---|
+| **Download ZIP** – najprościej, do nauki | arkusze, zasady oceniania, materiały, rozwiązania i testy pisemne (ok. 690 MB) |
+| **HTTPS** (adres do `git clone`) albo **Open with GitHub Desktop** | wszystko, razem ze sprawdzarką i oryginalnymi archiwami z hasłem |
+
+W ZIP-ie nie ma sprawdzarki ani archiwów z hasłem – ich zawartość jest rozpakowana w folderach `materialy/`.
+
+Repo z całą historią jest duże, więc szybciej pobierzesz je tak:
+
+```bash
+git clone --depth 1 https://github.com/szymon-maniak/inf_03_arkusze.git
+```
 
 ## 🚀 Jak korzystać
 
