@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("ee09-2021-01-03", baza="egzamin", import_sql="egzamin.sql")
+start("ee09-2021-01-03", baza="egzamin", import_sql="egzamin.sql", bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -22,18 +22,25 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: informacja, wart_min, wart_max z tabeli bmi (4 rekordy)",
-    zapytanie(
-        1,
-        wierszy=4,
-        kolumn=3,
-        nazwy_kolumn=["informacja", "wart_min", "wart_max"],
-        wszystkie_wiersze=[
-            ("niedowaga", 0, 18),
-            ("waga prawidlowa", 19, 25),
-            ("nadwaga", 26, 30),
-            ("otylosc", 31, 100),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=4,
+            kolumn=3,
+            nazwy_kolumn=["informacja", "wart_min", "wart_max"],
+            wszystkie_wiersze=[
+                ("niedowaga", 0, 18),
+                ("waga prawidlowa", 19, 25),
+                ("nadwaga", 26, 30),
+                ("otylosc", 31, 100),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT informacja, wart_min, wart_max FROM bmi",
+            przed="INSERT INTO bmi (wart_min, wart_max, informacja) VALUES (101, 200, 'blad pomiaru')",
+        ),
     ),
 )
 
@@ -46,31 +53,53 @@ kryterium(
             "SELECT bmi_id, CAST(data_pomiaru AS CHAR), wynik FROM wynik WHERE bmi_id=3 AND data_pomiaru='2020-05-10' AND wynik=27",
             min_wierszy=1,
         ),
+        # klucz główny ma nadać baza - w tabeli są już inne rekordy
+        zapytanie_jak_wzor(
+            2,
+            "INSERT INTO wynik (bmi_id, data_pomiaru, wynik) VALUES (3, '2020-05-10', 27)",
+            przed="INSERT INTO wynik VALUES (2, 4, '2020-05-25', 35), (50, 1, '2020-05-26', 17)",
+        ),
     ),
 )
 
 kryterium(
     "R.1.5",
     "Zapytanie 3: wynik, data_pomiaru z tabeli wynik oraz informacja z tabeli bmi (relacja 1..n)",
-    zapytanie(
-        3,
-        min_wierszy=1,
-        kolumn=3,
-        nazwy_kolumn=["wynik", "data_pomiaru", "informacja"],
-        zawiera_wiersz=(20, "2020-05-24", "waga prawidlowa"),
-        warunek_wierszy=lambda w: (len(w) <= 2, f"zwrócono {len(w)} wierszy (możliwy brak warunku złączenia)"),
+    wszystkie(
+        zapytanie(
+            3,
+            min_wierszy=1,
+            kolumn=3,
+            nazwy_kolumn=["wynik", "data_pomiaru", "informacja"],
+            zawiera_wiersz=(20, "2020-05-24", "waga prawidlowa"),
+            warunek_wierszy=lambda w: (len(w) <= 2, f"zwrócono {len(w)} wierszy (możliwy brak warunku złączenia)"),
+        ),
+        # pomiary z innych przedziałów BMI
+        zapytanie_jak_wzor(
+            3,
+            "SELECT wynik, data_pomiaru, bmi.informacja FROM wynik JOIN bmi ON wynik.bmi_id = bmi.id",
+            przed="UPDATE wynik SET bmi_id = 1; INSERT INTO wynik (bmi_id, data_pomiaru, wynik) VALUES (4, '2020-05-25', 35), (2, '2020-05-26', 22)",
+        ),
     ),
 )
 
 kryterium(
     "R.1.6",
     "Zapytanie 4: wart_min i wart_max z tabeli bmi dla nadwagi (26, 30)",
-    zapytanie(
-        4,
-        wierszy=1,
-        kolumn=2,
-        nazwy_kolumn=["wart_min", "wart_max"],
-        pierwszy_wiersz=(26, 30),
+    wszystkie(
+        zapytanie(
+            4,
+            wierszy=1,
+            kolumn=2,
+            nazwy_kolumn=["wart_min", "wart_max"],
+            pierwszy_wiersz=(26, 30),
+        ),
+        # warunek ma dotyczyć pola informacja, a nie id
+        zapytanie_jak_wzor(
+            4,
+            "SELECT wart_min, wart_max FROM bmi WHERE informacja = 'nadwaga'",
+            przed="UPDATE bmi SET informacja = 'otylosc' WHERE informacja = 'nadwaga'; UPDATE bmi SET informacja = 'nadwaga' WHERE id = 2",
+        ),
     ),
 )
 
@@ -350,7 +379,7 @@ kryterium(
     "Skrypt 1 wysyła zapytanie 1 lub Skrypt 2 wysyła zmodyfikowane zapytanie 2 (INSERT do wynik)",
     ktorykolwiek(
         kod_php("bmi.php", r"SELECT.+informacja.+wart_min.+wart_max.+FROM\s+`?bmi`?"),
-        kod_php("bmi.php", r"INSERT\s+INTO\s+`?wynik`?"),
+        kod_php("bmi.php", r"INSERT\s+INTO\s+`?wynik`?[^;]*?(?:\$|\?|:\w+)"),
     ),
 )
 
@@ -359,7 +388,10 @@ kryterium(
     "Skrypt 1 wyświetla dane w komórkach tabeli (4 wiersze danych z tabeli bmi)",
     wszystkie(
         html_tabela(b_glowny, wierszy=5, kolumn=3, wymagaj_td=True),
-        html_tekst(b_glowny, "table td", ["niedowaga", "waga prawidlowa", "nadwaga", "otylosc", "18", "25", "30", "100"]),
+        html_wiersze_tabeli(
+            b_glowny,
+            [("niedowaga", "0", "18"), ("waga prawidlowa", "19", "25"), ("nadwaga", "26", "30"), ("otylosc", "31", "100")],
+        ),
     ),
 )
 
@@ -385,14 +417,13 @@ kryterium(
 kryterium(
     "R.5.9",
     "Skrypt 2 wyznacza przedział BMI (1 niedowaga, 2 prawidłowa, 3 nadwaga, 4 otyłość) i zapisuje do tabeli wynik",
-    wszystkie(
-        sql_sprawdz(
-            f"SELECT bmi_id FROM wynik WHERE data_pomiaru='{dzis}'",
-            wierszy=4,
-            warunek_wierszy=lambda w: (
-                {int(r[0]) for r in w} == {1, 2, 3, 4},
-                f"zapisane bmi_id w bazie: {[r[0] for r in w]}, oczekiwano {{1, 2, 3, 4}}",
-            ),
+    # kolejne pomiary: niedowaga, waga prawidłowa, nadwaga, otyłość
+    sql_sprawdz(
+        f"SELECT bmi_id FROM wynik WHERE data_pomiaru='{dzis}' ORDER BY id",
+        wierszy=4,
+        warunek_wierszy=lambda w: (
+            [int(r[0]) for r in w] == [1, 2, 3, 4],
+            f"zapisane bmi_id dla niedowagi, wagi prawidłowej, nadwagi i otyłości: {[r[0] for r in w]}, oczekiwano [1, 2, 3, 4]",
         ),
     ),
 )
