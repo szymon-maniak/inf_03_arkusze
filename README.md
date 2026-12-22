@@ -18,7 +18,7 @@ Część rozwiązań napisałem sam, a część powstała z pomocą AI (Claude i
 1. Wybierz arkusz ze [spisu](#spis-arkuszy) i otwórz jego treść (`…-arkusz.pdf`).
 2. Pliki do zadania są w folderze `materialy/` (albo w oryginalnym archiwum `…-pliki.7z` / `.zip` – hasło jest w arkuszu).
 3. Rozwiąż zadanie samodzielnie, najlepiej w osobnym folderze w katalogu egzaminu, np. `moje/` (foldery `moje*` nie trafiają do gita).
-4. Sprawdź się: w folderze egzaminu uruchom `python3 sprawdz.py moje` i zobacz, które kryteria spełniasz.
+4. Jeśli masz repo ze sprawdzarką (przez git clone), sprawdź się: w folderze egzaminu uruchom `python3 sprawdz.py moje` i zobacz, które kryteria spełniasz.
 5. Na koniec porównaj swoją pracę z folderem `rozwiazanie/` i z zasadami oceniania.
 
 ## 📂 Struktura
