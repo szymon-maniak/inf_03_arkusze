@@ -111,7 +111,7 @@ Z_SIERPIEN = _zamowienia("data_odbioru BETWEEN '2021-08-21' AND '2021-09-11'")
 
 
 def _wiersze_danych(strona):
-    return [tr for tr in strona.soup.select("main table tr") if tr.find("td")]
+    return strona.soup.select("main table tr")[1:]  # bez wiersza nagłówkowego
 
 
 def _wybrane(strona, zamowienia, opis):
