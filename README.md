@@ -62,7 +62,14 @@ python3 sprawdz.py moje             # sprawdza Twoje rozwiązanie
 
 Wynik to lista kryteriów: ✓ spełnione, ✗ niespełnione (z powodem), ? do sprawdzenia ręcznie. Opis funkcji do pisania własnych `sprawdz.py` jest w pliku [SPRAWDZARKA.md](SPRAWDZARKA.md).
 
-Po dodaniu nowego arkusza albo rozwiązania odśwież statystyki i spis poleceniem `python3 aktualizuj_readme.py`.
+## 🛠️ Zarządzanie repo
+
+Wszystko robi jeden skrypt `repo.py` (`python3 repo.py` wypisuje listę poleceń):
+
+- `python3 repo.py stan [rok]` – tabela: co jest, a czego brakuje przy każdym egzaminie i teście pisemnym,
+- `python3 repo.py readme` – odświeża w tym pliku postęp i spis arkuszy (po dodaniu arkusza albo rozwiązania),
+- `python3 repo.py sprawdz [rok | id]` – uruchamia `sprawdz.py` na wszystkich wersjach rozwiązań i podsumowuje wyniki,
+- `python3 repo.py nowy <id>` – przygotowuje folder nowego egzaminu: nazwy plików, `materialy/` z archiwum, szablon `sprawdz.py` (do 7z i zip z AES: `pip install py7zr pyzipper`, do odczytu hasła z arkusza: `pdftotext` z pakietu poppler).
 
 <!-- postep:start -->
 ## 📊 Postęp
@@ -338,6 +345,6 @@ Kliknij rok, żeby rozwinąć listę. 📄 – treść zadania, 📋 – zasady 
 
 Arkusze egzaminacyjne, zasady oceniania, klucze odpowiedzi i materiały do zadań (pliki `*-arkusz.pdf`, `*-zasady.*`, `*-odpowiedzi.pdf`, `*-pliki.*`, foldery `materialy/` oraz pochodzące z nich pliki w rozwiązaniach) pochodzą z **Centralnej Komisji Egzaminacyjnej (CKE)** i nie są moją własnością. Udostępniam je wyłącznie w celach edukacyjnych, do nauki do egzaminu zawodowego.
 
-Licencja [MIT](LICENSE.txt) obejmuje tylko moje rozwiązania (`rozwiazanie*/`) i skrypty (`sprawdz.py`, `sprawdzarka.py`, `aktualizuj_readme.py`).
+Licencja [MIT](LICENSE.txt) obejmuje tylko moje rozwiązania (`rozwiazanie*/`) i skrypty (`sprawdz.py`, `sprawdzarka.py`, `repo.py`).
 
 **Powodzenia na egzaminie!** 💪
