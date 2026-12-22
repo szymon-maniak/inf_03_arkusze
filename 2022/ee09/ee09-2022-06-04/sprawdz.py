@@ -1,3 +1,4 @@
+import re
 import sys
 from pathlib import Path
 
@@ -6,7 +7,7 @@ import pymysql
 import sprawdzarka
 from sprawdzarka import *
 
-start("ee09-2022-06-04", baza="firma", import_sql="baza.sql", uzytkownicy=["zaopatrzenie"])
+start("ee09-2022-06-04", baza="firma", import_sql="baza.sql", uzytkownicy=["zaopatrzenie"], bez_komentarzy=True)
 
 # ---------------------------------------------------------------------------
 # R.1 Operacje na bazie danych
@@ -23,33 +24,51 @@ kryterium(
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwa, ilość i producent materiałów w liczbie > 9 (3 rekordy)",
-    zapytanie(
-        1,
-        wierszy=3,
-        kolumn=3,
-        nazwy_kolumn=["nazwa", "ilosc", "nazwaProd"],
-        zawiera_wiersz=[
-            ("Skrętka U/UTP drut", 20, "Netrack"),
-            ("Wtyk 8P8C", 10, "Netrack"),
-            ("Moduł Keystone", 30, "UGreen"),
-        ],
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=3,
+            kolumn=3,
+            nazwy_kolumn=["nazwa", "ilosc", "nazwaProd"],
+            zawiera_wiersz=[
+                ("Skrętka U/UTP drut", 20, "Netrack"),
+                ("Wtyk 8P8C", 10, "Netrack"),
+                ("Moduł Keystone", 30, "UGreen"),
+            ],
+        ),
+        # ilości na granicy warunku: 9 (nie) i 10 (tak) oraz inny producent
+        zapytanie_jak_wzor(
+            1,
+            "SELECT nazwa, ilosc, nazwaProd FROM materialy JOIN producenci ON Producenci_id = producenci.id WHERE ilosc > 9",
+            przed="UPDATE materialy SET ilosc = 9 WHERE id = 1; UPDATE materialy SET ilosc = 10 WHERE id = 6; UPDATE materialy SET Producenci_id = 4 WHERE id = 4",
+        ),
     ),
 )
 
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwa materiału, nazwa producenta i nazwa jednostki (7 rekordów)",
-    zapytanie(
-        2,
-        wierszy=7,
-        kolumn=3,
-        nazwy_kolumn=["nazwa", "nazwaProd", "nazwaJedn"],
-        zawiera_wiersz=[
-            ("Skrętka U/UTP drut", "Netrack", "metry"),
-            ("Skrętka U/UTP linka", "UGreen", "metry"),
-            ("Gniazdo pojedyncze", "Ospel", "sztuki"),
-            ("Zaciskarka", "UGreen", "sztuki"),
-        ],
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=7,
+            kolumn=3,
+            nazwy_kolumn=["nazwa", "nazwaProd", "nazwaJedn"],
+            zawiera_wiersz=[
+                ("Skrętka U/UTP drut", "Netrack", "metry"),
+                ("Skrętka U/UTP linka", "UGreen", "metry"),
+                ("Wtyk 8P8C", "Netrack", "sztuki"),
+                ("Moduł Keystone", "UGreen", "sztuki"),
+                ("Gniazdo pojedyncze", "Ospel", "sztuki"),
+                ("Gniazdo podwójne", "Ospel", "sztuki"),
+                ("Zaciskarka", "UGreen", "sztuki"),
+            ],
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT nazwa, nazwaProd, nazwaJedn FROM materialy JOIN producenci ON Producenci_id = producenci.id JOIN jednostki ON Jednostki_id = jednostki.id",
+            przed="UPDATE materialy SET Producenci_id = 4 WHERE id = 3; UPDATE materialy SET Jednostki_id = 1 WHERE id = 7",
+        ),
     ),
 )
 
@@ -114,17 +133,12 @@ kryterium(
     "R.2.1",
     "Obraz: skalowany z zachowaniem proporcji do szerokości 300 px, wysokość 376 px (±2), przezroczyste tło, format z przezroczystością",
     ktorykolwiek(
-        wszystkie(
-            obraz("obraz.png", szerokosc=300, tolerancja=0, przezroczyste=True, format="PNG"),
-            obraz("obraz.png", wysokosc=376, tolerancja=2),
-        ),
-        wszystkie(
-            obraz("obraz.gif", szerokosc=300, tolerancja=0, przezroczyste=True, format="GIF"),
-            obraz("obraz.gif", wysokosc=376, tolerancja=2),
-        ),
-        wszystkie(
-            obraz("obraz.webp", szerokosc=300, tolerancja=0, przezroczyste=True, format="WEBP"),
-            obraz("obraz.webp", wysokosc=376, tolerancja=2),
+        *(
+            wszystkie(
+                obraz(plik, szerokosc=300, wysokosc=376, tolerancja_wys=2, przezroczyste=True, format=format_pliku),
+                obraz_z_oryginalu(plik, oryginal="obraz.jpg"),
+            )
+            for plik, format_pliku in (("obraz.png", "PNG"), ("obraz.gif", "GIF"), ("obraz.webp", "WEBP"))
         ),
     ),
 )
@@ -156,22 +170,19 @@ kryterium(
 
 kryterium(
     "R.2.6",
-    "Baner h1 'Sieci komputerowe'; lewy h2 'Aktualizacja i zamówienia materiałów' i paragraf 'Do wewnętrznego użytku firmy'; stopka z paragrafem",
+    "Baner h1 'Sieci komputerowe'; lewy h2 'Aktualizacja i zamówienia materiałów' i paragraf 'Do wewnętrznego użytku firmy'; stopka: paragraf z numerem zdającego",
     wszystkie(
         html_tekst(b_baner, "h1", "Sieci komputerowe"),
         html_tekst(b_lewy, "h2", "Aktualizacja i zamówienia materiałów"),
         html_tekst(b_lewy, "p", "Do wewnętrznego użytku firmy"),
-        html_element(b_stopka, "p", min_ile=1),
+        html_podpis(b_stopka, "p", "Stronę przygotował:"),
     ),
 )
 
 kryterium(
     "R.2.7",
     "W bloku lewym obraz 'obraz' z tekstem alternatywnym 'sieć komputerowa'",
-    wszystkie(
-        html_atrybut(b_lewy, "img", "src", "obraz.", zawiera=True),
-        html_atrybut(b_lewy, "img", "alt", "sieć komputerowa"),
-    ),
+    html_znacznik(b_lewy, "img", {"src": re.compile(r"^obraz\.(png|gif|webp)$"), "alt": "sieć komputerowa"}),
 )
 
 kryterium(
@@ -235,32 +246,25 @@ recznie("R.3.1", "Układ bloków w przeglądarce zgodny z obrazem 2 w arkuszu (b
 
 kryterium(
     "R.3.2",
-    "Odnośnik otwierający http://sieci.pl/ w nowej karcie (target='_blank')",
-    wszystkie(
-        html_atrybut(b_stopka, "a", "href", "sieci.pl", zawiera=True),
-        html_atrybut(b_stopka, "a", "target", "_blank"),
-    ),
+    "Odnośnik otwierający http://sieci.pl/ (lub https) w nowej karcie (target='_blank')",
+    html_link_zewnetrzny(b_stopka, "sieci.pl", nowa_karta=True),
 )
 
 
-def _zdarzenie_przycisku(kol):
-    """Przynajmniej jeden przycisk w kolumnie kol ma obsługę kliknięcia (atrybut onclick lub nasłuch w skrypcie)."""
-    if b_prawy.tag is None:
-        return False, "brak bloku prawego"
-    for tr in b_prawy.tag.select("tr"):
-        kom = tr.find_all(["td"], recursive=False)
-        if len(kom) < kol:
-            continue
-        for p in kom[kol - 1].select(SEL_PRZYCISK):
-            if str(p.get("onclick") or "").strip():
-                return True, ""
-    # słuchacz zdarzenia lub właściwość onclick w skrypcie
-    return html_zdarzenie(s, SEL_PRZYCISK, "onclick")
+# przyciski w czwartej i piątej kolumnie tabeli
+SEL_AKTUALIZUJ, SEL_ZAMOW = (", ".join(f"table td:nth-child({kol}) {sel}" for sel in SEL_PRZYCISK.split(", ")) for kol in (4, 5))
 
+kryterium(
+    "R.3.3",
+    "Dla przynajmniej jednego przycisku 'Aktualizuj' zdefiniowano obsługę kliknięcia",
+    html_zdarzenie(b_prawy, SEL_AKTUALIZUJ, "onclick", istnieje_funkcja=True),
+)
 
-kryterium("R.3.3", "Dla przynajmniej jednego przycisku 'Aktualizuj' zdefiniowano obsługę kliknięcia", _zdarzenie_przycisku(4))
-
-kryterium("R.3.4", "Dla przynajmniej jednego przycisku 'Zamów' zdefiniowano obsługę kliknięcia", _zdarzenie_przycisku(5))
+kryterium(
+    "R.3.4",
+    "Dla przynajmniej jednego przycisku 'Zamów' zdefiniowano obsługę kliknięcia",
+    html_zdarzenie(b_prawy, SEL_ZAMOW, "onclick", istnieje_funkcja=True),
+)
 
 kryterium(
     "R.3.5",
@@ -286,7 +290,7 @@ kryterium(
     "Tło DarkGreen dla banera i przycisku, PaleGreen dla bloku lewego i stopki, Honeydew dla bloku prawego",
     wszystkie(
         css_dla("styl4.css", b_baner, "background-color", "DarkGreen"),
-        css_dla("styl4.css", b_prawy, "background-color", "DarkGreen", selektor_html=SEL_PRZYCISK),
+        css_dla("styl4.css", b_prawy, "background-color", "DarkGreen", selektor_html=SEL_PRZYCISK, wszystkie=True),
         css_dla("styl4.css", b_lewy, "background-color", "PaleGreen"),
         css_dla("styl4.css", b_stopka, "background-color", "PaleGreen"),
         css_dla("styl4.css", b_prawy, "background-color", "Honeydew"),
@@ -298,7 +302,7 @@ kryterium(
     "Biały kolor czcionki dla banera i przycisku",
     wszystkie(
         css_dla("styl4.css", b_baner, "color", "white"),
-        css_dla("styl4.css", b_prawy, "color", "white", selektor_html=SEL_PRZYCISK),
+        css_dla("styl4.css", b_prawy, "color", "white", selektor_html=SEL_PRZYCISK, wszystkie=True),
     ),
 )
 
@@ -320,7 +324,7 @@ kryterium(
     "Padding: 5px baner i przycisk, 3px stopka, górny i dolny 20px oraz prawy i lewy 0 dla selektorów td i th",
     wszystkie(
         css_dla("styl4.css", b_baner, "padding", "5px"),
-        css_dla("styl4.css", b_prawy, "padding", "5px", selektor_html=SEL_PRZYCISK),
+        css_dla("styl4.css", b_prawy, "padding", "5px", selektor_html=SEL_PRZYCISK, wszystkie=True),
         css_dla("styl4.css", b_stopka, "padding", "3px"),
         *(
             css("styl4.css", sel, wl, w)
@@ -357,14 +361,59 @@ kryterium(
     "R.4.10",
     "Przycisk :hover: tło Honeydew, kolor czcionki DarkGreen",
     wszystkie(
-        css_dla("styl4.css", b_prawy, "background-color", "Honeydew", selektor_html=SEL_PRZYCISK, pseudoklasa=":hover"),
-        css_dla("styl4.css", b_prawy, "color", "DarkGreen", selektor_html=SEL_PRZYCISK, pseudoklasa=":hover"),
+        css_dla("styl4.css", b_prawy, "background-color", "Honeydew", selektor_html=SEL_PRZYCISK, pseudoklasa=":hover", wszystkie=True),
+        css_dla("styl4.css", b_prawy, "color", "DarkGreen", selektor_html=SEL_PRZYCISK, pseudoklasa=":hover", wszystkie=True),
     ),
 )
 
 # ---------------------------------------------------------------------------
-# R.5 Skrypt (JavaScript sprawdzany statycznie w kodzie strony)
+# R.5 Skrypt (JavaScript sprawdzany w kodzie strony i uruchamiany w przeglądarce)
 # ---------------------------------------------------------------------------
+
+ILOSC = "table td:nth-child(3)"
+CZERWONE, ZOLTE = ["red", "crimson", "firebrick"], ["yellow", "gold"]
+# blok prawy ma tło Honeydew, więc komórka bez własnego tła wygląda tak samo
+HONEYDEW = ["Honeydew", "rgba(0, 0, 0, 0)"]
+
+
+def _aktualizuj(*ilosci):
+    """Strona po wpisaniu kolejnych ilości (numer wiersza, wartość) w oknie prompt."""
+    return uruchom_js(s, [("klik", (SEL_AKTUALIZUJ, nr)) for nr, _ in ilosci], odpowiedzi=[ilosc for _, ilosc in ilosci])
+
+
+def _tla_ilosci(strona, *kolory):
+    """Czy kolejne komórki kolumny „Dostępna ilość” mają podane kolory tła?"""
+    ok, powod = html_element(strona, ILOSC, dokladnie=len(kolory))
+    if not ok:
+        return False, powod
+    return wszystkie(*(js_styl(ElementRef(strona, td, "komórka ilości"), None, "background-color", kolor) for td, kolor in zip(strona.soup.select(ILOSC), kolory)))
+
+
+def _zmienne_od_zera():
+    """Nazwy zmiennych zainicjowanych wartością 0 (oprócz liczników pętli for)."""
+    kod, _ = sprawdzarka._wczytaj_js(s)
+    return re.findall(r"(?:^|[;{}\n])[ \t]*(?:(?:let|var)\s+)?([\w$]+)\s*=\s*0\s*(?=[;\n]|$)", kod or "")
+
+
+def _zwiekszana_o_1():
+    """Czy zmienna zainicjowana wartością 0 jest w skrypcie zwiększana o 1?"""
+    wzory = (rf"\b{re.escape(z)}\s*(?:\+\+|\+=\s*1\b|=\s*{re.escape(z)}\s*\+\s*1\b)|\+\+\s*{re.escape(z)}\b" for z in _zmienne_od_zera())
+    return ktorykolwiek((False, "id zamówienia (zmienna zainicjowana wartością 0) nie jest zwiększane o 1"), *(js_zawiera(s, w, regex=True) for w in wzory))
+
+
+s_poczatek = uruchom_js(s)
+s_aktualizacja = _aktualizuj((0, "0"), (1, "1"), (2, "5"), (3, "6"))
+s_druga_aktualizacja = _aktualizuj((0, "0"), (1, "12"), (2, "0"), (3, "4"), (0, "7"))
+# zamówienia kolejno z wierszy: 3, 1, 4, 2
+ZAMAWIANE = (2, 0, 3, 1)
+s_zamowienia = uruchom_js(s, [("klik", (SEL_ZAMOW, nr)) for nr in ZAMAWIANE])
+produkty = [td.get_text(" ", strip=True) for td in b_prawy.tag.select("table td:nth-child(1)")] if b_prawy.tag is not None else []
+
+tla_ilosci = wszystkie(
+    _tla_ilosci(s_poczatek, HONEYDEW, ZOLTE, HONEYDEW, HONEYDEW),
+    _tla_ilosci(s_aktualizacja, CZERWONE, ZOLTE, ZOLTE, HONEYDEW),
+    _tla_ilosci(s_druga_aktualizacja, HONEYDEW, HONEYDEW, CZERWONE, ZOLTE),
+)
 
 kryterium(
     "R.5.1",
@@ -377,23 +426,31 @@ kryterium(
     "Funkcja przypisana do kliknięcia przycisku oraz zmienna id zamówienia zainicjowana wartością 0",
     wszystkie(
         js_funkcja(s),
-        html_zdarzenie(s, SEL_PRZYCISK, "onclick"),
-        js_zawiera(s, r"\b(?:let|var|const)\s+\w+\s*=\s*0\s*;", regex=True),
+        html_zdarzenie(s, SEL_PRZYCISK, "onclick", istnieje_funkcja=True),
+        (bool(_zmienne_od_zera()), "brak zmiennej zainicjowanej wartością 0"),
     ),
 )
 
 kryterium(
     "R.5.3",
     "Do sprawdzenia braków zastosowano instrukcję warunkową: wartość równa 0 lub z przedziału <1, 5>",
-    wszystkie(
-        js_zawiera(s, r"\bif\s*\(", regex=True),
-        js_zawiera(s, r"(?:[=!]=+\s*[\"']?0[\"']?\b|\b0\s*[=!]=+|<\s*1\b|<=\s*0\b)", regex=True),
-        js_zawiera(s, r"(?:>=?\s*1\b|>\s*0\b)", regex=True),
-        js_zawiera(s, r"(?:<=\s*5\b|<\s*6\b)", regex=True),
+    ktorykolwiek(
+        wszystkie(js_zawiera(s, r"\b(if|switch)\s*\(|\?[^:]+:", regex=True), tla_ilosci),
+        # sam zapis warunku w kodzie
+        wszystkie(
+            js_zawiera(s, r"\bif\s*\(", regex=True),
+            js_zawiera(s, r"(?:[=!]=+\s*[\"']?0[\"']?\b|\b0\s*[=!]=+|<\s*1\b|<=\s*0\b)", regex=True),
+            js_zawiera(s, r"(?:>=?\s*1\b|>\s*0\b)", regex=True),
+            js_zawiera(s, r"(?:<=\s*5\b|<\s*6\b)", regex=True),
+        ),
     ),
 )
 
-recznie("R.5.4", "Przy załadowaniu strony i po aktualizacji: tło komórki ilości czerwone (0), żółte (1-5), Honeydew (pozostałe) - sprawdzić wszystkie stany")
+kryterium(
+    "R.5.4",
+    "Przy załadowaniu strony i po aktualizacji: tło komórki ilości czerwone (0), żółte (1-5), Honeydew (pozostałe)",
+    tla_ilosci,
+)
 
 kryterium(
     "R.5.5",
@@ -401,28 +458,32 @@ kryterium(
     js_zawiera(s, r"\bprompt\s*\(", regex=True),
 )
 
-recznie("R.5.6", "Po wciśnięciu przycisku aktualizacji i wprowadzeniu wartości jest ona widoczna w kolumnie 'Dostępna ilość' tego wiersza")
+kryterium(
+    "R.5.6",
+    "Po wciśnięciu przycisku aktualizacji i wprowadzeniu wartości jest ona widoczna w kolumnie 'Dostępna ilość' tego wiersza",
+    wszystkie(html_wartosci(s_aktualizacja, ILOSC, ["0", "1", "5", "6"]), html_wartosci(s_druga_aktualizacja, ILOSC, ["7", "12", "0", "4"])),
+)
 
 kryterium(
     "R.5.7",
     "Realizacja zamówienia zwiększa id zamówienia o 1",
-    js_zawiera(s, r"(\+\+|\+=\s*1\b|=\s*\w+\s*\+\s*1\b)", regex=True),
+    _zwiekszana_o_1(),
 )
 
 kryterium(
     "R.5.8",
     "Komunikat 'Zamówienie nr: <id zamówienia> Produkt: <nazwa produktu>' z nazwą produktu z kolumny Produkt",
     wszystkie(
-        js_zawiera(s, r"Zamówienie\s+nr\s*:", regex=True, bez_wielkosci=True),
-        js_zawiera(s, r"Produkt\s*:", regex=True, bez_wielkosci=True),
-        js_zawiera(s, r"(innerHTML|innerText|textContent|cells|children)", regex=True),
+        (len(produkty) == 4, "w tabeli nie ma czterech produktów"),
+        # kolejne zamówienia mają numery 1, 2, 3, 4
+        *(js_komunikat(s_zamowienia, f"Zamówienie nr: {i} Produkt: {produkty[nr]}", dokladnie=True) for i, nr in enumerate(ZAMAWIANE, start=1) if len(produkty) == 4),
     ),
 )
 
 kryterium(
     "R.5.9",
     "Komunikat o złożeniu zamówienia wyświetlany jest w oknie alert",
-    js_zawiera(s, r"\balert\s*\(", regex=True),
+    wszystkie(js_zawiera(s, r"\balert\s*\(", regex=True), js_komunikat(s_zamowienia, "Zamówienie nr")),
 )
 
 # ---------------------------------------------------------------------------
