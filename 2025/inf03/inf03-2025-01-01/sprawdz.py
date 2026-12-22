@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2025-01-01", baza="obuwie", uzytkownicy=["Marek"])
+start("inf03-2025-01-01", baza="obuwie", uzytkownicy=["Marek"], bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy obuwie udokumentowany w pliku import.jpg (cały ekran z paskiem zadań)")
@@ -12,33 +12,44 @@ kryterium("R.1.2", "W pliku kwerendy.txt zapisane co najmniej jedno zapytanie SQ
 kryterium(
     "R.1.3",
     "Zapytanie 1: kolor i materiał produktów o wysokości buta > 10 (2 wiersze: brązowy i szary)",
-    zapytanie(
-        1,
-        wierszy=2,
-        kolumn=2,
-        warunek_wierszy=lambda w: (
-            {normalizuj_tekst(r[0]) for r in w} == {"brazowy", "szary"},
-            f"kolory: {[r[0] for r in w]}, oczekiwano brązowy i szary",
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=2,
+            kolumn=2,
+            warunek_wierszy=lambda w: (
+                {normalizuj_tekst(r[0]) for r in w} == {"brazowy", "szary"},
+                f"kolory: {[r[0] for r in w]}, oczekiwano brązowy i szary",
+            ),
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT kolor, material FROM produkt WHERE wysokosc_buta > 10",
+            przed="UPDATE produkt SET wysokosc_buta = 10 WHERE model = 'T-03-32'; "
+            "UPDATE produkt SET wysokosc_buta = 10.5 WHERE model = 'P-59-03'",
         ),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwa i cena buta oraz nazwa kategorii (4 rekordy: Półbuty, Trzewiki, Trampki, Obuwie sportowe)",
-    zapytanie(
-        2,
-        wierszy=4,
-        kolumn=3,
-        warunek_wierszy=lambda w: (
-            {r[2] for r in w} == {"Półbuty", "Trzewiki", "Trampki", "Obuwie sportowe"},
-            f"kategorie: {[r[2] for r in w]}",
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=4,
+            kolumn=3,
+            warunek_wierszy=lambda w: (
+                {r[2] for r in w} == {"Półbuty", "Trzewiki", "Trampki", "Obuwie sportowe"},
+                f"kategorie: {[r[2] for r in w]}",
+            ),
         ),
+        zapytanie_jak_wzor(2, "SELECT nazwa, cena, nazwa_kat FROM buty JOIN kategorie ON buty.id_kat = kategorie.id_kat"),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: użytkownik Marek na localhost z hasłem M@reK",
-    wszystkie(zapytanie(3, sql_zawiera=[r"M@reK", r"localhost"]), sql_uzytkownik("Marek", host="localhost")),
+    wszystkie(zapytanie(3), sql_uzytkownik("Marek", host="localhost"), sql_haslo("Marek", "M@reK")),
 )
 kryterium(
     "R.1.6",
@@ -53,18 +64,32 @@ b_nav = blok(G, selektor="nav")
 b_main = blok(G, selektor="main")
 b_footer = blok(G, selektor="footer")
 b_main_r = blok(R, selektor="main")
-_el_kontrolka = next((e for e in (blok(R, selektor="main").tag.select("[class]") if b_main_r.tag is not None else [])), None)
-KLASA = (_el_kontrolka.get("class") or [""])[0] if _el_kontrolka is not None else "kontrolki"
+PRZYCISK = "main button, main input[type=button], main input[type=submit]"
 
 
-def _js_czyta(selektor_html, nazwa_atrybutu="id"):
-    """Czy skrypt odwołuje się (getElementById / querySelector) do kontrolki ze strony raty.html?"""
-    el = b_main_r.tag.select_one(selektor_html) if b_main_r.tag is not None else None
-    if el is None or not el.get(nazwa_atrybutu):
-        return False, f"brak kontrolki {selektor_html} z id na stronie raty.html"
-    ident = re.escape(el[nazwa_atrybutu])
-    return js_zawiera("skrypt.js", rf"getElementById\(\s*['\"]{ident}['\"]\s*\)|querySelector\(\s*['\"]#{ident}['\"]\s*\)", regex=True)
+def _oblicz(kursy, raty, miasto):
+    """Wypełnia kontrolki na stronie raty.html (kursy: 0 - React.js, 1 - JavaScript), klika przycisk i zwraca stronę po działaniu skryptu."""
+    return uruchom_js(
+        R,
+        [
+            *(("zaznacz", ("main input[type=checkbox]", nr)) for nr in kursy),
+            ("wpisz", "main input[type=number], main input[type=text]", raty),
+            ("wybierz", "main select", miasto),
+            ("klik", PRZYCISK),
+        ],
+    )
 
+
+def _wynik_pod_przyciskiem(s, *liczby):
+    """Czy pod przyciskiem są podane liczby (w tej kolejności, jako osobne liczby, np. 500, a nie 5000)?"""
+    wzorzec = ".*".join(rf"(?<![\d.,]){n}(?!\d|[.,]0*[1-9])" for n in liczby)
+    return wszystkie(js_bez_bledow(s), html_tekst_po(s, PRZYCISK, re.compile(wzorzec)))
+
+
+# Oba kursy (8000 zł), 4 raty po 2000 zł; React.js (5000 zł), 10 rat po 500 zł; JavaScript (3000 zł), 12 rat po 250 zł
+s_oba = _oblicz([0, 1], 4, "Katowice")
+s_react = _oblicz([0], 10, "Gdańsk")
+s_javascript = _oblicz([1], 12, "Warszawa")
 
 # R.2 Zawartość witryny internetowej
 kryterium("R.2.1", "Grafika baner.png ma wymiary 1000x100 px (skadrowanie: bez cyfry 8, po prawej Insert i Delete - sprawdzić ręcznie)", obraz("baner.png", 1000, 100))
@@ -93,7 +118,7 @@ kryterium(
             html_tekst(b_main, "h3", "Adres do korespondencji"),
             html_tekst(b_main_r, "h3", "Oblicz miesięczną ratę"),
         ),
-        html_element(b_footer, "p"),
+        html_podpis(b_footer, "p", "Autor strony:"),
     ),
 )
 kryterium("R.2.6", "W bloku nagłówkowym obraz baner.png z alt='kursy komputerowe'", html_atrybut(b_header, "img[src='baner.png']", "alt", "kursy komputerowe"))
@@ -159,10 +184,10 @@ kryterium(
     "Raty: pole edycyjne typu number; dla przycisku zdarzenie wciśnięcia uruchamia funkcję skryptu",
     wszystkie(
         html_element(b_main_r, "input[type=number]"),
-        html_zdarzenie(R, selektor="button, input[type=button], input[type=submit]", zdarzenie="onclick", plik_js="skrypt.js"),
+        html_zdarzenie(R, selektor="button, input[type=button], input[type=submit]", zdarzenie="onclick", plik_js="skrypt.js", istnieje_funkcja=True),
     ),
 )
-kryterium("R.3.5", "Raty: klasa kontrolki przypisana do przynajmniej jednej kontrolki", (_el_kontrolka is not None, "żadna kontrolka na stronie raty.html nie ma klasy"))
+kryterium("R.3.5", "Raty: klasa kontrolki przypisana do przynajmniej jednej kontrolki", html_element(b_main_r, "input.kontrolki, select.kontrolki, button.kontrolki"))
 kryterium(
     "R.3.6",
     "Działające połączenie z style.css, formatowanie jedynie z tego arkusza",
@@ -210,26 +235,26 @@ kryterium(
         css("style.css", "table", "border", "1px dashed #625B5B"),
     ),
 )
-kryterium("R.4.8", f"Klasa kontrolki (.{KLASA}): margin 5px", css("style.css", f".{KLASA}", "margin", "5px"))
+kryterium("R.4.8", "Klasa .kontrolki: margin 5px", css("style.css", ".kontrolki", "margin", "5px"))
 kryterium(
     "R.4.9",
-    "Odsyłacze w menu: font-weight bold, tło #EAEAEA, kolor #625B5B, padding 10px, margin 50px, border-radius 20px",
+    "Odsyłacze jedynie w menu: font-weight bold, tło #EAEAEA, kolor #625B5B, padding 10px, margin 50px, border-radius 20px",
     wszystkie(
-        css_dla("style.css", b_nav, "font-weight", "bold", selektor_html="a"),
-        css_dla("style.css", b_nav, "background-color", "#EAEAEA", selektor_html="a"),
-        css_dla("style.css", b_nav, "color", "#625B5B", selektor_html="a"),
-        css_dla("style.css", b_nav, "padding", "10px", selektor_html="a"),
-        css_dla("style.css", b_nav, "margin", "50px", selektor_html="a"),
-        css_dla("style.css", b_nav, "border-radius", "20px", selektor_html="a"),
+        css_tylko_dla("style.css", b_nav, "font-weight", "bold", selektor_html="a"),
+        css_tylko_dla("style.css", b_nav, "background-color", "#EAEAEA", selektor_html="a"),
+        css_tylko_dla("style.css", b_nav, "color", "#625B5B", selektor_html="a"),
+        css_tylko_dla("style.css", b_nav, "padding", "10px", selektor_html="a"),
+        css_tylko_dla("style.css", b_nav, "margin", "50px", selektor_html="a"),
+        css_tylko_dla("style.css", b_nav, "border-radius", "20px", selektor_html="a"),
     ),
 )
 kryterium(
     "R.4.10",
     "Odsyłacz w menu po najechaniu: tło #625B5B, kolor #EAEAEA, obramowanie 1px solid #EAEAEA",
     wszystkie(
-        css_dla("style.css", b_nav, "background-color", "#625B5B", selektor_html="a", pseudoklasa="hover"),
-        css_dla("style.css", b_nav, "color", "#EAEAEA", selektor_html="a", pseudoklasa="hover"),
-        css_dla("style.css", b_nav, "border", "1px solid #EAEAEA", selektor_html="a", pseudoklasa="hover"),
+        css_dla("style.css", b_nav, "background-color", "#625B5B", selektor_html="a", pseudoklasa="hover", wszystkie=True),
+        css_dla("style.css", b_nav, "color", "#EAEAEA", selektor_html="a", pseudoklasa="hover", wszystkie=True),
+        css_dla("style.css", b_nav, "border", "1px solid #EAEAEA", selektor_html="a", pseudoklasa="hover", wszystkie=True),
     ),
 )
 
@@ -237,37 +262,33 @@ kryterium(
 kryterium("R.5.1", "Skrypt JavaScript istnieje, jest podpięty i zawiera instrukcje", wszystkie(js_istnieje("skrypt.js"), html_skrypt(R, "skrypt.js")))
 kryterium(
     "R.5.2",
-    "Skrypt pobiera dane z kontrolek (getElementById z id kontrolki)",
-    wszystkie(_js_czyta("input[type=checkbox]"), _js_czyta("input[type=number]"), _js_czyta("select")),
+    "Skrypt pobiera dane z kontrolek (np. getElementById z id kontrolki)",
+    wszystkie(js_zawiera("skrypt.js", r"getElement|querySelector", regex=True), js_bez_bledow(s_oba)),
 )
 kryterium(
     "R.5.3",
     "Skrypt ustala koszt zaznaczonych kursów (checked): React.js 5000, JavaScript 3000",
-    wszystkie(
-        js_zawiera("skrypt.js", r"\.checked\b", regex=True),
-        js_zawiera("skrypt.js", r"\b5000\b", regex=True),
-        js_zawiera("skrypt.js", r"\b3000\b", regex=True),
-    ),
+    wszystkie(_wynik_pod_przyciskiem(s_react, 5000), _wynik_pod_przyciskiem(s_javascript, 3000)),
 )
 kryterium(
     "R.5.4",
     "Skrypt pobiera liczbę rat i oblicza koszt jednej raty dzieląc koszt kursów przez liczbę rat",
-    wszystkie(_js_czyta("input[type=number]"), js_zawiera("skrypt.js", r"\w+\s*/\s*\w+", regex=True)),
+    wszystkie(_wynik_pod_przyciskiem(s_react, 500), _wynik_pod_przyciskiem(s_javascript, 250)),
 )
 kryterium(
     "R.5.5",
-    "Wynik pod przyciskiem zawiera nazwę miasta pobraną z listy rozwijalnej",
-    wszystkie(
-        _js_czyta("select"),
-        js_zawiera("skrypt.js", r"(innerHTML|innerText|textContent)\s*=", regex=True),
-        js_zawiera("skrypt.js", r"(\.value|selectedIndex|options|selectedOptions)", regex=True),
-    ),
+    "Wynik pod przyciskiem zawiera nazwę miasta pobraną z listy rozwijalnej (Katowice, Gdańsk, Warszawa)",
+    wszystkie(*(html_tekst_po(s, PRZYCISK, m) for s, m in ((s_oba, "Katowice"), (s_react, "Gdańsk"), (s_javascript, "Warszawa")))),
 )
-kryterium("R.5.6", "Wynik pod przyciskiem zawiera obliczony koszt całkowity", js_zawiera("skrypt.js", r"(innerHTML|innerText|textContent)\s*=[^;]*\+[^;]*", regex=True))
+kryterium(
+    "R.5.6",
+    "Wynik pod przyciskiem zawiera obliczony koszt całkowity (oba kursy: 8000)",
+    wszystkie(_wynik_pod_przyciskiem(s_oba, 8000), _wynik_pod_przyciskiem(s_react, 5000)),
+)
 kryterium(
     "R.5.7",
-    "Wynik pod przyciskiem zawiera liczbę rat oraz koszt jednej raty",
-    js_zawiera("skrypt.js", r"(innerHTML|innerText|textContent)\s*=[^;]*(rat|Rat)[^;]*", regex=True),
+    "Wynik pod przyciskiem zawiera liczbę rat oraz koszt jednej raty (4 raty po 2000, 10 rat po 500)",
+    wszystkie(_wynik_pod_przyciskiem(s_oba, 4, 2000), _wynik_pod_przyciskiem(s_react, 10, 500)),
 )
 kryterium("R.5.8", "Zastosowana zmienna lub funkcja o znaczącej nazwie", js_funkcja("skrypt.js"))
 
