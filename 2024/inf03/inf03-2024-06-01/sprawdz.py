@@ -1,10 +1,11 @@
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from sprawdzarka import *
 
-start("inf03-2024-06-01", baza="motory")
+start("inf03-2024-06-01", baza="motory", bez_komentarzy=True)
 
 # R.1 Operacje na bazie danych
 recznie("R.1.1", "Import tabel do bazy motory udokumentowany w pliku import.png (cały ekran z paskiem zadań)")
@@ -12,35 +13,52 @@ kryterium("R.1.2", "Zapisany plik kwerendy.txt z co najmniej jednym zapytaniem S
 kryterium(
     "R.1.3",
     "Zapytanie 1: nazwy wycieczek z początkiem w Muszynie lub Wieliczce (2 rekordy)",
-    zapytanie(
-        1,
-        wierszy=2,
-        kolumn=1,
-        wszystkie_wiersze=[
-            ("Dolina Popradu",),
-            ("Alter-Zakopianka",),
-        ],
-        kolejnosc=False,
+    wszystkie(
+        zapytanie(
+            1,
+            wierszy=2,
+            kolumn=1,
+            wszystkie_wiersze=[
+                ("Dolina Popradu",),
+                ("Alter-Zakopianka",),
+            ],
+            kolejnosc=False,
+        ),
+        zapytanie_jak_wzor(
+            1,
+            "SELECT nazwa FROM wycieczki WHERE poczatek IN ('Muszyna', 'Wieliczka')",
+            przed="INSERT INTO wycieczki (zdjecia_id, nazwa, opis, poczatek, koniec) VALUES (2, 'Solna', 'Test', 'Wieliczka', 'Bochnia'), (5, 'Tatry', 'Test', 'Zakopane', 'Bochnia')",
+        ),
     ),
 )
 kryterium(
     "R.1.4",
     "Zapytanie 2: nazwa, opis, poczatek z wycieczki i zrodlo ze zdjecia (10 rekordów)",
-    zapytanie(
-        2,
-        wierszy=10,
-        kolumn=4,
-        nazwy_kolumn=["nazwa", "opis", "poczatek", "zrodlo"],
-        zawiera_wiersz=[
-            ("Pętla Bieszczadzka", None, "Lesko", "droga1"),
-            ("Szlak Orlich Gniazd", None, "Olkusz", "droga5"),
-        ],
+    wszystkie(
+        zapytanie(
+            2,
+            wierszy=10,
+            kolumn=4,
+            nazwy_kolumn=["nazwa", "opis", "poczatek", "zrodlo"],
+            zawiera_wiersz=[
+                ("Pętla Bieszczadzka", None, "Lesko", "droga1"),
+                ("Szlak Orlich Gniazd", None, "Olkusz", "droga5"),
+            ],
+        ),
+        zapytanie_jak_wzor(
+            2,
+            "SELECT nazwa, opis, poczatek, zrodlo FROM wycieczki JOIN zdjecia ON zdjecia.id = zdjecia_id",
+            przed="INSERT INTO wycieczki (zdjecia_id, nazwa, opis, poczatek, koniec) VALUES (2, 'Solna', 'Test', 'Wieliczka', 'Bochnia'), (5, 'Tatry', 'Test', 'Zakopane', 'Bochnia')",
+        ),
     ),
 )
 kryterium(
     "R.1.5",
     "Zapytanie 3: liczba wycieczek w tabeli wycieczki (wartość 10)",
-    zapytanie(3, wartosc=10),
+    wszystkie(
+        zapytanie(3, wartosc=10),
+        zapytanie_jak_wzor(3, "SELECT COUNT(*) FROM wycieczki", przed="DELETE FROM wycieczki WHERE id = 3"),
+    ),
 )
 kryterium(
     "R.1.6",
@@ -58,6 +76,16 @@ b_stopka = blok(strona, selektor="footer")
 b_lewy = blok(strona, zawiera_tekst="Gdzie pojechać")
 b_prawy1 = blok(strona, zawiera_tekst="Co kupić")
 b_prawy2 = blok(strona, zawiera_tekst="Statystyki")
+WYCIECZKI = sql_wiersze("SELECT nazwa, opis, poczatek, zrodlo FROM wycieczki JOIN zdjecia ON zdjecia.id = zdjecia_id")
+MOTOR = "img[src='motor.png']"
+SEMANTYCZNE = ["main", "section", "article", "aside", "nav"]
+
+
+def _blok_semantyczny(b):
+    """Czy blok jest semantycznym znacznikiem HTML5 albo blokiem div zagnieżdżonym w takim znaczniku?"""
+    ok = b.tag is not None and (b.tag.name in SEMANTYCZNE or b.tag.find_parent(SEMANTYCZNE) is not None)
+    return ok, f"blok nie jest semantycznym znacznikiem sekcji: {b.opis}"
+
 
 # R.2 Zawartość witryny internetowej
 kryterium(
@@ -79,12 +107,7 @@ kryterium(
     "Podział strony na bloki (baner, lewy, dwa prawe, stopka) ze znacznikami semantycznymi HTML5",
     wszystkie(
         html_semantyczne(strona, ["header", "footer"]),
-        ktorykolwiek(
-            html_semantyczne(strona, ["main"]),
-            html_semantyczne(strona, ["section"]),
-            html_semantyczne(strona, ["aside"]),
-            html_semantyczne(strona, ["article"]),
-        ),
+        *(_blok_semantyczny(b) for b in (b_lewy, b_prawy1, b_prawy2)),
         html_element(b_lewy, "h2"),
         html_element(b_prawy1, "h2"),
         html_element(b_prawy2, "h2"),
@@ -92,14 +115,14 @@ kryterium(
 )
 kryterium(
     "R.2.5",
-    "Nagłówki h1/h2, trzy paragrafy w drugim bloku prawym i paragraf w stopce",
+    "Nagłówki h1/h2, trzy paragrafy w drugim bloku prawym i paragraf z numerem zdającego w stopce",
     wszystkie(
         html_tekst(b_baner, "h1", "Motocykle - moja pasja"),
         html_tekst(b_lewy, "h2", "Gdzie pojechać"),
         html_tekst(b_prawy1, "h2", "Co kupić"),
         html_tekst(b_prawy2, "h2", "Statystyki"),
         html_element(b_prawy2, "p", min_ile=3),
-        html_tekst(b_stopka, "p", "Stronę wykonał:"),
+        html_podpis(b_stopka, "p", "Stronę wykonał:"),
     ),
 )
 kryterium(
@@ -166,7 +189,7 @@ kryterium(
         _tlo_rgba_lub_opacity(b_prawy2, "rgba(0, 100, 0, 0.6)", "rgb(0, 100, 0)", 0.6),
         css_dla("styl.css", b_baner, "color", "white"),
         css_dla("styl.css", b_stopka, "color", "white"),
-        css_dla("styl.css", strona, "color", "white", selektor_html="a"),
+        css_dla("styl.css", strona, "color", "white", selektor_html="a", wszystkie=True),
     ),
 )
 kryterium(
@@ -180,12 +203,12 @@ kryterium(
 )
 kryterium(
     "R.4.4",
-    "Szerokość: lewy 75%, oba prawe 15%, obraz motor.png 70%",
+    "Szerokość: lewy 75%, oba prawe 15%, jedynie obraz motor.png 70%",
     wszystkie(
         css_dla("styl.css", b_lewy, "width", "75%", akceptuj_flex_grid=True),
         css_dla("styl.css", b_prawy1, "width", "15%", akceptuj_flex_grid=True),
         css_dla("styl.css", b_prawy2, "width", "15%", akceptuj_flex_grid=True),
-        css_dla("styl.css", strona, "width", "70%", selektor_html="img[src='motor.png']"),
+        css_tylko_dla("styl.css", strona, "width", "70%", selektor_html=MOTOR, poza="img"),
     ),
 )
 kryterium(
@@ -247,9 +270,9 @@ kryterium(
     "R.4.10",
     "dt: color white, dd: padding 1%, dd:hover: background-color LightGreen",
     wszystkie(
-        css_dla("styl.css", b_lewy, "color", "white", selektor_html="dt"),
-        css_dla("styl.css", b_lewy, "padding", "1%", selektor_html="dd"),
-        css_dla("styl.css", b_lewy, "background-color", "LightGreen", selektor_html="dd", pseudoklasa="hover"),
+        css_dla("styl.css", b_lewy, "color", "white", selektor_html="dt", wszystkie=True),
+        css_dla("styl.css", b_lewy, "padding", "1%", selektor_html="dd", wszystkie=True),
+        css_dla("styl.css", b_lewy, "background-color", "LightGreen", selektor_html="dd", pseudoklasa="hover", wszystkie=True),
     ),
 )
 
@@ -264,9 +287,9 @@ kryterium(
     "R.5.3",
     "Skrypt 1 wysyła zapytanie 2 lub skrypt 2 zapytanie 3",
     ktorykolwiek(
-        kod_php("motor.php", r"SELECT.+FROM\s+wycieczki.*JOIN\s+zdjecia"),
-        kod_php("motor.php", r"SELECT.+FROM\s+wycieczki.*zdjecia.*WHERE"),
-        kod_php("motor.php", r"SELECT\s+COUNT\s*\("),
+        kod_php("motor.php", r"SELECT[^;]+FROM\s+`?wycieczki`?[^;]*JOIN\s+`?zdjecia"),
+        kod_php("motor.php", r"SELECT[^;]+FROM\s+`?(wycieczki|zdjecia)`?\s*,\s*`?(wycieczki|zdjecia)`?\s+WHERE"),
+        kod_php("motor.php", r"SELECT\s+COUNT\s*\([^;]+FROM\s+`?wycieczki"),
     ),
 )
 kryterium(
@@ -274,8 +297,7 @@ kryterium(
     "Skrypt 1 wyświetla '<nazwa>, rozpoczyna się w <poczatek>,' z bazy",
     wszystkie(
         html_element(b_lewy, "dl dt", dokladnie=10),
-        html_tekst(b_lewy, "dl dt", "Pętla Bieszczadzka, rozpoczyna się w Lesko,"),
-        html_tekst(b_lewy, "dl dt", "Szlak Orlich Gniazd, rozpoczyna się w Olkusz,"),
+        html_wartosci(b_lewy, "dl dt", [f"{nazwa}, rozpoczyna się w {poczatek}," for nazwa, _, poczatek, _ in WYCIECZKI], dokladnie=False, kolejnosc=False),
     ),
 )
 kryterium(
@@ -284,8 +306,8 @@ kryterium(
     wszystkie(
         kod_php("motor.php", r"\.jpg"),
         html_element(b_lewy, "dl dt a", dokladnie=10),
-        html_link(b_lewy, href="droga1.jpg", tekst="zobacz zdjęcie"),
-        html_link(b_lewy, href="droga5.jpg", tekst="zobacz zdjęcie"),
+        html_wartosci(b_lewy, "dl dt a", [f"{zrodlo}.jpg" for *_, zrodlo in WYCIECZKI], atrybut="href", kolejnosc=False),
+        html_tekst(b_lewy, "dl dt a", "zobacz zdjęcie", wszystkie=True),
     ),
 )
 kryterium(
@@ -293,14 +315,13 @@ kryterium(
     "Skrypt 1 wyświetla opis pobrany z bazy",
     wszystkie(
         html_element(b_lewy, "dl dd", dokladnie=10),
-        html_tekst(b_lewy, "dl dd", "Bieszczadzkie pętle"),
-        html_tekst(b_lewy, "dl dd", "Szlak Orlich Gniazd leżący na Jurze"),
+        html_wartosci(b_lewy, "dl dd", [opis for _, opis, _, _ in WYCIECZKI], kolejnosc=False),
     ),
 )
 kryterium(
     "R.5.7",
     "Skrypt 2 wyświetla 'Wpisanych wycieczek:' i wartość pobraną zapytaniem (10)",
-    html_tekst(b_prawy2, "p", "Wpisanych wycieczek: 10"),
+    html_tekst(b_prawy2, "p", re.compile(r"Wpisanych wycieczek:?\s*10(?!\d)", re.I)),
 )
 recznie("R.5.8", "Znaczące nazewnictwo zmiennych i funkcji w języku polskim lub angielskim")
 
