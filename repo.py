@@ -10,13 +10,16 @@ import time
 import zipfile
 import zlib
 
+WINDOWS = os.name == "nt"
+PYTHON = "python" if WINDOWS else "python3"
+
 POMOC = """Zarządzanie repo z arkuszami:
 
   python3 repo.py stan [rok]            co jest, a czego brakuje przy każdym egzaminie
   python3 repo.py readme                odświeża w README.md postęp i spis arkuszy
   python3 repo.py sprawdz [rok | id]    uruchamia sprawdz.py na wszystkich wersjach rozwiązań
   python3 repo.py nowy <id>             przygotowuje folder nowego egzaminu, np. inf03-2027-01-01
-  python3 repo.py pomoc                 ta lista"""
+  python3 repo.py pomoc                 ta lista""".replace("python3", PYTHON)
 
 LIMIT_CZASU = 180  # sekundy na jeden egzamin (wszystkie wersje rozwiązania razem) w poleceniu „sprawdz”
 LIMIT_PRZYWRACANIA = 120  # tyle po przerwaniu testu sprawdzarka ma na przywrócenie bazy użytkownika
@@ -197,10 +200,11 @@ def zbuduj_sekcje(egzaminy, teoria):
 def polecenie_readme():
     with open("README.md", encoding="utf-8") as f:
         tekst = f.read()
+        konce_linii = f.newlines if isinstance(f.newlines, str) else "\n"  # LF albo CRLF – zostają bez zmian
     egzaminy = zbierz_egzaminy()
     tekst = podmien(tekst, START, KONIEC, zbuduj_sekcje(egzaminy, policz_teorie()))
     tekst = podmien(tekst, SPIS_START, SPIS_KONIEC, zbuduj_spis(egzaminy))
-    with open("README.md", "w", encoding="utf-8") as f:
+    with open("README.md", "w", encoding="utf-8", newline=konce_linii) as f:
         f.write(tekst)
     rozw = sum(1 for e in egzaminy if e[3])
     print(f"README zaktualizowane: {rozw}/{len(egzaminy)} arkuszy rozwiązanych.")
@@ -340,26 +344,26 @@ def sprawdz_srodowisko():
                         password=sprawdzarka.DB_PASS, connect_timeout=5).close()
     except Exception as e:
         problemy.append(f"MySQL / MariaDB nie odpowiada ({sprawdzarka.DB_USER}@{sprawdzarka.DB_HOST}:"
-                        f"{sprawdzarka.DB_PORT}) – uruchom serwer, np. w XAMPP.\n    {e}")
+                        f"{sprawdzarka.DB_PORT}) – {sprawdzarka._URUCHOM_MYSQL}.\n    {e}")
     if not sprawdzarka._znajdz_php():
-        problemy.append("Nie znaleziono php – zainstaluj je albo dodaj do PATH.")
+        problemy.append(sprawdzarka._BRAK_PHP if WINDOWS else
+                        "Nie znaleziono php – zainstaluj je albo dodaj do PATH.")
     if problemy:
         koniec_z_bledem("Nie można uruchomić sprawdzania:\n" + "\n".join(f"  - {p}" for p in problemy))
 
 
 def zatrzymaj(proces):
     """Przerywa sprawdz.py razem z uruchomionym przez niego serwerem PHP i przeglądarką. Zwraca uwagi o bazie."""
-    windows = os.name == "nt"
     bledy = ""
     try:
         # sprawdzarka po przerwaniu przywraca bazę, która istniała przed testem
-        proces.send_signal(signal.CTRL_BREAK_EVENT if windows else signal.SIGINT)
+        proces.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.SIGINT)
         bledy = proces.communicate(timeout=LIMIT_PRZYWRACANIA)[1]
     except subprocess.TimeoutExpired:
         bledy = f"Sprawdzarka: baza nie została przywrócona w {LIMIT_PRZYWRACANIA} s – zrobi to następne uruchomienie"
     except OSError:
         pass
-    if windows:
+    if WINDOWS:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(proces.pid)], capture_output=True)
     else:
         try:
@@ -377,15 +381,20 @@ def uwagi_o_bazie(bledy):
 
 def uruchom_sprawdz(folder, wersja, limit):
     """Zwraca (wyjście, błędy, kod wyjścia); kod None = przekroczony limit czasu."""
-    grupa = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    grupa = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
     proces = subprocess.Popen([sys.executable, "sprawdz.py", wersja], cwd=folder, text=True, encoding="utf-8",
                               errors="replace", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **grupa)
+    koniec = time.monotonic() + limit
     try:
-        wyjscie, bledy = proces.communicate(timeout=limit)
-        return wyjscie, bledy, proces.returncode
-    except subprocess.TimeoutExpired:
-        return "", zatrzymaj(proces), None
+        while True:
+            try:
+                # w Windows Ctrl+C działa dopiero po zakończeniu czekania, więc czekamy krótkimi odcinkami
+                wyjscie, bledy = proces.communicate(timeout=min(limit, 0.5) if WINDOWS else limit)
+                return wyjscie, bledy, proces.returncode
+            except subprocess.TimeoutExpired:
+                if time.monotonic() >= koniec:
+                    return "", zatrzymaj(proces), None
     except KeyboardInterrupt:
         print("\nPrzerywam test i przywracam bazę…", flush=True)
         uwagi = zatrzymaj(proces)
@@ -572,7 +581,7 @@ def rozpakuj_materialy(folder, egz):
         print("  materialy/ już istnieje – nie rozpakowuję")
         return
     if not archiwum:
-        print(f"  ! brak archiwum – dodaj je do folderu i uruchom ponownie: python3 repo.py nowy {egz}")
+        print(f"  ! brak archiwum – dodaj je do folderu i uruchom ponownie: {PYTHON} repo.py nowy {egz}")
         return
 
     haslo = None
@@ -580,6 +589,9 @@ def rozpakuj_materialy(folder, egz):
     zostalo_pytan = 3
     while True:
         robocze = tempfile.mkdtemp(prefix=".rozpakowywanie-", dir=folder)
+        if WINDOWS:  # mkdtemp zawęża uprawnienia folderu, a materialy/ mają mieć takie jak reszta egzaminu
+            os.rmdir(robocze)
+            os.mkdir(robocze)
         try:
             if rozpakuj(archiwum, robocze, haslo):
                 shutil.rmtree(os.path.join(robocze, "__MACOSX"), ignore_errors=True)
@@ -594,7 +606,7 @@ def rozpakuj_materialy(folder, egz):
                 return
         except ImportError as e:
             print(f"  ! do rozpakowania {os.path.basename(archiwum)} potrzebna jest biblioteka {e.name}. "
-                  f"Doinstaluj: pip install {e.name}\n    i uruchom ponownie: python3 repo.py nowy {egz}")
+                  f"Doinstaluj: pip install {e.name}\n    i uruchom ponownie: {PYTHON} repo.py nowy {egz}")
             return
         except Exception as e:
             print(f"  ! nie udało się rozpakować {os.path.basename(archiwum)}: {e}")
@@ -637,7 +649,7 @@ def polecenie_nowy(egz):
     if os.path.exists(skrypt):
         print("  sprawdz.py już istnieje – bez zmian")
     else:
-        with open(skrypt, "w", encoding="utf-8") as f:
+        with open(skrypt, "w", encoding="utf-8", newline="\n") as f:
             f.write(SZABLON.format(egz=egz))
         print("  utworzono szablon sprawdz.py")
 
@@ -653,6 +665,11 @@ def main():
     signal.signal(signal.SIGINT, signal.default_int_handler)
     for strumien in (sys.stdout, sys.stderr):
         strumien.reconfigure(encoding="utf-8")
+    if WINDOWS:
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
+        if not sys.stdout.isatty() and not os.environ.get("PYTHONIOENCODING"):
+            sys.stdout.write("\ufeff")  # po tym znaczniku PowerShell 5 poznaje UTF-8 przy przekierowaniu do pliku
+        os.environ["PYTHONIOENCODING"] = "utf-8"  # sprawdzarka.py nie musi już ustawiać wyjścia
     polecenie, *argumenty = sys.argv[1:] or ["pomoc"]
     # nazwa: (funkcja, najmniej argumentów, najwięcej argumentów)
     polecenia = {"stan": (polecenie_stan, 0, 1), "readme": (polecenie_readme, 0, 0),
