@@ -67,12 +67,12 @@ W folderze każdego egzaminu jest skrypt `sprawdz.py` (korzysta ze wspólnego mo
 
 Sprawdzarkę (`sprawdzarka.py` i skrypty `sprawdz.py`) napisały modele AI – Claude i Gemini – na podstawie oficjalnych zasad oceniania. Może się mylić, więc w razie wątpliwości decydują zasady oceniania w pliku `…-zasady.pdf`.
 
-> ⚠️ Sprawdzarka jest na razie przygotowana i sprawdzona tylko na **macOS**. Na Windowsie i Linuksie może nie działać poprawnie. Arkusze, materiały i rozwiązania są zwykłymi plikami, więc można z nich korzystać na każdym systemie.
+> ⚠️ Sprawdzarka została sprawdzona na **macOS** i **Windows 11** (XAMPP z PHP 8.5 i MariaDB 10.11, Python 3.13, Edge). Na Linuksie może nie działać poprawnie. Arkusze, materiały i rozwiązania są zwykłymi plikami, więc można z nich korzystać na każdym systemie.
 
 Wymagania:
 - Python 3 oraz pakiety: `pip install pymysql pillow beautifulsoup4`
 - uruchomiony serwer MySQL / MariaDB (`localhost`, użytkownik `root`, bez hasła – ustawienia na górze `sprawdzarka.py`)
-- `php` dostępny w `PATH` (dla arkuszy z PHP)
+- `php` dostępny w `PATH` albo zainstalowany z XAMPP (dla arkuszy z PHP)
 - opcjonalnie Chrome, Chromium albo Edge (do uruchamiania skryptów JS; bez przeglądarki takie kryteria są oznaczane „do sprawdzenia ręcznie”)
 
 Uruchamianie z folderu konkretnego egzaminu:
@@ -86,6 +86,17 @@ python3 sprawdz.py moje             # sprawdza Twoje rozwiązanie
 Jeśli masz już bazę o tej samej nazwie co baza z arkusza (np. `sklep`), na czas testu jest ona zapisywana przez `mysqldump`, a potem przywracana – także po błędzie i Ctrl+C. Tak samo wracają konta MySQL. Kopie leżą w `~/.sprawdzarka_kopie/` i znikają po udanym przywróceniu. Gdy skrypt zostanie zabity w trakcie, bazę przywróci następne uruchomienie dowolnego testu z bazą, a to, co było w niej w tym momencie, zostawi w pliku `…-zastapiona.sql`. Bez programów `mysqldump` i `mysql` (są w XAMPP i Homebrew) istniejąca baza nie jest ruszana, a test się nie uruchomi.
 
 Wynik to lista kryteriów: ✓ spełnione, ✗ niespełnione (z powodem), ? do sprawdzenia ręcznie. Opis funkcji do pisania własnych `sprawdz.py` jest w pliku [SPRAWDZARKA.md](https://github.com/szymon-maniak/arkusze-inf03-ee09-e14/blob/main/SPRAWDZARKA.md).
+
+### Windows
+
+1. Zainstaluj [XAMPP](https://www.apachefriends.org/) w `C:\xampp` (albo `D:\xampp`) i [Pythona 3](https://www.python.org/downloads/) z zaznaczoną opcją „Add python.exe to PATH”.
+2. Otwórz XAMPP Control Panel i kliknij **Start** przy **MySQL**. Apache nie jest potrzebny.
+3. W PowerShell albo cmd zainstaluj pakiety: `python -m pip install pymysql pillow beautifulsoup4 tzdata`
+4. W folderze egzaminu uruchom sprawdzarkę – wszędzie wpisuj `python` zamiast `python3`:
+
+```powershell
+python sprawdz.py moje
+```
 
 ## 🛠️ Zarządzanie repo
 

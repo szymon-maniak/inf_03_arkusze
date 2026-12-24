@@ -14,6 +14,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 import urllib.error
@@ -24,6 +25,8 @@ from bs4 import BeautifulSoup, Doctype, NavigableString, Tag
 from PIL import Image, ImageChops, ImageStat
 import pymysql
 
+_WINDOWS = os.name == "nt"
+
 # Ustawienia połączenia z bazą MySQL / MariaDB
 DB_HOST = "localhost"
 DB_PORT = 3306
@@ -33,14 +36,55 @@ DB_PASS = ""
 # Kopie baz istniejących przed testem (na czas testu) i foldery z mysqldump / mysql, gdy nie ma ich w PATH
 KOPIE = Path.home() / ".sprawdzarka_kopie"
 _FOLDERY_MYSQL = (
-    [r"C:\xampp\mysql\bin", r"D:\xampp\mysql\bin"] if os.name == "nt" else
+    [r"C:\xampp\mysql\bin", r"D:\xampp\mysql\bin"] if _WINDOWS else
     ["/Applications/XAMPP/xamppfiles/bin", "/opt/lampp/bin", "/usr/local/mysql/bin"]
     + [f"{brew}/{f}" for brew in ("/opt/homebrew", "/usr/local")
        for f in ("bin", "opt/mariadb/bin", "opt/mysql/bin", "opt/mysql-client/bin")]
 )
+_PHP = ([r"C:\xampp\php\php.exe", r"D:\xampp\php\php.exe"] if _WINDOWS else
+        ["/opt/homebrew/bin/php", "/usr/local/bin/php", "/Applications/XAMPP/xamppfiles/bin/php"])
+
+# Podpowiedzi w komunikatach o braku programów
+_BRAK_PHP = ("nie znaleziono php.exe (szukam w PATH, C:\\xampp\\php i D:\\xampp\\php) – zainstaluj XAMPP w C:\\xampp "
+             "albo dodaj folder php ze swojego XAMPP do PATH" if _WINDOWS else "nie znaleziono interpretera php w PATH")
+_URUCHOM_MYSQL = ("otwórz XAMPP Control Panel i kliknij Start przy MySQL" if _WINDOWS else
+                  "uruchom serwer, np. w XAMPP")
+_GDZIE_MYSQL = " i ".join(["PATH", *_FOLDERY_MYSQL]) if _WINDOWS else "PATH, XAMPP i Homebrew"
+
+
+def _przygotuj_wyjscie():
+    """Windows: po przekierowaniu wyjście jest w UTF-8 (a nie w cp1250, gdzie nie ma ✓ i ✗) i zaczyna się od BOM,
+    bo po nim PowerShell 5 poznaje UTF-8. PYTHONIOENCODING (ustawia je też repo.py) wyłącza BOM."""
+    for strumien in (sys.stdout, sys.stderr):
+        if not strumien.isatty() and hasattr(strumien, "reconfigure"):
+            strumien.reconfigure(encoding="utf-8")
+            if strumien is sys.stdout and not os.environ.get("PYTHONIOENCODING"):
+                strumien.write("\ufeff")
+
+
+def _kolory_dzialaja():
+    if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
+        return False
+    if not _WINDOWS:
+        return True
+    # Konsola Windows bez tego trybu wypisuje kody kolorów jako krzaczki; w oknie IDLE nie da się go włączyć
+    import ctypes
+    import msvcrt
+    try:
+        uchwyt = ctypes.c_void_p(msvcrt.get_osfhandle(sys.stdout.fileno()))
+    except (OSError, ValueError):
+        return False
+    tryb = ctypes.c_ulong()
+    konsola = ctypes.windll.kernel32
+    return bool(konsola.GetConsoleMode(uchwyt, ctypes.byref(tryb))
+                and konsola.SetConsoleMode(uchwyt, tryb.value | 4))  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+
+
+if _WINDOWS:
+    _przygotuj_wyjscie()
 
 # Kolory w terminalu
-_KOLORY = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+_KOLORY = _kolory_dzialaja()
 _ZIELONY = "\033[32m" if _KOLORY else ""
 _CZERWONY = "\033[31m" if _KOLORY else ""
 _ZOLTY = "\033[33m" if _KOLORY else ""
@@ -183,9 +227,50 @@ _stan = _Stan()
 
 
 # Ctrl+C, a w Windows także Ctrl+Break (tak przerywa test repo.py)
-_SYGNALY = [signal.SIGINT] + ([signal.SIGBREAK] if os.name == "nt" else [])
-if os.name == "nt":
-    signal.signal(signal.SIGBREAK, signal.default_int_handler)
+_SYGNALY = [signal.SIGINT] + ([signal.SIGBREAK] if _WINDOWS else [])
+
+
+def _przerwij(*_):
+    """Pierwszy sygnał przerywa test, a kolejne są ignorowane, żeby nie przerwały przywracania bazy."""
+    for s in _SYGNALY:
+        signal.signal(s, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
+def _pilnuj_przerwania():
+    """Windows: Ctrl+C nie przerywa czekania na odpowiedź MySQL, a Ctrl+Break także time.sleep(), więc po sygnale
+    wątek zamyka połączenie testu i zamienia Ctrl+Break na Ctrl+C."""
+    odbior, nadawanie = socket.socketpair()
+    nadawanie.setblocking(False)
+    signal.set_wakeup_fd(nadawanie.fileno(), warn_on_full_buffer=False)
+
+    def czekaj(_nadawanie=nadawanie):  # gniazdo musi istnieć, dopóki działa wątek
+        while sygnal := odbior.recv(1):
+            if sygnal[0] == signal.SIGBREAK:
+                signal.raise_signal(signal.SIGINT)
+            try:
+                _stan.conn._sock.shutdown(socket.SHUT_RDWR)
+            except (AttributeError, OSError):  # test nie jest połączony z bazą
+                pass
+
+    threading.Thread(target=czekaj, daemon=True).start()
+
+
+def _powiaz_procesy():
+    """Windows: serwer PHP, przeglądarka i mysql kończą się razem z testem, nawet gdy zostanie zabity (Job Object)."""
+    import ctypes
+    k = ctypes.WinDLL("kernel32")
+    k.CreateJobObjectW.restype = k.GetCurrentProcess.restype = ctypes.c_void_p
+    zadanie = ctypes.c_void_p(k.CreateJobObjectW(None, None))  # uchwyt zamknie system na końcu procesu
+    limity = (ctypes.c_uint32 * (36 if sys.maxsize > 2 ** 32 else 28))()  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    limity[4] = 0x2000  # LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    k.SetInformationJobObject(zadanie, 9, ctypes.byref(limity), ctypes.sizeof(limity))
+    k.AssignProcessToJobObject(zadanie, ctypes.c_void_p(k.GetCurrentProcess()))
+
+
+if _WINDOWS:
+    for _s in _SYGNALY:
+        signal.signal(_s, _przerwij)
 
 
 def _posprzataj():
@@ -390,6 +475,9 @@ def start(
     bez_komentarzy=True: kod PHP, JS i SQL jest sprawdzany bez komentarzy (zakomentowany kod się nie liczy).
     """
     _posprzataj()
+    if _WINDOWS and not _stan.egzamin:  # tylko przy pierwszym wywołaniu
+        _powiaz_procesy()
+        _pilnuj_przerwania()
     _stan.__init__()
     _stan.egzamin = egzamin
     _stan.baza = baza
@@ -651,9 +739,9 @@ def _znajdz_mysql(nazwa):
 def _uruchom_mysql(nazwa, *argumenty, stdin=subprocess.DEVNULL):
     program = _znajdz_mysql(nazwa)
     if not program:
-        raise _BladKopii(f"nie znaleziono programu {nazwa} (szukam w PATH oraz w folderach XAMPP i Homebrew)")
+        raise _BladKopii(f"nie znaleziono programu {nazwa} (szukam w: {_GDZIE_MYSQL})")
     # Osobna grupa procesów: Ctrl+C w terminalu nie może przerwać wczytywania kopii
-    grupa = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    grupa = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if _WINDOWS else {"start_new_session": True}
     w = subprocess.run(
         [program, "--no-defaults", "--protocol=TCP", f"--host={DB_HOST}", f"--port={DB_PORT}", f"--user={DB_USER}",
          "--loose-skip-ssl", "--default-character-set=utf8mb4", "--max-allowed-packet=1G", *argumenty],
@@ -803,7 +891,8 @@ def _przywroc(conn, plik_stanu, po_przerwaniu=False):
             if kopia:
                 cur.execute(stan["utworz"])
                 with kopia.open("rb") as f:
-                    _uruchom_mysql("mysql", "--binary-mode", baza, stdin=f)
+                    # --comments: bez tego mysql usuwa komentarze z wyzwalaczy i procedur
+                    _uruchom_mysql("mysql", "--binary-mode", "--comments", baza, stdin=f)
                 if _utworzenie_bazy(cur, baza) != stan["utworz"]:
                     raise _BladKopii(f"baza „{baza}” ma inne kodowanie niż przed testem")
             stan["baza"] = stan["kopia"] = None
@@ -840,7 +929,7 @@ def _zabezpiecz_baze(baza, nazwy_kont):
             brak = [n for n in ("mysqldump", "mysql") if not _znajdz_mysql(n)]
             if brak:
                 raise _BladKopii(f"baza „{baza}” już istnieje, a bez programu {' i '.join(brak)} nie da się zrobić i "
-                                 "przywrócić jej kopii, więc nie została skasowana (szukano w PATH, XAMPP i Homebrew)")
+                                 f"przywrócić jej kopii, więc nie została skasowana (szukano w: {_GDZIE_MYSQL})")
             stan.update(baza=istniejaca, kopia=f"{nazwa}.sql", utworz=_utworzenie_bazy(cur, istniejaca))
             _zrob_kopie(istniejaca, KOPIE / stan["kopia"])
         _stan.plik_stanu = KOPIE / f"{nazwa}.json"
@@ -898,6 +987,8 @@ def _przygotuj_baze(baza, import_sql, uzytkownicy, czysc_tabele):
         conn = _polacz()
     except Exception as e:
         _stan.blad_bazy = f"brak połączenia z MySQL ({DB_USER}@{DB_HOST}:{DB_PORT}): {e}"
+        if _WINDOWS and e.args[0] == 2003:  # serwer nie działa
+            _stan.blad_bazy += f" – {_URUCHOM_MYSQL}"
         return
     try:
         _zabezpiecz_baze(baza, _nazwy_kont_testu(uzytkownicy))
@@ -1628,7 +1719,7 @@ def _znajdz_php():
     sciezka = shutil.which("php")
     if sciezka:
         return sciezka
-    for kandydat in ("/opt/homebrew/bin/php", "/usr/local/bin/php", "/Applications/XAMPP/xamppfiles/bin/php"):
+    for kandydat in _PHP:
         if os.path.isfile(kandydat) and os.access(kandydat, os.X_OK):
             return kandydat
     return None
@@ -1640,7 +1731,7 @@ def _uruchom_serwer_php():
 
     php_bin = _znajdz_php()
     if not php_bin:
-        return None, "nie znaleziono interpretera php w PATH"
+        return None, _BRAK_PHP
 
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -1658,6 +1749,8 @@ def _uruchom_serwer_php():
                 "-S", f"127.0.0.1:{port}",
                 "-t", str(_stan.folder_rozwiazania),
             ],
+            # php.ini w XAMPP może mieć ścieżki bez litery dysku (\\xampp\\php\\ext) – liczą się od dysku z PHP
+            cwd=os.path.dirname(php_bin) if _WINDOWS else None,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -1729,6 +1822,7 @@ def pobierz_php(plik, get=None, post=None):
     except Exception as e:
         return Strona(plik, surowy, kod_http=0, bledy_php=[f"błąd połączenia z PHP: {e}"], surowy_kod=surowy)
 
+    body = body.replace("\r\n", "\n")  # pliki z końcami linii Windows
     bledy = _wykryj_bledy_php(body)
     _stan.strony_php += 1
     if bledy:
@@ -3662,6 +3756,34 @@ _STYLE_JS = (
 _KROKI_JS = {"wpisz": 3, "wybierz": 3, "zaznacz": 2, "odznacz": 2, "klik": 2, "najedz": 2, "wyjedz": 2, "czekaj": 2, "js": 2}
 
 
+def _uruchom_przegladarke(polecenie, limit):
+    """Zwraca wyjście przeglądarki. Po przekroczeniu limitu albo przerwaniu testu kończy też jej procesy potomne."""
+    if not _WINDOWS:
+        return subprocess.run(polecenie, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=limit).stdout
+    proc = subprocess.Popen(polecenie, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    koniec = time.monotonic() + limit
+    try:
+        while True:  # krótkie czekanie, bo w Windows Ctrl+C działa dopiero po jego zakończeniu
+            try:
+                return proc.communicate(timeout=0.5)[0]
+            except subprocess.TimeoutExpired:
+                if time.monotonic() > koniec:
+                    raise
+    finally:
+        if proc.poll() is None:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+            proc.communicate()
+
+
+def _usun_folder(folder):
+    """Usuwa folder tymczasowy; w Windows kończąca pracę przeglądarka może jeszcze przez chwilę blokować pliki."""
+    for _ in range(50):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not os.path.exists(folder):
+            return
+        time.sleep(0.1)
+
+
 def uruchom_js(cel, kroki=(), style=(), odpowiedzi=()):
     """Otwiera stronę w Chrome bez okna, wykonuje kroki i zwraca Strona z wyglądem HTML PO działaniu skryptu.
 
@@ -3710,11 +3832,12 @@ def uruchom_js(cel, kroki=(), style=(), odpowiedzi=()):
     html = html[:poz] + stopka + html[poz:] if poz != -1 else html + stopka
 
     budzet = 3000 + sum(int(k[1]) for k in kroki if k[0] == "czekaj") + 50 * len(lista)
-    with tempfile.TemporaryDirectory(prefix="sprawdzarka_", ignore_cleanup_errors=True) as tmp:
+    tmp = tempfile.mkdtemp(prefix="sprawdzarka_")
+    try:
         plik = Path(tmp) / "strona.html"
-        plik.write_text(html, encoding="utf-8")
+        plik.write_bytes(html.encode("utf-8"))
         try:
-            proc = subprocess.run(
+            dom = _uruchom_przegladarke(
                 [
                     chrome, "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
                     "--disable-extensions", "--disable-background-networking", "--mute-audio",
@@ -3723,12 +3846,15 @@ def uruchom_js(cel, kroki=(), style=(), odpowiedzi=()):
                     f"--user-data-dir={Path(tmp) / 'profil'}", f"--virtual-time-budget={budzet}",
                     "--dump-dom", plik.as_uri(),
                 ],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
+                60,
             )
         except (OSError, subprocess.TimeoutExpired) as e:
             return nieudane(f"{_BLAD_JS}: {type(e).__name__}")
+    finally:
+        _usun_folder(tmp)
 
-    wynik_s = Strona(strona.nazwa, proc.stdout.decode("utf-8", errors="replace"), surowy_kod=strona.surowy_kod)
+    dom = dom.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    wynik_s = Strona(strona.nazwa, dom, surowy_kod=strona.surowy_kod)
     html_tag = wynik_s.soup.find("html")
     if html_tag is None or not html_tag.get("data-js-wynik"):
         return nieudane(f"{_BLAD_JS}: strona nie zakończyła działania (np. nieskończona pętla lub przeładowanie strony)")
